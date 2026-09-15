@@ -16,8 +16,8 @@ config-version: "5.3.0"
 enabled: false
 
 update-check:
-  # Modrinth에서 최신 안정판을 확인합니다. 프로젝트 이름 전환 중에는 기존 BlueMap WebChat
-  # 목록을 fallback 업데이트 소스로 사용할 수 있습니다.
+  # canonical Modrinth `kokoto-webchat` 프로젝트에서 최신 안정판을 확인합니다.
+  # 기존 BlueMap WebChat/BMWC 프로젝트 주소는 업데이트 소스로 사용하지 않습니다.
   enabled: true
 
 # =============================================================================

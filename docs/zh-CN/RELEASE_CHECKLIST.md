@@ -1,11 +1,12 @@
-# KOKOTO WebChat 5.3.1 发布检查清单
+# KOKOTO WebChat 5.3.2 发布检查清单
 
 ## 源码 / 配置 / 多语言
-- [ ] Root/Bukkit/Fabric/NeoForge/Forge 的 metadata 与产物名称全部为 `5.3.1`。
+- [ ] Root/Bukkit/Fabric/NeoForge/Forge 的 metadata 与产物名称全部为 `5.3.2`。
 - [ ] 当前 `config.yml`、`config-baselines/config-5.3.0.yml`、多语言 config template 与 `distribution/config-reference-5.3.0.yml` 的解析设置路径和默认值一致，仅允许展示注释与 `_auto_migration` 标记不同；历史 baseline 仅作为 migration 输入保留。
 - [ ] 5.2.1 → 5.3.0 migration 会写入 `5.3.0_auto_migration`，保留受支持的运维值与 Relay v2 信任设置，将废弃的 hide 确认项迁移为 delete 确认项；精确的 `5.3.0` 会停止同版本重构。
 - [ ] en-US/ko-KR/ja-JP/zh-CN 的键集合与 placeholder 完全一致。
-- [ ] 5.3.0 → 5.3.1 保持 config schema 5.3.0 与 Relay 2.2/现有配置值，并验证 Event 自动结束持久化、topology-aware Event scope、共享命令补全和移动端 add-on Administrator 交互。
+- [ ] 5.3.1 → 5.3.2 保持 config schema 5.3.0 与 Relay 2.2，并验证 Poll 多选去重/持久化、Android/iOS 公共/DM/群聊/管理员表情 picker snapshot 与逐文件失败处理、个人屏蔽 typing/history 稳定性、账号表情收藏 refresh 稳定性，以及清理预览移除。
+- [ ] Recruitment 验证默认禁止多角色报名及改报其他角色时替换现有报名、可选多角色报名、同角色重复拦截、single-confirm / multi-confirm、未写名额时默认为1、按角色取消/等待队列重排；同时验证移动端 keyboard viewport 恢复/底部跟随，并确认最小化窗口可拖动、坐标不保存、展开时恢复最小化前正常位置且公共历史滚动锚点稳定。
 - [ ] `inner.js` 与全部 8 个 frontend wrapper 均通过语法检查和 embedded JS/CSS 一致性检查。
 - [ ] `node tools/build-inner-bundle.js --check` 通过，确认 `frontend/inner/manifest.txt`、生成的 `inner.js` 与 8 个 wrapper 的 embedded payload 完全一致。
 
@@ -50,9 +51,11 @@
 - [ ] `validate-release-windows.bat` 生成 `FINAL RELEASE BUILD PASS`、45 个可部署 JAR 与 SHA256SUMS。
 - [ ] 最终 acceptance 不使用 `--fast`；可采用 sequential 或 `--parallel` 的 clean 调度，但不得把缓存/部分构建视为 `FINAL RELEASE BUILD PASS`。
 
-### 5.3.1 Presentation parity matrix
+### 5.3.2 Presentation parity matrix
 
-- PC 的 7 种 map add-on + PiP、Standalone + PiP 使用同一份 server config/account preference/权限/Event 状态。
-- Mobile 的 7 种 map add-on 与 Standalone 同样共享设置/状态，差异只允许存在于 minimize/PiP/multi-window 等 presentation capability。
-- 确认 `node validation/531-presentation-parity-harness/kwc-531-presentation-parity-harness.js` PASS。
+- PC map adapter + PiP 使用同一 canonical server config/account preference/权限/Event·Poll·Recruitment 状态、上传与窗口状态规则。
+- PC Standalone + PiP 同样使用 canonical behavior；Standalone 特有分支只允许处理实际 multi-window/local resize zone 等 host/window capability。
+- Mobile map adapter 使用同一 canonical feature/config/state path。**Mobile PiP 不属于支持/验证矩阵。**
+- Mobile Standalone 同样使用同一 canonical feature/config/state path。**Mobile PiP 不属于支持/验证矩阵。**
+- 必须通过 `node validation/532-presentation-matrix-harness/kwc-532-presentation-matrix-harness.js` 与 `node validation/532-regression-harness/kwc-532-regression-harness.js`。
 - `node tools/build-inner-bundle.js --check` 必须同时验证 8 个 wrapper embedded inner 与 8 份 CSS 的 byte parity。

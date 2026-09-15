@@ -12399,3 +12399,12 @@ body.kwc-standalone-mode {
   width: 1em;
   height: 1em;
 }
+
+/* 5.3.2 CP4: minimized Standalone may be dragged, but its position is transient.
+   Normal standalone coordinates remain untouched and are restored on expand. */
+#kwc-root.kwc-standalone-mode.kwc-minimized.kwc-minimized-positioned {
+  left: var(--kwc-minimized-left, 0px) !important;
+  top: var(--kwc-minimized-top, 0px) !important;
+  right: auto !important;
+  bottom: auto !important;
+}

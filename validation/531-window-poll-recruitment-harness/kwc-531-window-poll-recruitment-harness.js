@@ -31,9 +31,9 @@ has(privateMgmt, 'mountPrivateWindowOwnedOverlay("group", wrap);', 'room-local s
 has(privateMgmt, 'state.dmModalOpen = false;', 'DM stale-open state can recover when DOM is missing');
 has(privateMgmt, 'state.groupModalOpen = false;', 'Group stale-open state can recover when DOM is missing');
 
-has(rootPom, '<version>5.3.1</version>', 'Maven product version is 5.3.1');
-has(pluginYml, 'version: 5.3.1', 'Bukkit product version is 5.3.1');
-has(migration, 'CONFIG_SCHEMA_VERSION = "5.3.0"', '5.3.1 keeps the unchanged 5.3.0 config schema');
+has(rootPom, '<version>5.3.2</version>', 'Maven product version is 5.3.2');
+has(pluginYml, 'version: 5.3.2', 'Bukkit product version is 5.3.2');
+has(migration, 'CONFIG_SCHEMA_VERSION = "5.3.0"', '5.3.2 keeps the unchanged 5.3.0 config schema');
 has(bukkitMigration, 'PortableConfigMigration.CONFIG_SCHEMA_VERSION', 'Bukkit migration uses schema version rather than product patch version');
 
 has(manager, 'createPoll(', 'poll creation exists');
@@ -45,7 +45,9 @@ has(manager, 'pollOptions', 'poll options are persisted/snapshotted');
 has(manager, 'pollVotes', 'poll votes are persisted/snapshotted');
 has(manager, 'recruitmentRoles', 'recruitment role capacities are persisted/snapshotted');
 has(manager, 'participantStates', 'recruitment accepted/waiting state is persisted');
-has(manager, 'promoteNextWaiting', 'recruitment has automatic oldest-waiter promotion');
+has(manager, 'recruitmentConfirmMode', 'recruitment single/multi confirmation policy is persisted');
+has(manager, 'participantUuids', 'recruitment role applications keep canonical user identity separately from application keys');
+has(manager, 'rebalanceRecruitment', 'recruitment rebalances confirmed slots and oldest eligible waiters');
 
 has(server, 'voteChatGame(', 'web/server vote wrapper exists');
 has(server, 'applyRecruitmentChatGame(', 'web/server recruitment apply wrapper exists');
@@ -55,9 +57,9 @@ has(server, '"apply".equals(action)', 'Relay/web action dispatcher accepts apply
 has(server, '"withdraw".equals(action)', 'Relay/web action dispatcher accepts withdraw');
 has(server, '"snapshot".equals(action)', 'Relay event status/snapshot request remains supported');
 
-has(commands, '/kchat game vote <eventId> <optionNumber>', 'in-game poll vote syntax exists');
+has(commands, '/kchat game vote <eventId> <optionNumber[,optionNumber...]>', 'in-game poll vote syntax exists');
 has(commands, '/kchat game apply <eventId> <role>', 'in-game recruitment apply syntax exists');
-has(commands, 'withdraw [eventId]', 'in-game recruitment withdraw syntax exists');
+has(commands, 'withdraw [eventId] [role]', 'in-game recruitment role-specific withdraw syntax exists');
 has(commands, 'gameCreateUsageLines', 'in-game poll creation usage is generated dynamically');
 has(commands, 'create recruitment', 'in-game recruitment creation path exists');
 
@@ -66,6 +68,8 @@ has(gamesUi, '<option value="recruitment">', 'web create form exposes recruitmen
 has(gamesUi, 'act("vote"', 'web poll vote action exists');
 has(gamesUi, 'act("apply"', 'web recruitment apply action exists');
 has(gamesUi, 'act("withdraw"', 'web recruitment withdraw action exists');
+has(gamesUi, 'recruitmentConfirmMode', 'web recruitment create/detail path exposes confirmation policy');
+has(gamesUi, 'data-game-withdraw-role', 'web recruitment supports role-specific cancellation');
 
 for (const lang of ['en-US', 'ko-KR', 'ja-JP', 'zh-CN']) {
   const text = read(`kwc-platform-bukkit/src/main/resources/lang/${lang}.yml`);

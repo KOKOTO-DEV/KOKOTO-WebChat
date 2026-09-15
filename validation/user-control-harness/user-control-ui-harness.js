@@ -54,7 +54,7 @@ check(admin.includes('data-moderator-capability'), 'per-moderator capability che
 check(admin.includes('kwc-moderator-real-name'), 'moderator display name includes the actual account name');
 check(css.includes('.kwc-modal-backdrop.kwc-user-prefs-backdrop .kwc-admin-user-controls > .kwc-admin-item') && css.includes('.kwc-modal-backdrop.kwc-user-prefs-backdrop .kwc-admin-moderator-permissions > .kwc-admin-item'), 'only innermost restriction/moderator user rows lose card borders');
 check(admin.includes('const splitAt = Math.ceil(capabilities.length / 2)') && admin.includes('kwc-admin-capability-column'), 'moderator capabilities split into balanced 5/4 columns');
-check(profileUi.includes('state.blockedUserUuids = Array.from(ids)') && profileUi.includes('renderVirtualMessages({stickToBottom:false'), 'block success updates local state and public rows immediately');
+check(profileUi.includes('state.blockedUserUuids = Array.from(ids)') && profileUi.includes('captureScrollAnchor(publicBox)') && profileUi.includes('renderVirtualMessages({'), 'block success updates local state and reflows public rows with scroll anchoring');
 check(profileUi.includes('renderDirectMessageThreads()') && profileUi.includes('renderGroupChatMessages'), 'block success refreshes private surfaces immediately');
 check(publicVirtual.includes('kwc-personally-blocked') && publicVirtual.includes('messageElementNeedsRebuild'), 'virtual public rows rebuild when personal block state changes');
 check(profileUi.includes('id="kwc-user-profile-role-select"') && profileUi.includes('/admin/account-role'), 'profile role-change control uses admin API');

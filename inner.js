@@ -171,7 +171,6 @@
     dmUnread: 0,
     dmThreads: [],
     dmAdminThreads: [],
-    dmCleanupPreview: null,
     privateChatContentAccess: false,
     chatViewPersistenceInstalled: false,
     chatViewRestoreInProgress: false,
@@ -231,7 +230,6 @@
     groupInvites: [],
     groupHiddenRooms: [],
     groupAdminRooms: [],
-    groupCleanupPreview: null,
     privateChatSuperAdmin: false,
     groupChatContentAccess: false,
     groupAuditMode: false,
@@ -2066,8 +2064,10 @@
       state.emojiFavoritesLoaded = true;
       refreshFavoriteEmojiUi();
     } catch (_) {
-      state.emojiFavorites = [];
-      state.emojiFavoritesLoaded = false;
+      // A transient preference read failure must not erase favorites that were
+      // already loaded successfully during this page lifetime. A later refresh
+      // may retry; only logout/storage-mode changes intentionally clear them.
+      if (!state.emojiFavoritesLoaded) state.emojiFavoritesLoaded = false;
       refreshFavoriteEmojiUi();
     }
   }
@@ -4171,7 +4171,7 @@
       minimized: state.minimized,
       height: state.minimized ? state.frameMinimizedHeight : state.frameNormalHeight,
       width: state.minimized ? 124 : state.frameNormalWidth,
-      resizable: uiResizeEnabled(),
+      resizable: !state.minimized && uiResizeEnabled(),
       minW: state.config ? state.config.uiMinWidth : 280,
       minH: state.config ? state.config.uiMinHeight : 240,
       maxW: state.config ? state.config.uiMaxWidth : 640,
@@ -4429,6 +4429,7 @@
         postFrame("active", {active: !!active});
       }, 0);
     }, true);
+    installMobileKeyboardViewportGuard();
   }
 
   function standaloneMobileWindowLocked() {
@@ -4451,6 +4452,125 @@
     const left = Math.round(Number(viewport && viewport.offsetLeft) || 0);
     const top = Math.round(Number(viewport && viewport.offsetTop) || 0);
     return {left, top, width, height};
+  }
+
+  function mobileKeyboardEnvironment() {
+    try {
+      if (navigator.userAgentData && navigator.userAgentData.mobile === true) return true;
+      const ua = String(navigator.userAgent || "");
+      if (/Android|iPhone|iPad|iPod|Mobile|Phone/i.test(ua)) return true;
+      if (/Macintosh/i.test(ua) && Number(navigator.maxTouchPoints || 0) > 1) return true;
+      return Number(navigator.maxTouchPoints || 0) > 1 && Math.min(Number(screen.width || 0), Number(screen.height || 0)) < 1100;
+    } catch (_) { return false; }
+  }
+
+  function mobileKeyboardEditable(element) {
+    if (!element || !element.matches) return false;
+    if (element.matches("textarea, [contenteditable=true]")) return true;
+    if (!element.matches("input")) return false;
+    const type = String(element.getAttribute("type") || "text").toLowerCase();
+    return !["button","checkbox","radio","range","file","color","submit","reset","hidden"].includes(type);
+  }
+
+  function installMobileKeyboardViewportGuard() {
+    if (window.__kwcMobileKeyboardViewportGuardInstalled || !mobileKeyboardEnvironment()) return;
+    window.__kwcMobileKeyboardViewportGuardInstalled = true;
+    let editing = false;
+    let followedBottom = false;
+    let frameRestore = null;
+    const frameProps = ["position","left","top","right","bottom","width","height","max-width","max-height","transform"];
+
+    const publicMessagesAtBottom = () => {
+      const box = document.getElementById("kwc-messages");
+      if (!box) return false;
+      return Math.max(0, box.scrollHeight - box.clientHeight - box.scrollTop) <= 48;
+    };
+    const restoreBottom = () => {
+      if (!followedBottom) return;
+      const box = document.getElementById("kwc-messages");
+      if (!box) return;
+      const apply = () => { if (followedBottom && box.isConnected) box.scrollTop = box.scrollHeight; };
+      apply(); setTimeout(apply, 80); setTimeout(apply, 260);
+    };
+    const rememberFrame = frame => {
+      if (frameRestore) return;
+      frameRestore = {};
+      for (const prop of frameProps) frameRestore[prop] = {value:frame.style.getPropertyValue(prop), priority:frame.style.getPropertyPriority(prop)};
+    };
+    const restoreFrame = () => {
+      if (!frameRestore) return;
+      try {
+        const frame = window.frameElement;
+        if (frame && frame.style) for (const prop of frameProps) {
+          const saved = frameRestore[prop] || {value:"", priority:""};
+          if (saved.value) frame.style.setProperty(prop, saved.value, saved.priority || "");
+          else frame.style.removeProperty(prop);
+        }
+      } catch (_) {}
+      frameRestore = null;
+    };
+    const sync = () => {
+      if (!editing || !mobileKeyboardEditable(document.activeElement)) { restoreFrame(); restoreBottom(); return; }
+      if (state.isStandalone) {
+        const root = document.getElementById("kwc-root");
+        if (root) forceStandaloneMobileMaximized(root);
+        restoreBottom();
+        return;
+      }
+      if (state.isPip) { restoreFrame(); restoreBottom(); return; }
+      try {
+        const parentWindow = window.parent;
+        const frame = window.frameElement;
+        const vv = parentWindow && parentWindow !== window ? parentWindow.visualViewport : null;
+        const layoutHeight = parentWindow && parentWindow !== window ? Number(parentWindow.innerHeight || 0) : 0;
+        const keyboardOpen = !!(vv && layoutHeight > 0 && (layoutHeight - Number(vv.height || 0)) >= 80);
+        if (!frame || !frame.style || !keyboardOpen) { restoreFrame(); restoreBottom(); return; }
+        rememberFrame(frame);
+        frame.style.setProperty("position", "fixed", "important");
+        frame.style.setProperty("left", Math.round(Number(vv.offsetLeft || 0)) + "px", "important");
+        frame.style.setProperty("top", Math.round(Number(vv.offsetTop || 0)) + "px", "important");
+        frame.style.setProperty("right", "auto", "important");
+        frame.style.setProperty("bottom", "auto", "important");
+        frame.style.setProperty("width", Math.max(1, Math.round(Number(vv.width || 1))) + "px", "important");
+        frame.style.setProperty("height", Math.max(1, Math.round(Number(vv.height || 1))) + "px", "important");
+        frame.style.setProperty("max-width", "none", "important");
+        frame.style.setProperty("max-height", "none", "important");
+        frame.style.setProperty("transform", "none", "important");
+      } catch (_) {}
+      restoreBottom();
+    };
+    const syncSettled = () => { sync(); setTimeout(sync, 80); setTimeout(sync, 260); };
+
+    document.addEventListener("focusin", event => {
+      if (!mobileKeyboardEditable(event.target)) return;
+      editing = true;
+      followedBottom = publicMessagesAtBottom();
+      syncSettled();
+    }, true);
+    document.addEventListener("focusout", () => setTimeout(() => {
+      if (mobileKeyboardEditable(document.activeElement)) { syncSettled(); return; }
+      editing = false;
+      restoreFrame();
+      restoreBottom();
+      followedBottom = false;
+    }, 0), true);
+    window.addEventListener("resize", syncSettled, {passive:true});
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", syncSettled, {passive:true});
+      window.visualViewport.addEventListener("scroll", sync, {passive:true});
+    }
+    if (!state.isStandalone && !state.isPip) {
+      try {
+        const parentWindow = window.parent;
+        if (parentWindow && parentWindow !== window) {
+          parentWindow.addEventListener("resize", syncSettled, {passive:true});
+          if (parentWindow.visualViewport) {
+            parentWindow.visualViewport.addEventListener("resize", syncSettled, {passive:true});
+            parentWindow.visualViewport.addEventListener("scroll", sync, {passive:true});
+          }
+        }
+      } catch (_) {}
+    }
   }
 
   function forceStandaloneMobileMaximized(root) {
@@ -4547,7 +4667,7 @@
       if (state.isStandalone && root.dataset.kwcMaximized === "1") return;
       if (state.isStandalone) {
         const rect = root.getBoundingClientRect();
-        state.dragStart = {standalone: true, offsetX: p.clientX - rect.left, offsetY: p.clientY - rect.top};
+        state.dragStart = {standalone: true, minimized: !!state.minimized, offsetX: p.clientX - rect.left, offsetY: p.clientY - rect.top};
         active = true;
         event.preventDefault();
         event.stopPropagation();
@@ -4571,10 +4691,18 @@
         const rect = root.getBoundingClientRect();
         const left = Math.max(0, Math.min(window.innerWidth - rect.width, p.clientX - state.dragStart.offsetX));
         const top = Math.max(0, Math.min(window.innerHeight - rect.height, p.clientY - state.dragStart.offsetY));
-        root.classList.add("kwc-standalone-positioned");
-        root.style.setProperty("--kwc-standalone-left", left + "px");
-        root.style.setProperty("--kwc-standalone-top", top + "px");
-        if (root.__kwcStandaloneResizeUpdate) root.__kwcStandaloneResizeUpdate();
+        if (state.dragStart.minimized) {
+          // Minimized movement is deliberately session/transient only. Never write
+          // these coordinates into the normal standalone position variables/storage.
+          root.classList.add("kwc-minimized-positioned");
+          root.style.setProperty("--kwc-minimized-left", left + "px");
+          root.style.setProperty("--kwc-minimized-top", top + "px");
+        } else {
+          root.classList.add("kwc-standalone-positioned");
+          root.style.setProperty("--kwc-standalone-left", left + "px");
+          root.style.setProperty("--kwc-standalone-top", top + "px");
+          if (root.__kwcStandaloneResizeUpdate) root.__kwcStandaloneResizeUpdate();
+        }
         event.preventDefault();
         event.stopPropagation();
         return;
@@ -4593,10 +4721,12 @@
       if (!active) return;
       active = false;
       if (state.dragStart && state.dragStart.standalone) {
-        const rect = root.getBoundingClientRect();
-        localStorage.setItem("kwc.standaloneLeft", String(Math.round(rect.left)));
-        localStorage.setItem("kwc.standaloneTop", String(Math.round(rect.top)));
-        if (root.__kwcStandaloneResizeUpdate) root.__kwcStandaloneResizeUpdate();
+        if (!state.dragStart.minimized) {
+          const rect = root.getBoundingClientRect();
+          localStorage.setItem("kwc.standaloneLeft", String(Math.round(rect.left)));
+          localStorage.setItem("kwc.standaloneTop", String(Math.round(rect.top)));
+          if (root.__kwcStandaloneResizeUpdate) root.__kwcStandaloneResizeUpdate();
+        }
         state.dragStart = null;
         event.preventDefault();
         event.stopPropagation();
@@ -4728,6 +4858,7 @@
         // overlap is visually transparent but pointer-inaccessible.
         handle.style.zIndex = String(rootZ + 1);
         handle.style.display = hidden ? "none" : "block";
+        handle.style.pointerEvents = hidden ? "none" : "auto";
         if (hidden) return;
         let left, top, width, height;
         if (d === "n" || d === "s") {
@@ -5737,6 +5868,10 @@
       const rect = root.getBoundingClientRect();
       const viewportMid = Math.max(0, Number(window.innerWidth) || 0) / 2;
       root.dataset.kwcMinimizedSide = (rect.left + (rect.width / 2)) < viewportMid ? "left" : "right";
+      // A minimized drag position belongs only to that collapsed session.
+      root.classList.remove("kwc-minimized-positioned");
+      root.style.removeProperty("--kwc-minimized-left");
+      root.style.removeProperty("--kwc-minimized-top");
     }
     // Minimize changes the message viewport height to zero/near-zero. Capture a
     // durable message anchor before changing the layout so restore can return to
@@ -5753,7 +5888,19 @@
       closeAllModals();
     }
 
-    if (root) root.classList.toggle("kwc-minimized", state.minimized);
+    if (root) {
+      root.classList.toggle("kwc-minimized", state.minimized);
+      if (!state.minimized && state.isStandalone) {
+        // Restore uses the untouched normal standalone coordinates. The transient
+        // minimized drag position is discarded rather than persisted/restored.
+        root.classList.remove("kwc-minimized-positioned");
+        root.style.removeProperty("--kwc-minimized-left");
+        root.style.removeProperty("--kwc-minimized-top");
+      }
+      // Standalone resize hit zones live outside #kwc-root. Refresh them immediately
+      // so a stale edge/corner target cannot cover the compact + restore button.
+      if (root.__kwcStandaloneResizeUpdate) root.__kwcStandaloneResizeUpdate();
+    }
     const messages = document.getElementById("kwc-messages");
     if (messages) messages.classList.toggle("kwc-hidden", state.minimized);
     const form = document.querySelector(".kwc-form");
@@ -5852,7 +5999,6 @@
     state.dmMessages = [];
     state.dmActiveThreadId = "";
     state.dmActiveThread = null;
-    state.dmCleanupPreview = null;
     state.groupUnread = 0;
     state.groupRooms = [];
     state.groupInvites = [];
@@ -5861,7 +6007,6 @@
     state.groupMessages = [];
     state.groupActiveRoomId = "";
     state.groupActiveRoom = null;
-    state.groupCleanupPreview = null;
     state.privateChatSuperAdmin = false;
     state.groupChatContentAccess = false;
     state.groupAuditMode = false;
@@ -7076,6 +7221,7 @@
   function messageHeightAt(index) {
     const msg = state.messages[index];
     if (!msg) return state.virtualAverageMessageHeight;
+    if (isPersonallyBlockedMessage(msg)) return 0;
     const h = Number(msg._kwcHeight);
     return Number.isFinite(h) && h > 0 ? h : state.virtualAverageMessageHeight;
   }
@@ -8911,13 +9057,29 @@
       state.webPushNotifyKeywords = data.webPushNotifyKeywords !== false;
       state.emojiEnabled = data.emojiEnabled !== false;
       state.emojiShowButton = data.emojiShowButton !== false;
+      const previousEmojiFavoritesStorage = state.emojiFavoritesStorage;
+      const previousEmojiFavoritesLoaded = state.emojiFavoritesLoaded === true;
       state.emojiFavoritesEnabled = data.emojiFavoritesEnabled !== false;
       state.emojiFavoritesStorage = String(data.emojiFavoritesStorage || "account").toLowerCase() === "browser" ? "browser" : "account";
       const emojiFavoritesMaxRaw = Number(data.emojiFavoritesMaxPerAccount);
       state.emojiFavoritesMaxPerAccount = Number.isFinite(emojiFavoritesMaxRaw) ? Math.max(0, Math.floor(emojiFavoritesMaxRaw)) : 100;
-      state.emojiFavoritesLoaded = state.emojiFavoritesStorage !== "account";
-      if (!state.emojiFavoritesEnabled || state.emojiFavoritesStorage === "account") state.emojiFavorites = [];
-      else state.emojiFavorites = limitEmojiFavoriteIds(state.emojiFavorites);
+      if (!state.emojiFavoritesEnabled) {
+        state.emojiFavorites = [];
+        state.emojiFavoritesLoaded = state.emojiFavoritesStorage !== "account";
+      } else if (state.emojiFavoritesStorage === "account") {
+        // Config/SSE refreshes are not account-logouts. Preserve an already loaded
+        // account favorite set instead of flashing it empty until another GET runs.
+        if (previousEmojiFavoritesStorage !== "account" || !previousEmojiFavoritesLoaded) {
+          state.emojiFavorites = [];
+          state.emojiFavoritesLoaded = false;
+        } else {
+          state.emojiFavorites = limitEmojiFavoriteIds(state.emojiFavorites);
+          state.emojiFavoritesLoaded = true;
+        }
+      } else {
+        state.emojiFavorites = limitEmojiFavoriteIds(state.emojiFavorites);
+        state.emojiFavoritesLoaded = true;
+      }
       state.emojiRenderSizePx = Math.max(16, Math.min(1024, Number(data.emojiRenderSizePx) || 32));
       state.emojiPickerSizePx = Math.max(24, Math.min(1024, Number(data.emojiPickerSizePx) || 44));
       applyEmojiPickerSize();
@@ -10878,6 +11040,41 @@
     return file;
   }
 
+  function mobilePickerBackedUploadEnvironment() {
+    try {
+      const ua = String(navigator && navigator.userAgent || "");
+      return /Android|iPhone|iPad|iPod/i.test(ua);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function snapshotPickerFiles(fileList, source = "file") {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (!files.length || !mobilePickerBackedUploadEnvironment()) return files;
+
+    // Mobile system pickers may expose File objects backed by temporary content-URI
+    // handles. A later file in a multi-select can disappear while earlier files are
+    // being uploaded. Materialize every selected file immediately, before the first
+    // network request, so public/DM/group/admin uploads use stable in-memory File data.
+    return Promise.all(files.map(async (file, index) => {
+      if (!file || typeof file.arrayBuffer !== "function" || typeof File === "undefined") return file;
+      try {
+        const bytes = await file.arrayBuffer();
+        const name = String(file.name || "").trim() || clipboardFileName(file, index);
+        return new File([bytes], name, {
+          type: file.type || "application/octet-stream",
+          lastModified: Number(file.lastModified) || Date.now()
+        });
+      } catch (err) {
+        console.warn("KOKOTO WebChat mobile picker snapshot failed", source, file && file.name || index, err);
+        // Never silently drop a selected file. Keep the original handle as a fallback
+        // so the normal per-file upload/error path still reports the failure.
+        return file;
+      }
+    }));
+  }
+
 
   function uploadProgressScopeId() {
     const id = String(state.activeComposeInputId || "");
@@ -11165,9 +11362,15 @@
 
   async function uploadSelectedFiles(e) {
     const input = e.target;
-    const files = Array.from(input.files || []);
-    input.value = "";
-    await uploadFiles(files, "file");
+    // Snapshot mobile picker-backed files before starting the first upload. Merely
+    // retaining FileList is not sufficient on Android/iOS multi-select providers:
+    // later content-URI handles can become unreadable while an earlier file uploads.
+    const files = await snapshotPickerFiles(input.files, "chat-file-picker");
+    try {
+      await uploadFiles(files, "file");
+    } finally {
+      input.value = "";
+    }
   }
 
   function uploadProgressHtml(prefix) {
@@ -13313,16 +13516,46 @@
       return ext ? `${base}.${ext}` : chosen;
     };
 
-    const uploadAdminEmojiFiles = async files => {
-      // Match the normal chat upload path: copy FileList immediately, release the
-      // native input, then process that ordinary File array asynchronously.
-      files = Array.from(files || []).filter(Boolean);
-      if (!files.length || emojiUploadActive) return;
+    const snapshotAdminEmojiSelection = async selected => {
+      const source = Array.from(selected || []).filter(Boolean);
+      const android = typeof navigator !== "undefined" && /Android/i.test(String(navigator.userAgent || ""));
+      if (!android) return {files:source, failures:[], selectedTotal:source.length};
+      // Android Photo Picker/FileProvider entries can be lazy content-URI handles.
+      // Read every selected image immediately, in parallel, before sequential network
+      // uploads begin so later files cannot disappear while earlier files are sending.
+      const settled = await Promise.allSettled(source.map(async (file, index) => {
+        const bytes = await file.arrayBuffer();
+        const name = String(file.name || `emoji-${index + 1}`);
+        const type = String(file.type || "application/octet-stream");
+        const lastModified = Number(file.lastModified) || Date.now();
+        const snapshot = new File([bytes], name, {type, lastModified});
+        return {index, file:snapshot};
+      }));
+      const files = [];
+      const failures = [];
+      settled.forEach((entry, index) => {
+        if (entry.status === "fulfilled") files.push(entry.value);
+        else failures.push({name:String(source[index] && source[index].name || `#${index + 1}`), error:t("upload.fileReadFailed", "Could not read the selected file from the device picker.")});
+      });
+      files.sort((a,b) => a.index - b.index);
+      return {files:files.map(item => item.file), failures, selectedTotal:source.length};
+    };
+
+    const uploadAdminEmojiFiles = async selectedFiles => {
+      selectedFiles = Array.from(selectedFiles || []).filter(Boolean);
+      if (!selectedFiles.length || emojiUploadActive) return;
+      const snap = await snapshotAdminEmojiSelection(selectedFiles);
+      const files = snap.files;
+      const selectedTotal = snap.selectedTotal;
+      if (!files.length && snap.failures.length) {
+        alert(fmt("alert.emojiBatchUploadFailed", "Uploaded {uploaded}/{total}. Failed: {failed}", {uploaded:0, total:selectedTotal, failed:snap.failures.map(item => `${item.name} (${item.error})`).join(", ")}));
+        return;
+      }
 
       const select = content.querySelector("#kwc-emoji-pack-select");
       const pack = select ? select.value : selectedPack;
       const totalBytes = files.reduce((sum, file) => sum + Math.max(1, Number(file.size) || 1), 0);
-      const failures = [];
+      const failures = Array.from(snap.failures || []);
       let completedBytes = 0;
       let uploaded = 0;
       let finalPack = pack || "default";
@@ -13342,7 +13575,7 @@
           form.append("file", file, uploadName);
           const baseLabel = fmt("upload.progress", "Uploading {current}/{total}: {name}", {
             current: i + 1,
-            total: files.length,
+            total: selectedTotal,
             name: uploadName || ""
           });
           try {
@@ -13387,12 +13620,12 @@
       if (emojiUploadCancelRequested) {
         updateEmojiUploadProgress(t("upload.canceled", "Upload canceled."), 0, true);
       } else if (failures.length) {
-        updateEmojiUploadProgress(fmt("admin.emojiBatchResult", "Uploaded {uploaded}/{total}", {uploaded, total: files.length}), uploaded === files.length ? 100 : (files.length ? (uploaded / files.length) * 100 : 0), true);
+        updateEmojiUploadProgress(fmt("admin.emojiBatchResult", "Uploaded {uploaded}/{total}", {uploaded, total: selectedTotal}), uploaded === selectedTotal ? 100 : (selectedTotal ? (uploaded / selectedTotal) * 100 : 0), true);
         const shownFailures = failures.slice(0, 8).map(item => `${item.name} (${item.error})`);
         const extra = failures.length > shownFailures.length ? ` … (+${failures.length - shownFailures.length})` : "";
         alert(fmt("alert.emojiBatchUploadFailed", "Uploaded {uploaded}/{total}. Failed: {failed}", {
           uploaded,
-          total: files.length,
+          total: selectedTotal,
           failed: shownFailures.join(", ") + extra
         }));
       } else {
@@ -13422,11 +13655,9 @@
       };
       uploadFileInput.addEventListener("change", async event => {
         const input = event.target;
-        const files = Array.from(input.files || []);
-        // Android Photo Picker may back File objects with a transient content URI.
-        // Keep the native selection alive through the optional rename prompt and
-        // multipart upload; clearing it first can invalidate the lazy file handle
-        // and surface as XMLHttpRequest.onerror (reported as "network").
+        // Use the same eager mobile picker snapshot as ordinary public/DM/group
+        // attachments so multi-selected content-URI files cannot disappear mid-batch.
+        const files = await snapshotPickerFiles(input.files, "admin-emoji-picker");
         try {
           await uploadAdminEmojiFiles(files);
         } finally {
@@ -14174,6 +14405,19 @@
     return String((fallbacks && (fallbacks[lang] || fallbacks.en)) || key);
   }
 
+  function recruitmentRolesPlaceholderText() {
+    // Use a versioned key so an older cached /lang response cannot reintroduce a
+    // retired role/capacity sample. If the new key is missing, locale-aware built-ins
+    // still render the intended simple role-name-only example.
+    // role-name-only example.
+    return chatGameLocalizedText("game.recruitmentRolesPlaceholderV2", {
+      en:"Role 1\nRole 2\nRole 3",
+      ko:"역할1\n역할2\n역할3",
+      ja:"役割1\n役割2\n役割3",
+      zh:"角色1\n角色2\n角色3"
+    });
+  }
+
   function chatGameDeletedNotice() {
     return chatGameLocalizedText("game.deletedNotice", {
       en:"This event has been deleted and can no longer be opened.",
@@ -14231,7 +14475,7 @@
       invalid_participant_count:"Enter at least 2 participants.",
       invalid_winner_count:"Winner count must be between 1 and the participant count.",
       invalid_auto_end_time:"Choose a future automatic end date/time.", invalid_auto_end_count:"Automatic-end response count must be between 1 and 500, or disabled.",
-      invalid_poll_options:"Add at least two unique poll options.", invalid_poll_option:"Choose a valid poll option.", not_poll:"This event is not a poll.", vote_required:"Use a poll option to vote.",
+      invalid_poll_options:"Add at least two unique poll options.", invalid_poll_option:"Choose a valid poll option.", invalid_poll_selection_limit:"Choose a valid maximum number of selections.", poll_selection_limit:"You have reached the maximum choices allowed for this poll.", poll_single_select_only:"This poll allows only one choice.", not_poll:"This event is not a poll.", vote_required:"Use a poll option to vote.",
       invalid_recruitment_roles:"Add at least one role as role:count.", invalid_recruitment_role:"Choose a valid recruitment role.", not_recruitment:"This event is not recruitment.", role_required:"Choose a recruitment role.", not_applied:"You have not applied to this recruitment event.",
       remote_server_unavailable:"The origin server is unavailable.", game_relay_unavailable:"The origin server does not support event lookup.",
       remote_game_manage_not_allowed:"Remote events must be managed on their origin server.",
@@ -14354,6 +14598,13 @@
       ${relayScopeField}
       <div class="kwc-game-number-row" id="kwc-game-number-fields"><label id="kwc-game-max-field"><span>${esc(t("game.maxParticipants", "Participants"))}</span><input class="kwc-input" id="kwc-game-max" type="number" min="2" value="2"></label><label id="kwc-game-winner-field"><span>${esc(t("game.winnerCountLabel", "Winners"))}</span><input class="kwc-input" id="kwc-game-winner-count" type="number" min="1" max="500" value="1"></label></div>
       <label id="kwc-game-special-field" hidden><span id="kwc-game-special-label"></span><textarea class="kwc-input" id="kwc-game-special" rows="4"></textarea><small id="kwc-game-special-help"></small></label>
+      <div class="kwc-game-number-row" id="kwc-game-poll-mode-field" hidden>
+        <label><span>${esc(t("game.pollAllowMultiple", "Allow multiple choices"))}</span><input type="checkbox" id="kwc-game-poll-multi"></label>
+        <label><span>${esc(t("game.pollMaxSelections", "Max choices per voter"))}</span><input class="kwc-input" id="kwc-game-poll-max" type="number" min="0" max="500" value="0" disabled></label>
+      </div>
+      <small id="kwc-game-poll-mode-help" hidden>${esc(t("game.pollMaxSelectionsHelp", "0 means unlimited. The same option cannot be counted twice for one voter."))}</small>
+      <label id="kwc-game-recruitment-duplicate-field" hidden><span>${esc(t("game.recruitmentDuplicatePolicy", "Application policy"))}</span><span class="kwc-row"><input type="checkbox" id="kwc-game-recruitment-block-multiple" checked><span>${esc(t("game.recruitmentBlockMultipleApplications", "Do not allow multiple role applications"))}</span></span><small>${esc(t("game.recruitmentBlockMultipleApplicationsHelp", "When enabled, applying to another role changes the user's existing application. Disable it to allow applications to several different roles."))}</small></label>
+      <label id="kwc-game-recruitment-confirm-field" hidden><span>${esc(t("game.recruitmentConfirmPolicy", "Confirmation policy"))}</span><select class="kwc-input" id="kwc-game-recruitment-confirm-mode"><option value="single">${esc(t("game.recruitmentConfirmSingle", "Multiple applications allowed · one confirmed role per user"))}</option><option value="multi">${esc(t("game.recruitmentConfirmMulti", "Multiple applications allowed · multiple confirmed roles per user"))}</option></select><small>${esc(t("game.recruitmentConfirmHelp", "Applying to the same role twice is not allowed. This setting controls only how many roles can be confirmed at the same time."))}</small></label>
       <section class="kwc-admin-section-card kwc-game-auto-end-card">
         <div class="kwc-admin-section-title">${esc(t("game.autoEnd", "Automatic end"))}</div>
         <label id="kwc-game-auto-capacity-field"><span id="kwc-game-auto-capacity-label">${esc(t("game.autoEndWhenFull", "When participant capacity is reached"))}</span><input type="checkbox" id="kwc-game-auto-capacity"></label>
@@ -14475,6 +14726,13 @@
       const specialLabel = content.querySelector("#kwc-game-special-label");
       const specialInput = content.querySelector("#kwc-game-special");
       const specialHelp = content.querySelector("#kwc-game-special-help");
+      const pollModeField = content.querySelector("#kwc-game-poll-mode-field");
+      const pollModeHelp = content.querySelector("#kwc-game-poll-mode-help");
+      const pollMulti = content.querySelector("#kwc-game-poll-multi");
+      const pollMax = content.querySelector("#kwc-game-poll-max");
+      const recruitmentDuplicateField = content.querySelector("#kwc-game-recruitment-duplicate-field");
+      const recruitmentBlockMultiple = content.querySelector("#kwc-game-recruitment-block-multiple");
+      const recruitmentConfirmField = content.querySelector("#kwc-game-recruitment-confirm-field");
       const autoCapacityField = content.querySelector("#kwc-game-auto-capacity-field");
       const autoCapacityLabel = content.querySelector("#kwc-game-auto-capacity-label");
       const autoCapacity = content.querySelector("#kwc-game-auto-capacity");
@@ -14506,14 +14764,20 @@
         if (specialHelp) specialHelp.textContent = type === "poll"
           ? t("game.pollOptionsHelp", "One option per line. At least two options.")
           : type === "recruitment"
-            ? t("game.recruitmentRolesHelp", "One role per line as Role:count. Full roles continue into a wait queue.")
+            ? t("game.recruitmentRolesHelp", "One role per line. Use Role:count only when capacity is greater than 1; omitted capacity defaults to 1. Full roles continue into a wait queue.")
             : "";
         if (specialInput) specialInput.placeholder = type === "poll"
-          ? "Option A\nOption B"
+          ? t("game.pollOptionsPlaceholder", "Option A\nOption B")
           : type === "recruitment"
-            ? "Tank:1\nHealer:1\nDPS:3"
+            ? recruitmentRolesPlaceholderText()
             : "";
         const isPoll = type === "poll";
+        if (pollModeField) pollModeField.hidden = !isPoll;
+        if (pollModeHelp) pollModeHelp.hidden = !isPoll;
+        const isRecruitment = type === "recruitment";
+        if (recruitmentDuplicateField) recruitmentDuplicateField.hidden = !isRecruitment;
+        if (recruitmentConfirmField) recruitmentConfirmField.hidden = !isRecruitment || (recruitmentBlockMultiple && recruitmentBlockMultiple.checked);
+        if (pollMax) pollMax.disabled = !(isPoll && pollMulti && pollMulti.checked);
         if (autoCapacityField) autoCapacityField.hidden = isPoll;
         if (autoResponseField) autoResponseField.hidden = !isPoll;
         if (autoCapacity) {
@@ -14530,6 +14794,8 @@
       typeSelect?.addEventListener("change", syncGameCapacityFields);
       winnerInput?.addEventListener("input", syncGameCapacityFields);
       autoResponseEnabled?.addEventListener("change", syncGameCapacityFields);
+      pollMulti?.addEventListener("change", syncGameCapacityFields);
+      recruitmentBlockMultiple?.addEventListener("change", syncGameCapacityFields);
       syncGameCapacityFields();
       const create = content.querySelector("#kwc-game-create");
       if (create) create.addEventListener("click", async () => {
@@ -14544,7 +14810,11 @@
             maxParticipants:selectedType === "firstcome" ? "" : ((selectedType === "poll" || selectedType === "recruitment") ? "" : (content.querySelector("#kwc-game-max")?.value || "")),
             winnerCount:(selectedType === "poll" || selectedType === "recruitment") ? "" : winnerCount,
             pollOptions:selectedType === "poll" ? specialValue : "",
+            pollMultiSelect:selectedType === "poll" && content.querySelector("#kwc-game-poll-multi")?.checked === true,
+            pollMaxSelections:selectedType === "poll" && content.querySelector("#kwc-game-poll-multi")?.checked === true ? (content.querySelector("#kwc-game-poll-max")?.value || "0") : "1",
             recruitmentRoles:selectedType === "recruitment" ? specialValue : "",
+            recruitmentAllowMultipleApplications:selectedType === "recruitment" && content.querySelector("#kwc-game-recruitment-block-multiple")?.checked !== true,
+            recruitmentConfirmMode:selectedType === "recruitment" && content.querySelector("#kwc-game-recruitment-block-multiple")?.checked !== true ? (content.querySelector("#kwc-game-recruitment-confirm-mode")?.value || "single") : "single",
             autoEndOnCapacity:selectedType === "firstcome" ? true : (selectedType !== "poll" && content.querySelector("#kwc-game-auto-capacity")?.checked === true),
             autoEndResponseCount:selectedType === "poll" && content.querySelector("#kwc-game-auto-response-enabled")?.checked === true ? (content.querySelector("#kwc-game-auto-response-count")?.value || "") : "0",
             autoEndAt:chatGameAutoEndTimestamp(content.querySelector("#kwc-game-auto-end-at")?.value || ""),
@@ -14574,23 +14844,44 @@
         : `${participants.length}/${chatGameDisplayCapacity(game)} · ${fmt("game.winnerCount", "{count} winners", {count:game.winnerCount || 0})}`;
 
     const pollOptions = Array.isArray(game.pollOptions) ? game.pollOptions : [];
-    const selectedPollOption = Number(game.pollSelectedOption || 0);
-    const pollSection = isPoll ? `<section class="kwc-game-participants"><h4>${esc(t("game.pollOptions", "Poll options"))}</h4><div class="kwc-game-participant-list">${pollOptions.map(option => {
+    const selectedPollOptions = new Set((Array.isArray(game.pollSelectedOptions) ? game.pollSelectedOptions : [game.pollSelectedOption]).map(value => Number(value || 0)).filter(value => value > 0));
+    const pollMultiSelect = game.pollMultiSelect === true;
+    const pollMaxSelections = Math.max(0, Number(game.pollMaxSelections || 0));
+    const pollModeSummary = pollMultiSelect
+      ? (pollMaxSelections > 0
+        ? fmt("game.pollMultiMaxSummary", "Multiple choices · up to {count} per voter", {count:pollMaxSelections})
+        : t("game.pollMultiUnlimitedSummary", "Multiple choices · no per-voter limit"))
+      : t("game.pollSingleSummary", "Single choice");
+    const pollSection = isPoll ? `<section class="kwc-game-participants"><h4>${esc(t("game.pollOptions", "Poll options"))}</h4><small>${esc(pollModeSummary)}</small><div class="kwc-game-participant-list">${pollOptions.map(option => {
       const index = Number(option && option.index || 0);
-      const selected = selectedPollOption === index;
-      const disabled = game.status !== "open";
+      const selected = selectedPollOptions.has(index);
+      if (pollMultiSelect && game.status === "open") {
+        return `<label class="kwc-game-participant kwc-game-poll-choice"><span class="kwc-game-participant-number">${index}</span><input type="checkbox" data-game-vote-toggle="${index}" ${selected ? "checked" : ""}><span>${esc(option && option.label || "")}</span><span>${esc(fmt("game.voteCount", "{count} votes", {count:Number(option && option.count || 0)}))}</span></label>`;
+      }
       return `<div class="kwc-game-participant"><span class="kwc-game-participant-number">${index}</span><span>${esc(option && option.label || "")}</span><span>${esc(fmt("game.voteCount", "{count} votes", {count:Number(option && option.count || 0)}))}</span>${game.status === "open" ? `<button type="button" class="kwc-button kwc-game-vote" data-game-vote="${index}" ${selected ? "disabled" : ""}>${esc(selected ? t("game.voted", "Voted") : t("game.vote", "Vote"))}</button>` : ""}</div>`;
-    }).join("")}</div></section>` : "";
+    }).join("")}</div>${pollMultiSelect && game.status === "open" ? `<div class="kwc-game-actions"><button type="button" class="kwc-button" id="kwc-game-submit-vote">${esc(t("game.pollSubmitVote", "Submit vote"))}</button></div>` : ""}</section>` : "";
 
     const recruitmentRoles = Array.isArray(game.recruitmentRoles) ? game.recruitmentRoles : [];
-    const recruitmentState = String(game.recruitmentState || "");
-    const recruitmentRole = String(game.recruitmentRole || "");
-    const recruitmentQueuePosition = Number(game.recruitmentQueuePosition || 0);
-    const recruitmentSection = isRecruitment ? `<section class="kwc-game-participants"><h4>${esc(t("game.recruitmentRoles", "Recruitment roles"))}</h4><div class="kwc-game-participant-list">${recruitmentRoles.map(role => {
+    const recruitmentApplications = Array.isArray(game.recruitmentApplications) ? game.recruitmentApplications : [];
+    const recruitmentAllowMultipleApplications = game.recruitmentAllowMultipleApplications === true;
+    const recruitmentConfirmMode = String(game.recruitmentConfirmMode || "single").toLowerCase() === "multi" ? "multi" : "single";
+    const applicationByRole = new Map(recruitmentApplications.map(app => [String(app && app.role || "").toLowerCase(), app]));
+    const recruitmentPolicyText = !recruitmentAllowMultipleApplications
+      ? t("game.recruitmentMultipleApplicationsBlocked", "Multiple role applications disabled · applying to another role changes the current application")
+      : recruitmentConfirmMode === "multi"
+        ? t("game.recruitmentConfirmMulti", "Multiple applications allowed · multiple confirmed roles per user")
+        : t("game.recruitmentConfirmSingle", "Multiple applications allowed · one confirmed role per user");
+    const recruitmentSection = isRecruitment ? `<section class="kwc-game-participants"><h4>${esc(t("game.recruitmentRoles", "Recruitment roles"))}</h4><small>${esc(recruitmentPolicyText)}</small><div class="kwc-game-participant-list">${recruitmentRoles.map(role => {
       const roleName = String(role && role.name || "");
-      const mine = recruitmentRole && roleName.toLowerCase() === recruitmentRole.toLowerCase();
-      return `<div class="kwc-game-participant"><strong>${esc(roleName)}</strong><span>${esc(fmt("game.recruitmentRoleMetric", "{accepted}/{capacity} accepted · {waiting} waiting", {accepted:Number(role && role.accepted || 0), capacity:Number(role && role.capacity || 0), waiting:Number(role && role.waiting || 0)}))}</span>${game.status === "open" ? `<button type="button" class="kwc-button kwc-game-apply" data-game-role="${esc(roleName)}" ${mine ? "disabled" : ""}>${esc(mine ? t("game.applied", "Applied") : t("game.apply", "Apply"))}</button>` : ""}</div>`;
-    }).join("")}</div>${recruitmentRole ? `<p>${esc(fmt("game.myRecruitment", "My application: {role} · {state}{queue}", {role:recruitmentRole, state:chatGameRecruitmentStateLabel(recruitmentState), queue:recruitmentState === "waiting" ? ` #${recruitmentQueuePosition}` : ""}))}</p>` : ""}</section>` : "";
+      const mine = applicationByRole.get(roleName.toLowerCase()) || null;
+      const mineState = mine ? String(mine.state || "") : "";
+      const mineQueue = mineState === "waiting" ? ` #${Number(mine.queuePosition || 0)}` : "";
+      const action = game.status === "open" ? (mine
+        ? `<button type="button" class="kwc-button kwc-game-withdraw-role" data-game-withdraw-role="${esc(roleName)}">${esc(t("game.withdraw", "Withdraw"))}</button>`
+        : `<button type="button" class="kwc-button kwc-game-apply" data-game-role="${esc(roleName)}">${esc(t("game.apply", "Apply"))}</button>`) : "";
+      const mineLabel = mine ? `<span>${esc(chatGameRecruitmentStateLabel(mineState) + mineQueue)}</span>` : "";
+      return `<div class="kwc-game-participant"><strong>${esc(roleName)}</strong><span>${esc(fmt("game.recruitmentRoleMetric", "{accepted}/{capacity} accepted · {waiting} waiting", {accepted:Number(role && role.accepted || 0), capacity:Number(role && role.capacity || 0), waiting:Number(role && role.waiting || 0)}))}</span>${mineLabel}${action}</div>`;
+    }).join("")}</div>${recruitmentApplications.length ? `<p>${esc(t("game.myRecruitmentApplications", "My applications"))}: ${recruitmentApplications.map(app => `${String(app.role || "")} · ${chatGameRecruitmentStateLabel(app.state)}${String(app.state || "") === "waiting" ? ` #${Number(app.queuePosition || 0)}` : ""}`).map(esc).join(" / ")}</p>` : ""}</section>` : "";
 
     const participantRows = participants.map((item, index) => {
       const identity = directMessageIdentityHtml({displayName:item.displayName || item.label || item.username || item.uuid || "", username:item.username || "", uuid:item.uuid || ""}, "kwc-sender");
@@ -14603,7 +14894,7 @@
     content.innerHTML = `
       <div class="kwc-game-actions"><button class="kwc-button" id="kwc-game-back-list">${esc(t("game.backToList", "Back to event list"))}</button><button class="kwc-button" id="kwc-game-refresh">${esc(t("game.refresh", "Refresh"))}</button></div>
       <div class="kwc-game-summary"><strong>${esc(game.title || "")}</strong><span>${esc(chatGameTypeLabel(game.type))} · ${esc(summaryMetric)} · ${esc(chatGameStatusLabel(game.status))} · ${esc(t("game.server", "Server"))}: ${esc(serverName || serverId)}</span><small>${esc(chatGameAutoEndText(game))}</small></div>
-      <div class="kwc-game-actions">${canJoin ? `<button class="kwc-button" id="kwc-game-join">${esc(t("game.join", "Join"))}</button>` : ""}${(!isPoll && !isRecruitment && game.joined) ? `<span>${esc(t("game.joined", "Joined"))}</span>` : ""}${isRecruitment && game.joined && game.status === "open" ? `<button class="kwc-button" id="kwc-game-withdraw">${esc(t("game.withdraw", "Withdraw"))}</button>` : ""}${canFinish ? `<button class="kwc-button" id="kwc-game-finish">${esc(t(game.type === "lottery" ? "game.finishLottery" : "game.finish", game.type === "lottery" ? "Close and draw" : "Close registration"))}</button>` : ""}${canClose ? `<button class="kwc-button" id="kwc-game-end">${esc(t("game.close", "Close event"))}</button>` : ""}</div>
+      <div class="kwc-game-actions">${canJoin ? `<button class="kwc-button" id="kwc-game-join">${esc(t("game.join", "Join"))}</button>` : ""}${(!isPoll && !isRecruitment && game.joined) ? `<span>${esc(t("game.joined", "Joined"))}</span>` : ""}${canFinish ? `<button class="kwc-button" id="kwc-game-finish">${esc(t(game.type === "lottery" ? "game.finishLottery" : "game.finish", game.type === "lottery" ? "Close and draw" : "Close registration"))}</button>` : ""}${canClose ? `<button class="kwc-button" id="kwc-game-end">${esc(t("game.close", "Close event"))}</button>` : ""}</div>
       ${remote ? `<small>${esc(t("game.remoteReadOnly", "Management is available only on the event origin server."))}</small>` : ""}
       ${pollSection}
       ${recruitmentSection}
@@ -14624,8 +14915,33 @@
     });
     content.querySelector("#kwc-game-join")?.addEventListener("click", () => act("join"));
     content.querySelectorAll("[data-game-vote]").forEach(button => button.addEventListener("click", () => act("vote", {option:Number(button.dataset.gameVote || 0)})));
+    if (isPoll && pollMultiSelect && game.status === "open") {
+      const selectedPollDraft = new Set(selectedPollOptions);
+      const toggles = Array.from(content.querySelectorAll("[data-game-vote-toggle]"));
+      const syncPollDraft = () => {
+        const limitReached = pollMaxSelections > 0 && selectedPollDraft.size >= pollMaxSelections;
+        toggles.forEach(toggle => {
+          const option = Number(toggle.dataset.gameVoteToggle || 0);
+          toggle.checked = selectedPollDraft.has(option);
+          toggle.disabled = !toggle.checked && limitReached;
+        });
+        const submit = content.querySelector("#kwc-game-submit-vote");
+        if (submit) submit.disabled = selectedPollDraft.size === 0;
+      };
+      toggles.forEach(toggle => toggle.addEventListener("change", () => {
+        const option = Number(toggle.dataset.gameVoteToggle || 0);
+        if (!option) return;
+        if (toggle.checked) {
+          if (pollMaxSelections > 0 && selectedPollDraft.size >= pollMaxSelections && !selectedPollDraft.has(option)) { toggle.checked = false; return; }
+          selectedPollDraft.add(option);
+        } else selectedPollDraft.delete(option);
+        syncPollDraft();
+      }));
+      content.querySelector("#kwc-game-submit-vote")?.addEventListener("click", () => act("vote", {options:Array.from(selectedPollDraft).sort((a,b) => a-b).join(",")}));
+      syncPollDraft();
+    }
     content.querySelectorAll("[data-game-role]").forEach(button => button.addEventListener("click", () => act("apply", {role:String(button.dataset.gameRole || "")})));
-    content.querySelector("#kwc-game-withdraw")?.addEventListener("click", () => act("withdraw"));
+    content.querySelectorAll("[data-game-withdraw-role]").forEach(button => button.addEventListener("click", () => act("withdraw", {role:String(button.dataset.gameWithdrawRole || "")})));
     content.querySelector("#kwc-game-finish")?.addEventListener("click", () => act("finish"));
     content.querySelector("#kwc-game-end")?.addEventListener("click", () => act("close"));
     content.querySelector("#kwc-game-refresh")?.addEventListener("click", () => refreshChatGameModal(wrap));
@@ -17960,21 +18276,6 @@
   }
 
 
-  function cleanupPreviewHtml(preview, scope) {
-    if (!preview || typeof preview !== "object") return "";
-    const days = Number(preview.retentionDays || 0);
-    const expired = Number(preview.expiredMessages || 0);
-    const empty = Number(preview.emptySessions || 0);
-    const locked = Number(preview.lockedSessions || 0);
-    const exempt = Number(preview.retentionExemptSessions || 0);
-    const title = scope === "group" ? t("admin.groupCleanupPreview", "Group cleanup preview") : t("admin.dmCleanupPreview", "DM cleanup preview");
-    const retention = days > 0 ? fmt("admin.cleanupRetentionDays", "retention {days} days", {days: String(days)}) : t("admin.cleanupNoRetention", "no time limit");
-    const body = fmt("admin.cleanupPreviewBody", "{expired} old messages, {empty} empty sessions, {locked} locked, {exempt} excluded", {
-      expired: String(expired), empty: String(empty), locked: String(locked), exempt: String(exempt)
-    });
-    return `<div class="kwc-admin-cleanup-preview"><strong>${esc(title)}</strong><span>${esc(retention)} · ${esc(body)}</span></div>`;
-  }
-
   async function setAdminSessionFlag(type, id, patch) {
     id = String(id || "").trim();
     if (!id || !state.token || !state.privateChatSuperAdmin) return;
@@ -18018,8 +18319,6 @@
       state.groupHiddenRooms = [];
       state.groupAdminRooms = [];
       state.dmAdminThreads = [];
-      state.dmCleanupPreview = null;
-      state.groupCleanupPreview = null;
       state.privateChatSuperAdmin = false;
       state.groupChatContentAccess = false;
       state.groupAuditMode = false;
@@ -18037,15 +18336,13 @@
         state.dmUnread = 0;
         state.dmThreads = [];
         state.dmAdminThreads = [];
-        state.dmCleanupPreview = null;
-        state.privateChatContentAccess = false;
+          state.privateChatContentAccess = false;
       } else {
         state.dmUnread = Number(res.unread || 0);
         state.dmThreads = Array.isArray(res.threads) ? res.threads : [];
         state.privateChatSuperAdmin = res.privateChatSuperAdmin === true || state.privateChatSuperAdmin === true;
         state.privateChatContentAccess = res.privateChatContentAccess === true;
         state.dmAdminThreads = Array.isArray(res.adminThreads) ? res.adminThreads : [];
-        state.dmCleanupPreview = res.cleanupPreview || null;
       }
       updateDirectMessageButton();
       if (state.dmModalOpen) renderDirectMessageThreads();
@@ -18162,6 +18459,7 @@
       const items = Array.isArray(res && res.blockedUsers) ? res.blockedUsers : [];
       state.blockedUsers = items;
       state.blockedUserUuids = Array.from(new Set(items.map(item => normalizedPersonalBlockId(item && item.uuid)).filter(Boolean)));
+      purgePersonallyBlockedTypingEntries();
       return items;
     } catch (_) { return state.blockedUsers || []; }
   }
@@ -18187,7 +18485,18 @@
         state.blockedUsers = (state.blockedUsers || []).filter(item => normalizedPersonalBlockId(item && item.uuid) !== normalized);
       }
 
-      renderVirtualMessages({stickToBottom:false, preserveScroll:true, forcePreservePosition:true, suppressBottomStick:true, deferDuringScroll:false});
+      purgePersonallyBlockedTypingEntries();
+      const publicBox = document.getElementById("kwc-messages");
+      const keepBottom = !!(publicBox && isAutoFollowBottom(publicBox) && !state.historyHasAfter);
+      const publicAnchor = keepBottom ? null : captureScrollAnchor(publicBox);
+      renderVirtualMessages({
+        stickToBottom: keepBottom,
+        preserveScroll: !keepBottom,
+        anchor: publicAnchor,
+        forcePreservePosition: !keepBottom,
+        suppressBottomStick: !keepBottom,
+        deferDuringScroll: false
+      });
       if (state.dmModalOpen) {
         const activeThread = (state.dmThreads || []).find(thread => String(thread && thread.id || "") === String(state.dmActiveThreadId || ""));
         const activeOther = normalizedPersonalBlockId(activeThread && (activeThread.otherUuid || activeThread.otherPlayerUuid));
@@ -18858,8 +19167,7 @@
       const openClass = state.privateChatContentAccess ? " kwc-admin-meta-open" : "";
       return `<div class="kwc-dm-thread kwc-admin-meta-row${openClass}"${openAttrs} title="${esc(openTitle)}"><span class="kwc-dm-thread-name">${kwcFaIcon("shield-halved")} ${directMessageAdminIdentityHtml(item)}</span><span class="kwc-admin-meta-actions"><button type="button" class="kwc-button" data-dm-admin-lock-thread="${esc(item.id || "")}" data-next-locked="${item.locked ? "false" : "true"}" title="${esc(lockTitle)}" aria-label="${esc(lockTitle)}">${esc(lockLabel)}</button><button type="button" class="kwc-button" data-dm-admin-retention-thread="${esc(item.id || "")}" data-next-exempt="${item.retentionExempt ? "false" : "true"}" title="${esc(exemptTitle)}" aria-label="${esc(exemptTitle)}">${esc(exemptLabel)}</button><button type="button" class="kwc-button kwc-admin-meta-danger" data-dm-admin-delete-thread="${esc(item.id || "")}" title="${esc(deleteTitle)}" aria-label="${esc(deleteTitle)}">${esc(t("admin.deleteThread", "Delete"))}</button></span><span class="kwc-dm-thread-preview" title="${esc(meta.replace(/<[^>]*>/g, ""))}">${meta}</span></div>`;
     }).join("") : "";
-    const previewHtml = state.privateChatSuperAdmin ? cleanupPreviewHtml(state.dmCleanupPreview, "dm") : "";
-    list.innerHTML = userHtml + previewHtml + adminHtml;
+    list.innerHTML = userHtml + adminHtml;
     list.querySelectorAll("[data-dm-thread]").forEach(btn => {
       btn.addEventListener("click", async event => {
         if (event && event.target && event.target.closest && event.target.closest(senderIdentitySelector())) return;
@@ -21810,6 +22118,22 @@
       .trim();
   }
 
+  function personallyBlockedTypingEntry(entry) {
+    const from = String(entry && entry.fromUuid || "").trim();
+    return !!from && isPersonallyBlockedUuid(from);
+  }
+
+  function purgePersonallyBlockedTypingEntries() {
+    for (const [key, value] of Array.from(state.publicTypingEntries.entries())) {
+      if (personallyBlockedTypingEntry(value)) state.publicTypingEntries.delete(key);
+    }
+    if (personallyBlockedTypingEntry(state.dmTypingEntry)) state.dmTypingEntry = null;
+    for (const [key, value] of Array.from(state.groupTypingEntries.entries())) {
+      if (personallyBlockedTypingEntry(value)) state.groupTypingEntries.delete(key);
+    }
+    scheduleTypingIndicatorRefresh();
+  }
+
   function typingIdentity(entry) {
     const display = plainTypingName(entry && (entry.fromDisplayName || entry.fromUsername) || "");
     const username = plainTypingName(entry && entry.fromUsername || "");
@@ -21961,6 +22285,7 @@
       const entries = !captchaBlocksTyping && typingIndicatorVisible("public") ? activeTypingEntries(state.publicTypingEntries, value => {
         const from = String(value && value.fromUuid || "").trim().toLowerCase();
         if (ownUuid && from && ownUuid === from) return false;
+        if (personallyBlockedTypingEntry(value)) return false;
         return String(value && value.clientId || "") !== String(state.publicTypingClientId || "");
       }) : [];
       renderTypingList(publicEl, entries);
@@ -21969,13 +22294,13 @@
     const dm = document.getElementById("kwc-dm-typing");
     const entry = state.dmTypingEntry;
     if (dm) {
-      const visible = typingIndicatorVisible("dm") && entry && Number(entry.expiresAt || 0) > now && directTypingMatchesActive(entry);
+      const visible = typingIndicatorVisible("dm") && entry && !personallyBlockedTypingEntry(entry) && Number(entry.expiresAt || 0) > now && directTypingMatchesActive(entry);
       renderTypingList(dm, visible ? [entry] : []);
     }
 
     const group = document.getElementById("kwc-group-typing");
     if (group) {
-      const entries = typingIndicatorVisible("group") ? activeTypingEntries(state.groupTypingEntries, value => String(value.roomId || "") === String(state.groupActiveRoomId || "")) : [];
+      const entries = typingIndicatorVisible("group") ? activeTypingEntries(state.groupTypingEntries, value => !personallyBlockedTypingEntry(value) && String(value.roomId || "") === String(state.groupActiveRoomId || "")) : [];
       renderTypingList(group, entries);
     }
   }
@@ -22005,6 +22330,7 @@
 
   function handleTypingEvent(data) {
     if (!data || Number(data.expiresAt || 0) <= Date.now()) return;
+    if (personallyBlockedTypingEntry(data)) return;
     if (data.kind === "public") {
       if (!typingIndicatorEnabled("public")) return;
       if (String(data.clientId || "") === String(state.publicTypingClientId || "")) return;
@@ -22200,7 +22526,6 @@
       state.groupInvites = Array.isArray(res.invites) ? res.invites : [];
       state.groupHiddenRooms = Array.isArray(res.hiddenRooms) ? res.hiddenRooms : [];
       state.groupAdminRooms = Array.isArray(res.adminRooms) ? res.adminRooms : [];
-      state.groupCleanupPreview = res.cleanupPreview || null;
       state.privateChatSuperAdmin = res.privateChatSuperAdmin === true || state.privateChatSuperAdmin === true;
       state.groupChatContentAccess = res.groupChatContentAccess === true;
       state.groupUnread = Number(res.unread || 0);
@@ -22287,8 +22612,7 @@
       const openClass = state.groupChatContentAccess ? " kwc-admin-meta-open" : "";
       return `<div class="kwc-dm-thread kwc-admin-meta-row${openClass}"${openAttrs}><span class="kwc-dm-thread-name" title="${esc(openTitle)}">${kwcFaIcon("shield-halved")} ${privacyIcon} ${esc(room.name || t("group.untitled", "Untitled room"))}${passwordIcon}</span><span class="kwc-admin-meta-actions"><button type="button" class="kwc-button" data-group-admin-lock-room="${esc(room.id || "")}" data-next-locked="${room.locked ? "false" : "true"}" title="${esc(lockTitle)}" aria-label="${esc(lockTitle)}">${esc(lockLabel)}</button><button type="button" class="kwc-button" data-group-admin-retention-room="${esc(room.id || "")}" data-next-exempt="${room.retentionExempt ? "false" : "true"}" title="${esc(exemptTitle)}" aria-label="${esc(exemptTitle)}">${esc(exemptLabel)}</button><button type="button" class="kwc-button kwc-admin-meta-danger" data-group-admin-delete-room="${esc(room.id || "")}" title="${esc(deleteTitle)}" aria-label="${esc(deleteTitle)}">${esc(t("admin.deleteRoom", "Delete"))}</button></span><span class="kwc-dm-thread-preview" title="${esc(meta.replace(/<[^>]*>/g, ""))}">${meta}</span></div>`;
     }).join("") : "";
-    const previewHtml = state.privateChatSuperAdmin ? cleanupPreviewHtml(state.groupCleanupPreview, "group") : "";
-    list.innerHTML = roomHtml + hiddenHtml + previewHtml + adminHtml;
+    list.innerHTML = roomHtml + hiddenHtml + adminHtml;
     list.querySelectorAll("[data-group-admin-open-room]").forEach(row => {
       const open = event => {
         if (event && event.target && event.target.closest && event.target.closest(".kwc-admin-meta-actions")) return;

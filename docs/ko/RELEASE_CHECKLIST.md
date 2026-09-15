@@ -1,11 +1,12 @@
-# KOKOTO WebChat 5.3.1 릴리스 체크리스트
+# KOKOTO WebChat 5.3.2 릴리스 체크리스트
 
 ## 소스/설정/다국어
-- [ ] Root/Bukkit/Fabric/NeoForge/Forge 메타데이터와 산출물 버전이 모두 `5.3.1`이다.
+- [ ] Root/Bukkit/Fabric/NeoForge/Forge 메타데이터와 산출물 버전이 모두 `5.3.2`이다.
 - [ ] 현재 `config.yml`, `config-baselines/config-5.3.0.yml`, 다국어 config template, `distribution/config-reference-5.3.0.yml`의 파싱된 설정 경로와 기본값이 같고, 표현용 주석과 `_auto_migration` 표식 차이만 허용된다. 과거 baseline은 migration 입력으로만 유지한다.
 - [ ] 5.2.1 → 5.3.0 migration이 `5.3.0_auto_migration`을 기록하고 지원되는 운영값과 Relay v2 신뢰 설정을 보존하며 폐기된 hide 확인 설정을 delete 확인 설정으로 승계하고, 정확한 `5.3.0`은 같은 버전 자동 재구성을 멈춘다.
 - [ ] en-US/ko-KR/ja-JP/zh-CN의 key set과 placeholder가 완전히 같다.
-- [ ] 5.3.0 → 5.3.1은 config schema 5.3.0과 Relay 2.2/기존 설정값을 유지하면서 Event 자동종료 persistence, topology-aware Event scope, 공통 명령 자동완성, 모바일 애드온 관리자 버튼 동작을 검증한다.
+- [ ] 5.3.1 → 5.3.2는 config schema 5.3.0과 Relay 2.2를 유지하면서 Poll 다중선택 중복 방지/persistence, Android/iOS 공개/DM/그룹/관리자 이모지 picker snapshot과 파일별 실패 처리, 개인 차단 typing/history 안정성, 계정 이모지 즐겨찾기 refresh 안정성, 정리 미리보기 제거를 검증한다.
+- [ ] Recruitment는 기본 중복 신청 불가와 다른 역할 신청 시 기존 신청 변경, 선택적 다중 역할 신청, 같은 역할 중복 차단, 단일 확정/복수 확정, 정원 생략 시 1명, 역할별 신청 취소/대기열 재배치를 검증한다. 모바일 map add-on/Standalone의 키보드 viewport 복원/최하단 추적을 확인하고, 최소화 창은 drag 가능·좌표 비저장·최소화 전 정상 위치 복원·공개 기록 스크롤 앵커 유지가 모두 성립해야 한다.
 - [ ] `inner.js`와 8개 frontend wrapper가 syntax 및 embedded JS/CSS 일치 검사를 통과한다.
 - [ ] `node tools/build-inner-bundle.js --check`가 통과하여 `frontend/inner/manifest.txt`, 생성된 `inner.js`, 8개 wrapper의 embedded payload가 모두 일치한다.
 
@@ -50,9 +51,11 @@
 - [ ] `validate-release-windows.bat`가 `FINAL RELEASE BUILD PASS`, 45개 deployable JAR, SHA256SUMS를 생성한다.
 - [ ] 최종 acceptance는 `--fast` 없이 실행한다. sequential 또는 `--parallel` clean 실행은 허용하지만 cached/부분 빌드는 `FINAL RELEASE BUILD PASS`로 취급하지 않는다.
 
-### 5.3.1 표현 모드 공통성 / Presentation parity
+### 5.3.2 표현 모드 공통성 / Presentation parity
 
-- PC: 7개 map add-on + PiP, Standalone + PiP에서 동일한 server config/account preference/권한/Event 상태를 사용한다.
-- Mobile: 7개 map add-on과 Standalone에서 동일한 설정/상태를 사용하고, 차이는 minimize/PiP/multi-window 같은 presentation capability에만 둔다.
-- `node validation/531-presentation-parity-harness/kwc-531-presentation-parity-harness.js` PASS를 확인한다.
+- PC map adapter + PiP는 동일한 canonical server config/account preference/권한/Event·Poll·Recruitment 상태/업로드/창 상태 규칙을 사용한다.
+- PC Standalone + PiP도 같은 canonical 동작을 사용하고, Standalone 전용 분기는 실제 multi-window/local resize zone 같은 host/window capability에만 둔다.
+- 모바일 map adapter는 동일한 canonical 기능/설정/상태 경로를 사용한다. **모바일 PiP는 지원/검증 대상이 아니다.**
+- 모바일 Standalone도 동일한 canonical 기능/설정/상태 경로를 사용한다. **모바일 PiP는 지원/검증 대상이 아니다.**
+- `node validation/532-presentation-matrix-harness/kwc-532-presentation-matrix-harness.js`와 `node validation/532-regression-harness/kwc-532-regression-harness.js` PASS를 확인한다.
 - `node tools/build-inner-bundle.js --check`가 8개 wrapper embedded inner 및 8개 CSS byte parity까지 PASS해야 한다.

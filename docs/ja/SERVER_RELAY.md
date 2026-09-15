@@ -12,7 +12,7 @@ reaction authority、direct/multi-hop delivery、origin 障害時の outbox、�
 
 > **セキュリティ境界:** Relay v2 はエンドツーエンド暗号化ではなく、**hop-by-hop authenticated encryption** です。転送に参加する KWC サーバーは信頼境界内の参加者です。
 
-KOKOTO WebChat 5.3.1 は **Relay Protocol 2.2** を引き続き使用します。 を固定 revision として使用します。Protocol major `2` が wire compatibility 境界で、2.2 は `public`, `dm`, `read`, `delete`, `reaction`, `reaction-authority`, `typing`, `game`, `profile` capability を通知します。KWC product version は診断情報であり互換性 key ではありません。reaction/reaction-authority/typing は 2.1 の feature set と互換で、5.3.0 の `delete`, `game`, `profile` は revision を上げず 2.2 内の capability negotiation で使用します。group-chat room は local のままです。
+KOKOTO WebChat 5.3.2 は **Relay Protocol 2.2** を引き続き使用します。 を固定 revision として使用します。Protocol major `2` が wire compatibility 境界で、2.2 は `public`, `dm`, `read`, `delete`, `reaction`, `reaction-authority`, `typing`, `game`, `profile` capability を通知します。KWC product version は診断情報であり互換性 key ではありません。reaction/reaction-authority/typing は 2.1 の feature set と互換で、5.3.0 の `delete`, `game`, `profile` は revision を上げず 2.2 内の capability negotiation で使用します。group-chat room は local のままです。
 
 ## セキュリティ上、優先してアップグレードすべき構成
 
@@ -140,7 +140,7 @@ Endpoint:
 
 ## Protocol revision と capability
 
-Relay 互換性は KWC product version に結び付きません。`X-KWC-Relay-Version: 2` は major wire family、`X-KWC-Relay-Protocol: 2.2` と `X-KWC-Relay-Capabilities` は現在の revision と optional extension を示します。KWC 5.3.1 は revision 2.2 を維持し、`delete`, `game`, `profile` を capability で区別します。必要な capability が相手 peer に無い場合、その extension だけ安全に失敗します。product version は診断情報のみです。
+Relay 互換性は KWC product version に結び付きません。`X-KWC-Relay-Version: 2` は major wire family、`X-KWC-Relay-Protocol: 2.2` と `X-KWC-Relay-Capabilities` は現在の revision と optional extension を示します。KWC 5.3.2 は revision 2.2 を維持し、`delete`, `game`, `profile` を capability で区別します。必要な capability が相手 peer に無い場合、その extension だけ安全に失敗します。product version は診断情報のみです。
 
 
 ### Event Relay routing (2.2)

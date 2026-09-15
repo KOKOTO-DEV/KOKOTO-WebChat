@@ -1,4 +1,4 @@
-# KOKOTO WebChat 5.3.1 Complete User and Operations Manual
+# KOKOTO WebChat 5.3.2 Complete User and Operations Manual
 
 
 ## Visual map
@@ -15,11 +15,24 @@
 
 See [REFERENCES.md](REFERENCES.md) for the primary standards and official third-party documentation cited by this manual.
 
-> **5.3.1 operations:** Web Admin **Filter** manages shared public/group/optional-DM block/mask/replace rules and no-send testing; **Settings** exposes only the supported live-safe guest/CAPTCHA, session, profile, server-wide typing-indicator policy, administrator-alert, upload, and content-filter values. The five moderation policy switches remain `config.yml`-only and are not exposed by Web Admin. `/kchat filter` and `/kchat settings` provide game-side controls. Session lifetime changes recalculate existing affected sessions from their creation time without resurrecting already-expired sessions. `upload.filename-mode: original` preserves safe Unicode original names for new uploads with collision suffixes.
+> **5.3.2 operations:** Web Admin **Filter** manages shared public/group/optional-DM block/mask/replace rules and no-send testing; **Settings** exposes only the supported live-safe guest/CAPTCHA, session, profile, server-wide typing-indicator policy, administrator-alert, upload, and content-filter values. The five moderation policy switches remain `config.yml`-only and are not exposed by Web Admin. `/kchat filter` and `/kchat settings` provide game-side controls. Session lifetime changes recalculate existing affected sessions from their creation time without resurrecting already-expired sessions. `upload.filename-mode: original` preserves safe Unicode original names for new uploads with collision suffixes.
 
 
-This manual describes all KOKOTO WebChat 5.3.1 features from both the user and server-operator perspectives. For an option-by-option reference, see `CONFIGURATION.md`. For relay protocol details, see `SERVER_RELAY.md`. For HTTPS deployment, also see `CADDY_HTTPS.md` and `NGINX_HTTPS.md`.
+This manual describes all KOKOTO WebChat 5.3.2 features from both the user and server-operator perspectives. For an option-by-option reference, see `CONFIGURATION.md`. For relay protocol details, see `SERVER_RELAY.md`. For HTTPS deployment, also see `CADDY_HTTPS.md` and `NGINX_HTTPS.md`.
 
+
+## 5.3.2 additions
+
+- Polls can be single-select or multi-select. Multi-select uses a de-duplicated per-voter choice set and can optionally limit choices per voter; response-count automatic end still counts unique voters.
+- On Android/iOS, ordinary public/DM/Group multi-file attachments and administrator emoji selections are snapshotted immediately after picker selection, before sequential upload, so later picker-backed files do not silently disappear.
+- Minimized public chat disables resize hit targets but remains draggable. Minimized drag coordinates are transient: they are not saved as the normal window position, and expanding returns to the exact pre-minimize normal coordinates while preserving the public-chat scroll anchor.
+- On mobile map add-ons, opening the software keyboard temporarily fits the iframe to the parent `VisualViewport` and restores the exact pre-keyboard frame geometry after close. Mobile Standalone follows its own visible viewport, and bottom-follow is preserved when the public chat was already following the newest messages.
+- Recruitment role names are fully operator-defined. The neutral examples are `Role 1`, `Role 2`, `Role 3`; capacity may be omitted for a one-person role and `Role:count` is used only when a larger capacity is needed.
+- Recruitment blocks multiple simultaneous role applications by default: applying to another role changes the existing application. Operators may enable multi-role applications; when enabled, the event can use single-confirm mode (one confirmed role per user) or multi-confirm mode (multiple confirmed roles per user). The same role cannot be submitted twice, and withdrawal can target one role without removing the user's other applications.
+- Personal blocks now suppress public, DM, and Group typing indicators, immediately purge already-visible typing state, give blocked public messages zero virtual-scroll height, and preserve the current public-history anchor when block/unblock re-renders the history.
+- Account-backed custom-emoji Favorites survive ordinary config/SSE refreshes. A transient account-preference read failure keeps the last successfully loaded favorites instead of replacing them with an empty set; logout and real storage-mode changes remain intentional reset boundaries.
+- The misleading DM/Group cleanup-preview counter panel is removed; actual retention, locking, automatic cleanup, and cleanup-exclusion controls remain.
+- Presentation acceptance covers desktop map adapter + PiP, desktop Standalone + PiP, mobile map adapter, and mobile Standalone. Mobile PiP is not part of the supported validation matrix.
 
 ## 5.3.1 additions
 
@@ -44,7 +57,7 @@ This manual describes all KOKOTO WebChat 5.3.1 features from both the user and s
 
 ## 1. Overview
 
-KOKOTO WebChat connects Minecraft server chat to a browser-based chat interface. Version 5.3.1 provides Bukkit/Paper/Spigot plus exact-target Fabric 1.18.2–26.2, NeoForge 1.20.2–26.2, and Forge 1.18.2–26.2 builds.
+KOKOTO WebChat connects Minecraft server chat to a browser-based chat interface. Version 5.3.2 provides Bukkit/Paper/Spigot plus exact-target Fabric 1.18.2–26.2, NeoForge 1.20.2–26.2, and Forge 1.18.2–26.2 builds.
 
 Supported deployment and feature areas:
 
@@ -66,7 +79,7 @@ Required:
 - A Java runtime supported by that Minecraft/server target. The Bukkit artifact is compiled for Java 17. Fabric/NeoForge/Forge exact-target helpers select JDK 17, 21, or 25 according to the Minecraft target; 26.x targets use Java 25.
 - Permission to install the platform JAR in `plugins/` (Bukkit family) or `mods/` (Fabric/NeoForge/Forge)
 
-KOKOTO WebChat 5.3.1 declares `api-version: '1.18'` and compiles against `spigot-api:1.18.2-R0.1-SNAPSHOT`. Minecraft 1.17 and older are not claimed by this release.
+KOKOTO WebChat 5.3.2 declares `api-version: '1.18'` and compiles against `spigot-api:1.18.2-R0.1-SNAPSHOT`. Minecraft 1.17 and older are not claimed by this release.
 
 Optional integrations:
 
@@ -1228,7 +1241,7 @@ discordsrv:
 
 ## 26. Multi-Server Relay
 
-KOKOTO WebChat 5.3.1 uses **Relay Protocol 2.2** over the Relay v2 trust/encryption model. Public chat, cross-server 1:1 DM/read/delete/reaction/typing, targeted event lookup/join, and remote public-profile lookup use capability-negotiated 2.x traffic; group-chat rooms remain local. Each peer can independently allow sending and receiving `public-chat`, `event`, `dm`, and `profile` traffic.
+KOKOTO WebChat 5.3.2 uses **Relay Protocol 2.2** over the Relay v2 trust/encryption model. Public chat, cross-server 1:1 DM/read/delete/reaction/typing, targeted event lookup/join, and remote public-profile lookup use capability-negotiated 2.x traffic; group-chat rooms remain local. Each peer can independently allow sending and receiving `public-chat`, `event`, `dm`, and `profile` traffic.
 
 Relay v2 is configured as `groups -> peers`. Each group has one shared secret, and its peer entries contain only server ID, API URL and enabled state. For first setup, use `shared-secret: ""` on one server, start/reload KWC, then copy the generated value from that server's `config.yml` to the other servers in the same group. Existing non-empty secrets are never regenerated; a non-empty manual secret shorter than 32 characters remains invalid. Both servers must list each other in the same group, and the same peer ID cannot be registered in multiple local groups.
 
@@ -1322,7 +1335,7 @@ private-chat-super-admins:
   - "00000000-0000-0000-0000-000000000000"
 ```
 
-The metadata view can show DM/group titles and participants, message counts, approximate storage usage, retention state, cleanup previews, locks/exclusions, and other metadata-management actions.
+The metadata view can show DM/group titles and participants, message counts, approximate storage usage, retention state, locks/exclusions, and the remaining metadata-management actions. The old cleanup-preview counter workflow is not part of 5.3.2.
 
 `direct-message.admin-audit.enabled` is a default-off, read-only DM body-audit switch. It grants content access only to exact accounts also listed in `private-chat-super-admins`. The audit view cannot send, reply, delete messages, or change read state, and each page read is logged as `admin.dm-audit-read`. `group-chat.admin-audit.enabled` remains an independent read-only group-body audit switch.
 

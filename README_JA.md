@@ -8,9 +8,9 @@
 
 > ビジュアル資料、アニメーションフロー、編集可能な図の source、参照規格一覧は `docs/assets/`、`docs/en/VISUAL_DOCUMENTATION.md`、`docs/en/REFERENCES.md` に含まれています。
 
-## 5.3.1 開発版
+## 5.3.2 リリース
 
-5.3.1 では Chat Event に **Poll**、**role-based Recruitment**、永続化される **automatic-end 条件**を追加します。First come は winner capacity 到達時に従来どおり自動完了し、Lottery は participant capacity 到達時の自動抽選、Poll は unique response 数、Recruitment は全 role slot 充足を任意条件として利用でき、全 type で終了日時も指定できます。複数条件では最初に成立した条件が適用されます。mobile map add-on では window drag が Administrator control の tap を奪う問題を修正し、Standalone の DM/Group header button も隠れた既存 window を前面へ戻します。Product/runtime version は 5.3.1、config schema は 5.3.0 のままです。 Minecraft コマンド補完は Bukkit/Fabric/NeoForge/Forge で Event 操作、event ID、Poll 選択肢番号、Recruitment role、automatic-end 制御を共通で提供します。Event を送信できる Relay peer が構成されている場合だけ配信範囲を表示して既定を Relay とし、その topology がないサーバーでは local-only として不要な範囲設定を表示しません。
+5.3.2 は Relay Protocol 2.2 と config schema 5.3.0 を維持したまま、5.3.1 の Event/UI 動作を改善します。Poll は重複集計のない single/multi-select と voter ごとの選択上限をサポートします。Recruitment は operator 定義の role 名を使い、定員省略時は1人、複数 role 応募は既定で禁止し必要に応じて許可でき、single-confirm / multi-confirm policy を独立して選択できます。Android/iOS の public/DM/Group attachment と管理者 multi-emoji upload は逐次転送前に picker file を snapshot し、mobile map add-on は software keyboard を閉じた後に keyboard 前の frame geometry を正確に復元します。最小化 public chat は drag を許可しつつ最小化座標を保存せず、通常位置と scroll anchor を復元し、resize hitbox は無効のままです。personal block は public/DM/Group typing と public history layout に即時反映され、account 保存 emoji Favorites は通常の config/SSE refresh や一時的な read failure で空になりません。DM/Group cleanup-preview counter は削除しますが、実際の retention/lock/cleanup/exclusion は維持します。PC map add-on + PiP、PC Standalone + PiP、mobile map add-on、mobile Standalone は同じ canonical feature/config/state path を使用し、mobile PiP は supported matrix に含めません。
 
 
 ## 5.3.0 リリース
@@ -82,7 +82,7 @@ mvn clean package
 ```
 
 ```text
-kwc-platform-bukkit/target/KOKOTO-WebChat-5.3.1-Bukkit-1.18-26.2.jar
+kwc-platform-bukkit/target/KOKOTO-WebChat-5.3.2-Bukkit-1.18-26.2.jar
 ```
 
 ### Fabric exact-target
@@ -93,7 +93,7 @@ Fabric は Minecraft version 別の 16 exact-target JAR として build しま�
 kwc-platform-fabric\build-all.bat
 ```
 
-Targets: `1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`. 生成物は `kwc-platform-fabric/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.1-Fabric-<Minecraft>.jar` です。
+Targets: `1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`. 生成物は `kwc-platform-fabric/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-Fabric-<Minecraft>.jar` です。
 
 ### NeoForge exact-target
 
@@ -103,7 +103,7 @@ NeoForge は 12 exact-target JAR として build します。1.20.2〜1.20.6 は
 kwc-platform-neoforge\build-all.bat
 ```
 
-Targets: `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`. 生成物は `kwc-platform-neoforge/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.1-NeoForge-<Minecraft>.jar` です。
+Targets: `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`. 生成物は `kwc-platform-neoforge/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-NeoForge-<Minecraft>.jar` です。
 
 ### Forge exact-target
 
@@ -113,13 +113,13 @@ Forge は単一の広域 JAR ではなく、16 個の Minecraft version 別 exac
 kwc-platform-forge\build-all.bat
 ```
 
-script が target ごとに JDK 17/21/25 を選択し、各 target の `build/libs/` に `KOKOTO-WebChat-5.3.1-Forge-<Minecraft>.jar` を生成します。
+script が target ごとに JDK 17/21/25 を選択し、各 target の `build/libs/` に `KOKOTO-WebChat-5.3.2-Forge-<Minecraft>.jar` を生成します。
 
 ### Windows 最終 release 検証
 
-> **release build/validation workflow は source package に含まれています。** `validate-release-windows.bat` と、それが必要とする PowerShell helper は source に同梱されています。別の `KWC-5.3.1-validation-tools.zip` には開発専用の browser regression tool のみが含まれ、通常 build / release build には不要です。
+> **release build/validation workflow は source package に含まれています。** `validate-release-windows.bat` と、それが必要とする PowerShell helper は source に同梱されています。別の `KWC-5.3.2-validation-tools.zip` には開発専用の browser regression tool のみが含まれ、通常 build / release build には不要です。
 
-source root で `validate-release-windows.bat` を実行すると、Bukkit、Fabric 16 target、NeoForge 12 target、Forge 16 target を連続 build します。`FINAL RELEASE BUILD PASS` が表示され、`release-5.3.1/` に配布用 JAR が正確に 45 個集まり、`SHA256SUMS.txt` が生成された場合のみ実 build まで最終検証済みと判定します。
+source root で `validate-release-windows.bat` を実行すると、Bukkit、Fabric 16 target、NeoForge 12 target、Forge 16 target を連続 build します。`FINAL RELEASE BUILD PASS` が表示され、`release-5.3.2/` に配布用 JAR が正確に 45 個集まり、`SHA256SUMS.txt` が生成された場合のみ実 build まで最終検証済みと判定します。
 
 Windows の反復 build では、同じ script で platform 選択、incremental cache、platform 並列 build、live progress を使用できます。
 
@@ -132,7 +132,7 @@ validate-release-windows.bat --forge --fast
 validate-release-windows.bat --parallel
 ```
 
-platform option は組み合わせ可能です。`--bukkit` は Bukkit/Paper artifact と必要な Maven reactor dependency だけを build します。`--fast` は `clean` を省略し、既存の Maven/Gradle 出力と dependency cache を再利用して Gradle build cache を有効化します。`--parallel` は選択した build mode を維持し、Bukkit が選択されている場合は Bukkit を先に build し、PASS 後に Fabric/NeoForge/Forge をそれぞれ別の live build window で並列実行します。そのため `validate-release-windows.bat --parallel` は clean 45-target 最終検証として扱われ、成功時は `FINAL RELEASE BUILD PASS` を表示します。main console には経過時間、全体完了 target 数、platform 別完了数と現在の Minecraft target が表示され、各 worker window には実際の build log が表示されます。詳細 log は `validation-logs/` に残ります。部分 build または `--fast` build は `build-5.3.1/` に出力され、最終 release validation にはなりません。source root の `mvn clean package` は引き続き Bukkit 専用 Maven build です。
+platform option は組み合わせ可能です。`--bukkit` は Bukkit/Paper artifact と必要な Maven reactor dependency だけを build します。`--fast` は `clean` を省略し、既存の Maven/Gradle 出力と dependency cache を再利用して Gradle build cache を有効化します。`--parallel` は選択した build mode を維持し、Bukkit が選択されている場合は Bukkit を先に build し、PASS 後に Fabric/NeoForge/Forge をそれぞれ別の live build window で並列実行します。そのため `validate-release-windows.bat --parallel` は clean 45-target 最終検証として扱われ、成功時は `FINAL RELEASE BUILD PASS` を表示します。main console には経過時間、全体完了 target 数、platform 別完了数と現在の Minecraft target が表示され、各 worker window には実際の build log が表示されます。詳細 log は `validation-logs/` に残ります。部分 build または `--fast` build は `build-5.3.2/` に出力され、最終 release validation にはなりません。source root の `mvn clean package` は引き続き Bukkit 専用 Maven build です。
 Loader worker が Gradle cache/workspace の破損または cache lock と明確に判定できるエラー（例: `caches/<Gradle>/transforms/.../metadata.bin` の読み取り失敗）で終了した場合、検証 runner は lock されている可能性がある既存 cache を自動削除しません。代わりに `.build-cache/gradle-recovery/` 配下の新しい分離 cache を使って、その platform を 1 回だけ再試行します。ソースのコンパイルエラーや通常の dependency/build failure は自動再試行しません。復旧ビルドが成功しても元の cache は変更しないため、Explorer・antivirus・他プロセスの lock が解除された後に必要に応じて手動で整理できます。
 
 
@@ -350,7 +350,7 @@ kwc.update.notify
 - `docs/ja/USER_MANUAL.md` - 全機能のユーザー・運用総合マニュアル
 - `docs/ja/CONFIGURATION.md`
 - `docs/ja/SERVER_RELAY.md` - Relay Protocol v2 公開チャット・サーバー間 DM/既読 receipt・trust/forwarding 規則
-- `docs/ja/UPGRADE.md` - 5.3.1 までの統合アップグレード / 移行ガイド
+- `docs/ja/UPGRADE.md` - 5.3.2 までの統合アップグレード / 移行ガイド
 - `docs/ja/CADDY_HTTPS.md`
 - `docs/ja/I18N.md`
 - `docs/ja/INSTALL_TROUBLESHOOTING.md`
@@ -378,7 +378,7 @@ SQLite 履歴ストレージを使用している場合、チャットパネル�
 
 ### 非公開チャットメタデータのスーパー管理者
 
-`config.yml` の `private-chat-super-admins` に exact UUID または Minecraft name を指定すると、管理/容量確認用 DM/group metadata を表示できます。default view は title/participant、message count、storage size、retention state、cleanup preview、lock/exclusion を表示します。`direct-message.admin-audit.enabled: true` を併用すると同じ明示 account が DM body を read-only で開け、`group-chat.admin-audit.enabled: true` は group-chat body の監査を独立して制御します。通常 ADMIN/MODERATOR role だけでは監査権限は得られず、すべての audit page read は audit log に記録されます。
+`config.yml` の `private-chat-super-admins` に exact UUID または Minecraft name を指定すると、管理/容量確認用 DM/group metadata を表示できます。default view は title/participant、message count、storage size、retention state、lock/exclusion と残りの metadata 管理操作を表示します。`direct-message.admin-audit.enabled: true` を併用すると同じ明示 account が DM body を read-only で開け、`group-chat.admin-audit.enabled: true` は group-chat body の監査を独立して制御します。通常 ADMIN/MODERATOR role だけでは監査権限は得られず、すべての audit page read は audit log に記録されます。
 
 管理上影響のある操作は、既定で `<KWC data dir>/audit` 配下の日付別テキストログに追記されます。audit ログはサーバー運用者向けで、Web UI には表示されません。
 

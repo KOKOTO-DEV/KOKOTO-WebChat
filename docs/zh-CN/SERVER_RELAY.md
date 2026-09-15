@@ -12,7 +12,7 @@
 
 > **安全边界：** Relay v2 不是端到端加密，而是**逐跳认证加密（hop-by-hop authenticated encryption）**。参与转发的 KWC 服务器属于信任边界内的参与者。
 
-KOKOTO WebChat 5.3.1 继续使用 **Relay Protocol 2.2**。Protocol major `2` 仍是 wire compatibility 边界；2.2 公告 `public`、`dm`、`read`、`delete`、`reaction`、`reaction-authority`、`typing`、`game`、`profile` capability，KWC 产品版本仅用于诊断而不是兼容性判断。reaction/reaction-authority/typing 与 2.1 功能集兼容；5.3.0 的 `delete`、`game`、`profile` 在 revision 2.2 内通过 capability negotiation 使用，不再提升 revision。群聊房间仍保持本地。
+KOKOTO WebChat 5.3.2 继续使用 **Relay Protocol 2.2**。Protocol major `2` 仍是 wire compatibility 边界；2.2 公告 `public`、`dm`、`read`、`delete`、`reaction`、`reaction-authority`、`typing`、`game`、`profile` capability，KWC 产品版本仅用于诊断而不是兼容性判断。reaction/reaction-authority/typing 与 2.1 功能集兼容；5.3.0 的 `delete`、`game`、`profile` 在 revision 2.2 内通过 capability negotiation 使用，不再提升 revision。群聊房间仍保持本地。
 
 
 ## 安全升级优先范围
@@ -141,7 +141,7 @@ Endpoint：
 
 ## Protocol revision 与 capability
 
-Relay 兼容性不再绑定 KWC 产品版本。`X-KWC-Relay-Version: 2` 表示兼容的 major wire family，`X-KWC-Relay-Protocol: 2.2` 与 `X-KWC-Relay-Capabilities` 描述当前 revision 和可选扩展。KWC 5.3.1 保持 revision 2.2，并用 capability 区分 `delete`、`game`、`profile`。目标 peer 不支持所需 capability 时，仅该扩展安全失败，不会把整个 peer 判定为不兼容。handshake 中的 `serverVersion` 仅用于诊断。
+Relay 兼容性不再绑定 KWC 产品版本。`X-KWC-Relay-Version: 2` 表示兼容的 major wire family，`X-KWC-Relay-Protocol: 2.2` 与 `X-KWC-Relay-Capabilities` 描述当前 revision 和可选扩展。KWC 5.3.2 保持 revision 2.2，并用 capability 区分 `delete`、`game`、`profile`。目标 peer 不支持所需 capability 时，仅该扩展安全失败，不会把整个 peer 判定为不兼容。handshake 中的 `serverVersion` 仅用于诊断。
 
 
 ### Event Relay 路由（2.2）

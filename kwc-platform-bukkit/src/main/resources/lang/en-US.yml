@@ -706,6 +706,7 @@ web:
     title: Opacity
   upload:
     ready: Ready
+    fileReadFailed: Could not read the selected file from the device picker.
     preparing: Preparing upload...
     progress: 'Uploading {current}/{total}: {name}'
     canceling: Canceling...
@@ -1212,8 +1213,27 @@ web:
     type.recruitment: Recruitment
     pollOptions: Poll options
     pollOptionsHelp: One option per line. At least two options.
+    pollOptionsPlaceholder: "Option A\nOption B"
+    pollAllowMultiple: Allow multiple choices
+    pollMaxSelections: Max choices per voter
+    pollMaxSelectionsHelp: '0 means unlimited. The same option cannot be counted twice for one voter.'
+    pollSingleSummary: Single choice
+    pollMultiMaxSummary: 'Multiple choices · up to {count} per voter'
+    pollMultiUnlimitedSummary: 'Multiple choices · no per-voter limit'
+    pollSubmitVote: Submit vote
     recruitmentRoles: Recruitment roles
-    recruitmentRolesHelp: 'One role per line as Role:count. Full roles continue into a wait queue.'
+    recruitmentRolesHelp: 'One role per line. Use Role:count only when capacity is greater than 1; omitted capacity defaults to 1. Full roles continue into a wait queue.'
+    recruitmentRolesPlaceholder: "Role 1\nRole 2\nRole 3"
+    recruitmentRolesPlaceholderV2: "Role 1\nRole 2\nRole 3"
+    recruitmentDuplicatePolicy: Application policy
+    recruitmentBlockMultipleApplications: 'Do not allow multiple role applications'
+    recruitmentBlockMultipleApplicationsHelp: "When enabled, applying to another role changes the user's existing application. Disable it to allow applications to several different roles."
+    recruitmentMultipleApplicationsBlocked: 'Multiple role applications disabled · applying to another role changes the current application'
+    recruitmentConfirmPolicy: Confirmation policy
+    recruitmentConfirmSingle: 'Multiple applications allowed · one confirmed role per user'
+    recruitmentConfirmMulti: 'Multiple applications allowed · multiple confirmed roles per user'
+    recruitmentConfirmHelp: 'Applying to the same role twice is not allowed. This setting controls only how many roles can be confirmed at the same time.'
+    myRecruitmentApplications: My applications
     voteCount: '{count} votes'
     recruitmentMetric: '{accepted}/{capacity} accepted · {waiting} waiting'
     recruitmentRoleMetric: '{accepted}/{capacity} accepted · {waiting} waiting'
@@ -1239,6 +1259,9 @@ web:
     error.role_required: 'Choose a recruitment role.'
     error.invalid_poll_options: 'Add at least two unique poll options.'
     error.invalid_poll_option: 'Choose a valid poll option.'
+    error.invalid_poll_selection_limit: Choose a valid maximum number of selections.
+    error.poll_selection_limit: You have reached the maximum choices allowed for this poll.
+    error.poll_single_select_only: This poll allows only one choice.
     error.invalid_recruitment_roles: 'Add at least one role as Role:count.'
     error.invalid_recruitment_role: 'Choose a valid recruitment role.'
     error.not_applied: 'You have not applied to this recruitment event.'

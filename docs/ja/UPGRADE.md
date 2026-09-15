@@ -1,6 +1,6 @@
 # KOKOTO WebChat アップグレードガイド
 
-この文書は 4.5.5 から 5.3.1 までのアップグレード手順を統合したものです。複数バージョンを飛ばす場合は、バージョン順に各セクションを確認してください。
+この文書は 4.5.5 から 5.3.2 までのアップグレード手順を統合したものです。複数バージョンを飛ばす場合は、バージョン順に各セクションを確認してください。
 
 ## 4.5.5 から 4.6.0 へのアップグレード
 
@@ -405,3 +405,20 @@ KWC data directory をバックアップし、対応する 5.3.1 runtime JAR に
 5.3.1 は Poll/Recruitment Event lifecycle と automatic-end policy の保存を完成させ、mobile add-on Administrator tap、private window raise、Font Awesome Free icon parity を修正します。Minecraft `/kchat game` completion は Bukkit/Fabric/NeoForge/Forge 共通 service を使用し、Event action、event ID、Poll option number、Recruitment role、automatic-end condition、live-setting/filter/admin/guest control、基本 DM/group navigation を提案します。Bukkit では文書に存在していた `/kchat filter` と `/kchat settings` の dispatch も復元します。
 
 Event announcement scope は Relay topology を基準にします。`send.event` を許可する enabled peer が 1 つ以上あれば Relay が既定で local-only も選択できます。該当 peer がなければ scope UI/command を表示せず local-only に正規化します。瞬間的な接続状態ではなく構成済み topology を基準にし、Relay Protocol は 2.2 のままです。
+---
+
+## 5.3.1 から 5.3.2 へのアップグレード
+
+5.3.2 は **config schema を変更しません。** `config-version: "5.3.0"` を維持し、新しい config key は不要で、Relay Protocol も 2.2 のままです。既存 DB/config を保持し、対象 loader/Minecraft version に合う 5.3.2 JAR/mod へ置き換えてください。
+
+upgrade 後は最終 5.3.2 の動作を確認します。
+
+- Poll は single/multi-select、同じ choice の重複除去、voter ごとの上限、再起動後の multi-select persistence を確認します。
+- Recruitment は operator 定義の中立 role 名を使い、定員省略時は1人です。既定では複数 role 応募を禁止し別 role 応募時は既存応募を変更します。任意で複数応募を許可した場合は single-confirm / multi-confirm を選択でき、同一 role 重複は常に拒否し、role 単位の取消/queue 再配置を維持します。
+- Android/iOS の public/DM/Group/管理者 emoji の multi-file picker selection は逐次 upload 前に snapshot され、後続 provider-backed file が欠落しないことを確認します。
+- 最小化 public chat は drag 可能・resize 不可で、最小化座標を保存せず、展開時に最小化前の通常位置と public-history scroll anchor を復元します。
+- mobile map add-on は software keyboard 終了後に keyboard 前の iframe geometry を正確に復元し、mobile Standalone は自身の visible viewport と bottom-follow path を維持します。
+- personal block は public/DM/Group typing state を抑止し、block/unblock 時の public-history layout を保持します。account 保存 emoji Favorites は通常の config/SSE refresh や一時的な preference read failure で消えません。
+- 旧 DM/Group cleanup-preview counter workflow は意図的に削除されますが、retention/lock/actual cleanup/auto-delete exclusion は継続します。
+
+presentation acceptance は PC map adapter + PiP、PC Standalone + PiP、mobile map adapter、mobile Standalone を確認します。Mobile PiP は KWC supported matrix に含めません。

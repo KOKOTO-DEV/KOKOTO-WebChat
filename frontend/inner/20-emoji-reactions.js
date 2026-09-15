@@ -198,8 +198,10 @@
       state.emojiFavoritesLoaded = true;
       refreshFavoriteEmojiUi();
     } catch (_) {
-      state.emojiFavorites = [];
-      state.emojiFavoritesLoaded = false;
+      // A transient preference read failure must not erase favorites that were
+      // already loaded successfully during this page lifetime. A later refresh
+      // may retry; only logout/storage-mode changes intentionally clear them.
+      if (!state.emojiFavoritesLoaded) state.emojiFavoritesLoaded = false;
       refreshFavoriteEmojiUi();
     }
   }

@@ -68,7 +68,7 @@ has(rootWindowing, 'root.style.setProperty("--kwc-standalone-width", "100vw")', 
 has(rootWindowing, 'root.style.setProperty("--kwc-standalone-height", "100vh")', 'standalone maximize fills viewport height');
 has(rootWindowing, 'function uiResizeEnabled()', 'shared resize-enabled helper exists');
 has(rootWindowing, 'return !state.config || state.config.uiResizable !== false;', 'resize stays enabled while config is unavailable and disables only on explicit false');
-has(rootWindowing, 'resizable: uiResizeEnabled()', 'parent resize bridge does not transiently send resizable false during config recovery');
+has(rootWindowing, 'resizable: !state.minimized && uiResizeEnabled()', 'parent resize bridge disables resize only while minimized while preserving config-recovery fallback');
 has(rootWindowing, 'width: state.minimized ? 124 : state.frameNormalWidth', 'minimized public frame reserves title plus restore-button width');
 has(rootWindowing, 'handle.style.zIndex = String(rootZ + 1)', 'standalone public resize zones stay above the public root for inward hit testing');
 has(rootWindowing, 'const edgeOutset = 16, edgeOverlap = 3, edgeInset = 3, cornerOverlap = 5;', 'standalone public resize target uses 16px outside plus 3px inward overlap');

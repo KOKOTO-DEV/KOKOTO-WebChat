@@ -978,6 +978,7 @@
   function messageHeightAt(index) {
     const msg = state.messages[index];
     if (!msg) return state.virtualAverageMessageHeight;
+    if (isPersonallyBlockedMessage(msg)) return 0;
     const h = Number(msg._kwcHeight);
     return Number.isFinite(h) && h > 0 ? h : state.virtualAverageMessageHeight;
   }

@@ -399,6 +399,10 @@
       const rect = root.getBoundingClientRect();
       const viewportMid = Math.max(0, Number(window.innerWidth) || 0) / 2;
       root.dataset.kwcMinimizedSide = (rect.left + (rect.width / 2)) < viewportMid ? "left" : "right";
+      // A minimized drag position belongs only to that collapsed session.
+      root.classList.remove("kwc-minimized-positioned");
+      root.style.removeProperty("--kwc-minimized-left");
+      root.style.removeProperty("--kwc-minimized-top");
     }
     // Minimize changes the message viewport height to zero/near-zero. Capture a
     // durable message anchor before changing the layout so restore can return to
@@ -415,7 +419,19 @@
       closeAllModals();
     }
 
-    if (root) root.classList.toggle("kwc-minimized", state.minimized);
+    if (root) {
+      root.classList.toggle("kwc-minimized", state.minimized);
+      if (!state.minimized && state.isStandalone) {
+        // Restore uses the untouched normal standalone coordinates. The transient
+        // minimized drag position is discarded rather than persisted/restored.
+        root.classList.remove("kwc-minimized-positioned");
+        root.style.removeProperty("--kwc-minimized-left");
+        root.style.removeProperty("--kwc-minimized-top");
+      }
+      // Standalone resize hit zones live outside #kwc-root. Refresh them immediately
+      // so a stale edge/corner target cannot cover the compact + restore button.
+      if (root.__kwcStandaloneResizeUpdate) root.__kwcStandaloneResizeUpdate();
+    }
     const messages = document.getElementById("kwc-messages");
     if (messages) messages.classList.toggle("kwc-hidden", state.minimized);
     const form = document.querySelector(".kwc-form");
@@ -514,7 +530,6 @@
     state.dmMessages = [];
     state.dmActiveThreadId = "";
     state.dmActiveThread = null;
-    state.dmCleanupPreview = null;
     state.groupUnread = 0;
     state.groupRooms = [];
     state.groupInvites = [];
@@ -523,7 +538,6 @@
     state.groupMessages = [];
     state.groupActiveRoomId = "";
     state.groupActiveRoom = null;
-    state.groupCleanupPreview = null;
     state.privateChatSuperAdmin = false;
     state.groupChatContentAccess = false;
     state.groupAuditMode = false;

@@ -715,6 +715,7 @@ web:
       short: 访客
   upload:
     ready: 就绪
+    fileReadFailed: 无法从设备文件选择器读取所选文件。
     preparing: 正在准备上传...
     progress: '正在上传 {current}/{total}: {name}'
     canceling: 正在取消...
@@ -1212,8 +1213,27 @@ web:
     type.recruitment: 招募
     pollOptions: 投票选项
     pollOptionsHelp: 每行输入一个选项，至少需要两个选项。
+    pollOptionsPlaceholder: "选项 A\n选项 B"
+    pollAllowMultiple: 允许多选
+    pollMaxSelections: 每人最多选择数
+    pollMaxSelectionsHelp: '0 表示不限。同一用户对同一选项不会重复计票。'
+    pollSingleSummary: 单选
+    pollMultiMaxSummary: '多选 · 每人最多 {count} 项'
+    pollMultiUnlimitedSummary: '多选 · 每人不限选择数'
+    pollSubmitVote: 提交投票
     recruitmentRoles: 招募角色
-    recruitmentRolesHelp: '每行按 角色:人数 格式输入。角色满员后继续进入候补队列。'
+    recruitmentRolesHelp: '每行输入一个角色名。只有名额大于1时才需要使用 角色名:人数；省略人数时按1人处理。名额已满的角色会进入等待队列。'
+    recruitmentRolesPlaceholder: "角色1\n角色2\n角色3"
+    recruitmentRolesPlaceholderV2: "角色1\n角色2\n角色3"
+    recruitmentDuplicatePolicy: 报名方式
+    recruitmentBlockMultipleApplications: '禁止同时报名多个角色'
+    recruitmentBlockMultipleApplicationsHelp: '启用后每人只能报名一个角色，报名其他角色会把现有报名改为新角色。关闭后可同时报名多个不同角色。'
+    recruitmentMultipleApplicationsBlocked: '禁止多角色报名 · 报名其他角色时会更改当前报名'
+    recruitmentConfirmPolicy: 确认方式
+    recruitmentConfirmSingle: '允许多角色报名 · 每位用户仅可确认1个角色'
+    recruitmentConfirmMulti: '允许多角色报名 · 可同时确认多个角色'
+    recruitmentConfirmHelp: '可以报名不同角色，但不能重复报名同一角色。此设置仅决定同一时间可确认的角色数量。'
+    myRecruitmentApplications: 我的报名
     voteCount: '{count}票'
     recruitmentMetric: '确认 {accepted}/{capacity} · 候补 {waiting}'
     recruitmentRoleMetric: '确认 {accepted}/{capacity} · 候补 {waiting}'
@@ -1239,6 +1259,9 @@ web:
     error.role_required: '请选择招募角色。'
     error.invalid_poll_options: '请至少输入两个不同的投票选项。'
     error.invalid_poll_option: '请选择有效的投票选项。'
+    error.invalid_poll_selection_limit: 请输入有效的最大选择数。
+    error.poll_selection_limit: 已达到此投票允许的最大选择数。
+    error.poll_single_select_only: 此投票只能选择一个选项。
     error.invalid_recruitment_roles: '请至少按 角色:人数 格式输入一个角色。'
     error.invalid_recruitment_role: '请选择有效的招募角色。'
     error.not_applied: '你尚未申请该招募活动。'

@@ -1556,16 +1556,46 @@
       return ext ? `${base}.${ext}` : chosen;
     };
 
-    const uploadAdminEmojiFiles = async files => {
-      // Match the normal chat upload path: copy FileList immediately, release the
-      // native input, then process that ordinary File array asynchronously.
-      files = Array.from(files || []).filter(Boolean);
-      if (!files.length || emojiUploadActive) return;
+    const snapshotAdminEmojiSelection = async selected => {
+      const source = Array.from(selected || []).filter(Boolean);
+      const android = typeof navigator !== "undefined" && /Android/i.test(String(navigator.userAgent || ""));
+      if (!android) return {files:source, failures:[], selectedTotal:source.length};
+      // Android Photo Picker/FileProvider entries can be lazy content-URI handles.
+      // Read every selected image immediately, in parallel, before sequential network
+      // uploads begin so later files cannot disappear while earlier files are sending.
+      const settled = await Promise.allSettled(source.map(async (file, index) => {
+        const bytes = await file.arrayBuffer();
+        const name = String(file.name || `emoji-${index + 1}`);
+        const type = String(file.type || "application/octet-stream");
+        const lastModified = Number(file.lastModified) || Date.now();
+        const snapshot = new File([bytes], name, {type, lastModified});
+        return {index, file:snapshot};
+      }));
+      const files = [];
+      const failures = [];
+      settled.forEach((entry, index) => {
+        if (entry.status === "fulfilled") files.push(entry.value);
+        else failures.push({name:String(source[index] && source[index].name || `#${index + 1}`), error:t("upload.fileReadFailed", "Could not read the selected file from the device picker.")});
+      });
+      files.sort((a,b) => a.index - b.index);
+      return {files:files.map(item => item.file), failures, selectedTotal:source.length};
+    };
+
+    const uploadAdminEmojiFiles = async selectedFiles => {
+      selectedFiles = Array.from(selectedFiles || []).filter(Boolean);
+      if (!selectedFiles.length || emojiUploadActive) return;
+      const snap = await snapshotAdminEmojiSelection(selectedFiles);
+      const files = snap.files;
+      const selectedTotal = snap.selectedTotal;
+      if (!files.length && snap.failures.length) {
+        alert(fmt("alert.emojiBatchUploadFailed", "Uploaded {uploaded}/{total}. Failed: {failed}", {uploaded:0, total:selectedTotal, failed:snap.failures.map(item => `${item.name} (${item.error})`).join(", ")}));
+        return;
+      }
 
       const select = content.querySelector("#kwc-emoji-pack-select");
       const pack = select ? select.value : selectedPack;
       const totalBytes = files.reduce((sum, file) => sum + Math.max(1, Number(file.size) || 1), 0);
-      const failures = [];
+      const failures = Array.from(snap.failures || []);
       let completedBytes = 0;
       let uploaded = 0;
       let finalPack = pack || "default";
@@ -1585,7 +1615,7 @@
           form.append("file", file, uploadName);
           const baseLabel = fmt("upload.progress", "Uploading {current}/{total}: {name}", {
             current: i + 1,
-            total: files.length,
+            total: selectedTotal,
             name: uploadName || ""
           });
           try {
@@ -1630,12 +1660,12 @@
       if (emojiUploadCancelRequested) {
         updateEmojiUploadProgress(t("upload.canceled", "Upload canceled."), 0, true);
       } else if (failures.length) {
-        updateEmojiUploadProgress(fmt("admin.emojiBatchResult", "Uploaded {uploaded}/{total}", {uploaded, total: files.length}), uploaded === files.length ? 100 : (files.length ? (uploaded / files.length) * 100 : 0), true);
+        updateEmojiUploadProgress(fmt("admin.emojiBatchResult", "Uploaded {uploaded}/{total}", {uploaded, total: selectedTotal}), uploaded === selectedTotal ? 100 : (selectedTotal ? (uploaded / selectedTotal) * 100 : 0), true);
         const shownFailures = failures.slice(0, 8).map(item => `${item.name} (${item.error})`);
         const extra = failures.length > shownFailures.length ? ` … (+${failures.length - shownFailures.length})` : "";
         alert(fmt("alert.emojiBatchUploadFailed", "Uploaded {uploaded}/{total}. Failed: {failed}", {
           uploaded,
-          total: files.length,
+          total: selectedTotal,
           failed: shownFailures.join(", ") + extra
         }));
       } else {
@@ -1665,11 +1695,9 @@
       };
       uploadFileInput.addEventListener("change", async event => {
         const input = event.target;
-        const files = Array.from(input.files || []);
-        // Android Photo Picker may back File objects with a transient content URI.
-        // Keep the native selection alive through the optional rename prompt and
-        // multipart upload; clearing it first can invalidate the lazy file handle
-        // and surface as XMLHttpRequest.onerror (reported as "network").
+        // Use the same eager mobile picker snapshot as ordinary public/DM/group
+        // attachments so multi-selected content-URI files cannot disappear mid-batch.
+        const files = await snapshotPickerFiles(input.files, "admin-emoji-picker");
         try {
           await uploadAdminEmojiFiles(files);
         } finally {

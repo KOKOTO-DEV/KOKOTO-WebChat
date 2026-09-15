@@ -1,6 +1,6 @@
 # KOKOTO WebChat 升级指南
 
-本文档整合了从 4.5.5 到 5.3.1 的升级说明。跨多个版本升级时，请按版本顺序依次检查各节。
+本文档整合了从 4.5.5 到 5.3.2 的升级说明。跨多个版本升级时，请按版本顺序依次检查各节。
 
 ## 从 4.5.5 升级到 4.6.0
 
@@ -405,3 +405,20 @@ Presence 区分 Game 与 Web。compact 列表按 Game > Web > Offline 只显示�
 5.3.1 完成 Poll/Recruitment 活动生命周期和自动结束策略持久化，修复移动端 add-on 管理员按钮点击、被遮挡 private window 再次唤起以及 Font Awesome Free 图标一致性。Minecraft `/kchat game` 自动补全由 Bukkit/Fabric/NeoForge/Forge 共用服务提供，可补全活动操作、活动 ID、Poll 选项编号、Recruitment 角色和自动结束条件、实时 settings/filter/admin/guest 控制以及基本 DM/群组导航。Bukkit 中文档已有但 dispatcher 遗漏的 `/kchat filter` 与 `/kchat settings` 也会恢复。
 
 活动公告范围根据 Relay topology 决定。若至少配置一个允许 `send.event` 的已启用 peer，则默认使用 Relay，并可选择仅本地；若没有此类 peer，则隐藏范围 UI/命令并强制规范为仅本地。判断基于配置 topology 而非瞬时连接状态，Relay Protocol 仍为 2.2。
+---
+
+## 从 5.3.1 升级到 5.3.2
+
+5.3.2 **不更改 config schema**。继续保留 `config-version: "5.3.0"`，无需新增 config key，Relay Protocol 仍为 2.2。保留现有数据库和配置，仅替换为与目标 loader/Minecraft 版本对应的 5.3.2 JAR/mod。
+
+升级后请验证最终 5.3.2 行为：
+
+- Poll 支持单选/多选、同一选项去重、每位投票者的选择上限，并在重启后保留多选状态。
+- Recruitment 使用管理员定义的中立角色名，省略名额时默认为1。默认禁止同时报名多个角色，报名其他角色时会替换现有报名；可选启用多角色报名，并选择 single-confirm / multi-confirm。始终禁止重复报名同一角色，保留按角色取消与等待队列重排。
+- Android/iOS 的公共聊天、DM、群聊和管理员表情多文件 picker 选择会在顺序上传前 snapshot，避免后续 provider-backed 文件漏传。
+- 公共聊天最小化后仍可拖动但不可 resize；最小化坐标不会保存，展开时恢复最小化前的正常位置与公共历史滚动锚点。
+- 移动端 map add-on 在软键盘关闭后准确恢复键盘前的 iframe geometry；移动端 Standalone 保持自身 visible viewport 与底部跟随路径。
+- 个人屏蔽会抑制公共/DM/群聊 typing 状态并在 block/unblock 时保持公共历史布局稳定；账号保存的表情收藏不会因普通 config/SSE refresh 或短暂 preference 读取失败而消失。
+- 旧的 DM/群聊清理预览计数 workflow 会被有意移除，但实际保留期、锁定、实际清理和自动删除排除继续工作。
+
+展示模式 acceptance 应覆盖 PC map adapter + PiP、PC Standalone + PiP、mobile map adapter、mobile Standalone。Mobile PiP 不属于 KWC supported matrix。

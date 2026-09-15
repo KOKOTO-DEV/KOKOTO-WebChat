@@ -1,11 +1,12 @@
-# KOKOTO WebChat 5.3.1 Release Checklist
+# KOKOTO WebChat 5.3.2 Release Checklist
 
 ## Source/config/i18n
-- [ ] Root/Bukkit/Fabric/NeoForge/Forge metadata and artifact names are `5.3.1`.
+- [ ] Root/Bukkit/Fabric/NeoForge/Forge metadata and artifact names are `5.3.2`.
 - [ ] Current `config.yml`, `config-baselines/config-5.3.0.yml`, localized config templates, and `distribution/config-reference-5.3.0.yml` have identical parsed setting paths/defaults; presentation comments and the `_auto_migration` marker may differ. Historical baselines remain migration inputs only.
 - [ ] 5.2.1 → 5.3.0 schema migration writes `5.3.0_auto_migration`, preserves supported operator values and Relay v2 trust settings, migrates retired hide confirmations to delete confirmations, and exact `5.3.0` stops same-version reconstruction.
 - [ ] en-US/ko-KR/ja-JP/zh-CN key sets and placeholders are identical.
-- [ ] 5.3.0 → 5.3.1 keeps config schema 5.3.0, preserves Relay 2.2/config values, validates Event automatic-end persistence, topology-aware Event scope, shared command completion, and mobile add-on Administrator interaction.
+- [ ] 5.3.1 → 5.3.2 keeps config schema 5.3.0 and Relay 2.2 while validating duplicate-safe Poll multi-select persistence; Android/iOS public/DM/Group/admin-emoji picker snapshots and per-file failure handling; blocked-user typing/history stability; account emoji-favorites refresh stability; and cleanup-preview removal.
+- [ ] Recruitment verifies default multiple-application blocking with role replacement, optional multi-role applications, same-role duplicate rejection, single-confirm and multi-confirm policies, omitted capacity = 1, and role-specific withdrawal/queue rebalance. Mobile software-keyboard viewport restore/bottom-follow must pass on map add-ons and Standalone; minimized drag remains available while minimized coordinates are never persisted, restore returns to the pre-minimize normal position, and the public-history anchor stays stable.
 - [ ] `inner.js` and all 8 frontend wrappers pass syntax and embedded JS/CSS equality checks.
 - [ ] `node tools/build-inner-bundle.js --check` passes, proving `frontend/inner/manifest.txt`, generated `inner.js`, and all 8 embedded wrapper payloads are identical.
 
@@ -50,9 +51,11 @@
 - [ ] `validate-release-windows.bat` produces `FINAL RELEASE BUILD PASS`, 45 deployable JARs, and SHA256SUMS.
 - [ ] Final acceptance was run without `--fast`; sequential or `--parallel` clean scheduling is allowed, but cached/partial builds are not treated as `FINAL RELEASE BUILD PASS`.
 
-### 5.3.1 Presentation parity matrix
+### 5.3.2 Presentation parity matrix
 
-- Desktop: all seven map add-ons + PiP and Standalone + PiP use the same server config, account preferences, permissions, and Event state.
-- Mobile: all seven map add-ons and Standalone use the same settings/state; only presentation capabilities such as minimize, PiP, and multi-window may differ.
-- Require `node validation/531-presentation-parity-harness/kwc-531-presentation-parity-harness.js` to pass.
+- Desktop map adapters + PiP use the same canonical server config, account preferences, permissions, Event/Poll/Recruitment state, uploads, and window-state rules.
+- Desktop Standalone + PiP uses the same canonical behavior; Standalone-specific code is limited to actual host/window capabilities such as multi-window and local resize zones.
+- Mobile map adapters use the same canonical feature/config/state path. **Mobile PiP is not a required/supported validation case.**
+- Mobile Standalone uses the same canonical feature/config/state path. **Mobile PiP is not a required/supported validation case.**
+- Require `node validation/532-presentation-matrix-harness/kwc-532-presentation-matrix-harness.js` and `node validation/532-regression-harness/kwc-532-regression-harness.js` to pass.
 - Require `node tools/build-inner-bundle.js --check` to pass embedded-inner parity and byte-identical CSS across all eight presentations.

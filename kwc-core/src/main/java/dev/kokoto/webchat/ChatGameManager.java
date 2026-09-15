@@ -3,7 +3,7 @@ package dev.kokoto.webchat;
 /* KWC 파일 안내 / KWC file guide
  * ChatGameManager는 웹과 게임에서 함께 사용하는 이벤트 목록과 응답 상태를 저장한다.
  * ChatGameManager persists the shared web/game event list and response state.
- * 5.3.1 extends the existing first-come/lottery model with polls and role-based recruitment.
+ * 5.3.2 adds persisted single/multiple-choice poll selection policies while preserving 5.3.1 event data compatibility.
  */
 
 import java.io.InputStream;
@@ -56,13 +56,23 @@ public final class ChatGameManager {
         final LinkedHashMap<String,String> participantUsernames = new LinkedHashMap<>();
         final List<String> winners = new ArrayList<>();
 
-        // Poll: ordered choices and one 1-based selection per voter.
+        // Poll: ordered choices plus one unique selection set per voter.
+        // Single-choice polls keep exactly one selection; multiple-choice polls can keep
+        // several distinct option indexes, optionally capped by pollMaxSelections.
+        boolean pollMultiSelect;
+        int pollMaxSelections = 1; // 0 = unlimited, only meaningful when pollMultiSelect=true
         final List<String> pollOptions = new ArrayList<>();
-        final LinkedHashMap<String,Integer> pollVotes = new LinkedHashMap<>();
+        final LinkedHashMap<String,LinkedHashSet<Integer>> pollVotes = new LinkedHashMap<>();
 
-        // Recruitment: ordered role capacities plus per-applicant role/state.
-        // participants retains application order, which is also the wait-queue order.
+        // Recruitment: ordered role capacities plus per-application role/state.
+        // A user may apply to multiple distinct roles. recruitmentConfirmMode controls
+        // whether only one application per user may be confirmed (single) or multiple
+        // applications may be confirmed at the same time (multi). participants retains
+        // application order, which is also the wait-queue order.
+        boolean recruitmentAllowMultipleApplications;
+        String recruitmentConfirmMode = "single";
         final LinkedHashMap<String,Integer> recruitmentRoles = new LinkedHashMap<>();
+        final LinkedHashMap<String,String> participantUuids = new LinkedHashMap<>();
         final LinkedHashMap<String,String> participantRoles = new LinkedHashMap<>();
         final LinkedHashMap<String,String> participantStates = new LinkedHashMap<>();
     }
@@ -119,18 +129,26 @@ public final class ChatGameManager {
     }
 
     public synchronized Result createPoll(String title, String rawOptions, String createdBy, boolean relayAnnouncements) {
-        return createPoll(title, rawOptions, createdBy, relayAnnouncements, 0, 0L);
+        return createPoll(title, rawOptions, createdBy, relayAnnouncements, 0, 0L, false, 1);
     }
 
     public synchronized Result createPoll(String title, String rawOptions, String createdBy, boolean relayAnnouncements, int autoEndResponseCount, long autoEndAt) {
+        return createPoll(title, rawOptions, createdBy, relayAnnouncements, autoEndResponseCount, autoEndAt, false, 1);
+    }
+
+    public synchronized Result createPoll(String title, String rawOptions, String createdBy, boolean relayAnnouncements, int autoEndResponseCount, long autoEndAt, boolean multiSelect, int maxSelections) {
         title = plain(title);
         if (!validTitle(title)) return fail("invalid_title", "");
         if (autoEndResponseCount < 0 || autoEndResponseCount > 500) return fail("invalid_auto_end_count", "");
         if (!validAutoEndAt(autoEndAt)) return fail("invalid_auto_end_time", "");
         List<String> options = parsePollOptions(rawOptions);
         if (options.size() < 2) return fail("invalid_poll_options", "");
+        if (!multiSelect) maxSelections = 1;
+        else if (maxSelections < 0 || maxSelections > options.size()) return fail("invalid_poll_selection_limit", "");
         Game next = newGame("poll", title, createdBy, relayAnnouncements);
         next.pollOptions.addAll(options);
+        next.pollMultiSelect = multiSelect;
+        next.pollMaxSelections = multiSelect ? maxSelections : 1;
         // Polls intentionally have no participant capacity or winner count.
         next.maxParticipants = 0;
         next.winnerCount = 0;
@@ -140,10 +158,19 @@ public final class ChatGameManager {
     }
 
     public synchronized Result createRecruitment(String title, String rawRoles, String createdBy, boolean relayAnnouncements) {
-        return createRecruitment(title, rawRoles, createdBy, relayAnnouncements, false, 0L);
+        return createRecruitment(title, rawRoles, createdBy, relayAnnouncements, false, 0L, false, "single");
     }
 
     public synchronized Result createRecruitment(String title, String rawRoles, String createdBy, boolean relayAnnouncements, boolean autoEndOnCapacity, long autoEndAt) {
+        return createRecruitment(title, rawRoles, createdBy, relayAnnouncements, autoEndOnCapacity, autoEndAt, false, "single");
+    }
+
+    /** 5.3.2 CP3 compatibility: that signature implied multiple-role applications. */
+    public synchronized Result createRecruitment(String title, String rawRoles, String createdBy, boolean relayAnnouncements, boolean autoEndOnCapacity, long autoEndAt, String confirmMode) {
+        return createRecruitment(title, rawRoles, createdBy, relayAnnouncements, autoEndOnCapacity, autoEndAt, true, confirmMode);
+    }
+
+    public synchronized Result createRecruitment(String title, String rawRoles, String createdBy, boolean relayAnnouncements, boolean autoEndOnCapacity, long autoEndAt, boolean allowMultipleApplications, String confirmMode) {
         title = plain(title);
         if (!validTitle(title)) return fail("invalid_title", "");
         if (!validAutoEndAt(autoEndAt)) return fail("invalid_auto_end_time", "");
@@ -153,8 +180,10 @@ public final class ChatGameManager {
         for (Integer value : roles.values()) capacity += Math.max(0, value == null ? 0 : value);
         if (capacity < 1 || capacity > 500) return fail("invalid_recruitment_roles", "");
         Game next = newGame("recruitment", title, createdBy, relayAnnouncements);
+        next.recruitmentAllowMultipleApplications = allowMultipleApplications;
+        next.recruitmentConfirmMode = allowMultipleApplications ? normalizeRecruitmentConfirmMode(confirmMode) : "single";
         next.recruitmentRoles.putAll(roles);
-        next.maxParticipants = capacity; // accepted-slot capacity; wait queue may exceed it.
+        next.maxParticipants = capacity; // confirmed-slot capacity; wait queue may exceed it.
         next.winnerCount = 0;
         next.autoEndOnCapacity = autoEndOnCapacity;
         next.autoEndAt = autoEndAt;
@@ -198,10 +227,45 @@ public final class ChatGameManager {
         if (!game.status.equals("open")) return fail(game, "game_not_open", uuid);
         if (!validUser(uuid, username)) return fail(game, "invalid_user", uuid);
         if (optionIndex < 1 || optionIndex > game.pollOptions.size()) return fail(game, "invalid_poll_option", uuid);
-        Integer old = game.pollVotes.get(uuid);
+        LinkedHashSet<Integer> old = new LinkedHashSet<>(game.pollVotes.getOrDefault(uuid, new LinkedHashSet<>()));
+        LinkedHashSet<Integer> next = new LinkedHashSet<>(old);
+        if (game.pollMultiSelect) {
+            if (next.contains(optionIndex)) return new Result(true, "already_voted", snapshotMap(game, uuid), false);
+            if (game.pollMaxSelections > 0 && next.size() >= game.pollMaxSelections) return fail(game, "poll_selection_limit", uuid);
+            next.add(optionIndex);
+        } else {
+            if (next.size() == 1 && next.contains(optionIndex)) return new Result(true, "already_voted", snapshotMap(game, uuid), false);
+            next.clear();
+            next.add(optionIndex);
+        }
         putIdentity(game, uuid, username, label);
-        game.pollVotes.put(uuid, optionIndex);
-        if (old != null && old == optionIndex) return new Result(true, "already_voted", snapshotMap(game, uuid), false);
+        game.pollVotes.put(uuid, next);
+        applyCountAutomaticEnd(game);
+        save(game);
+        return changed(game, uuid);
+    }
+
+    /** Replaces one user's poll selection set atomically. Duplicate indexes collapse naturally. */
+    public synchronized Result voteSelections(String gameId, String uuid, String username, String label, List<Integer> optionIndexes) {
+        Game game = games.get(clean(gameId));
+        uuid = userKey(uuid); username = plain(username); label = plain(label);
+        if (game == null) return fail("game_not_found", uuid);
+        if (!game.type.equals("poll")) return fail(game, "not_poll", uuid);
+        if (!game.status.equals("open")) return fail(game, "game_not_open", uuid);
+        if (!validUser(uuid, username)) return fail(game, "invalid_user", uuid);
+        LinkedHashSet<Integer> next = new LinkedHashSet<>();
+        if (optionIndexes != null) for (Integer value : optionIndexes) {
+            int option = value == null ? 0 : value;
+            if (option < 1 || option > game.pollOptions.size()) return fail(game, "invalid_poll_option", uuid);
+            next.add(option);
+        }
+        if (next.isEmpty()) return fail(game, "invalid_poll_option", uuid);
+        if (!game.pollMultiSelect && next.size() != 1) return fail(game, "poll_single_select_only", uuid);
+        if (game.pollMultiSelect && game.pollMaxSelections > 0 && next.size() > game.pollMaxSelections) return fail(game, "poll_selection_limit", uuid);
+        LinkedHashSet<Integer> old = game.pollVotes.get(uuid);
+        if (old != null && old.equals(next)) return new Result(true, "already_voted", snapshotMap(game, uuid), false);
+        putIdentity(game, uuid, username, label);
+        game.pollVotes.put(uuid, next);
         applyCountAutomaticEnd(game);
         save(game);
         return changed(game, uuid);
@@ -222,50 +286,72 @@ public final class ChatGameManager {
         String role = canonicalRole(game, requestedRole);
         if (role.isBlank()) return fail(game, "invalid_recruitment_role", uuid);
 
-        String oldRole = game.participantRoles.getOrDefault(uuid, "");
-        String oldState = game.participantStates.getOrDefault(uuid, "");
-        if (role.equals(oldRole)) {
-            putIdentity(game, uuid, username, label);
-            return new Result(true, "waiting".equals(oldState) ? "already_waiting" : "already_applied", snapshotMap(game, uuid), false);
+        String applicationKey = recruitmentApplicationKey(uuid, role);
+        if (game.participants.containsKey(applicationKey)) {
+            game.participants.put(applicationKey, label.isBlank() ? username : label);
+            game.participantUsernames.put(applicationKey, username);
+            String current = game.participantStates.getOrDefault(applicationKey, "waiting");
+            return new Result(true, "waiting".equals(current) ? "already_waiting" : "already_applied", snapshotMap(game, uuid), false);
         }
 
-        // Switching roles releases an accepted slot first and promotes the oldest waiter.
-        if (!oldRole.isBlank()) {
-            game.participantRoles.remove(uuid);
-            game.participantStates.remove(uuid);
-            game.participants.remove(uuid);
-            game.participantUsernames.remove(uuid);
-            if ("accepted".equals(oldState)) promoteNextWaiting(game, oldRole);
+        // With duplicate applications disabled, preserve the 5.3.1 interaction:
+        // applying to another role changes the user's one active application instead
+        // of leaving multiple role applications behind.
+        if (!game.recruitmentAllowMultipleApplications) {
+            for (String oldKey : new ArrayList<>(recruitmentApplicationKeys(game, uuid))) {
+                game.participants.remove(oldKey);
+                game.participantUsernames.remove(oldKey);
+                game.participantUuids.remove(oldKey);
+                game.participantRoles.remove(oldKey);
+                game.participantStates.remove(oldKey);
+            }
         }
 
-        putIdentity(game, uuid, username, label);
-        game.participantRoles.put(uuid, role);
-        String state = acceptedCount(game, role) < game.recruitmentRoles.getOrDefault(role, 0) ? "accepted" : "waiting";
-        game.participantStates.put(uuid, state);
+        game.participants.put(applicationKey, label.isBlank() ? username : label);
+        game.participantUsernames.put(applicationKey, username);
+        game.participantUuids.put(applicationKey, uuid);
+        game.participantRoles.put(applicationKey, role);
+        game.participantStates.put(applicationKey, "waiting");
+        rebalanceRecruitment(game);
         applyCountAutomaticEnd(game);
         save(game);
-        return new Result(true, state, snapshotMap(game, uuid), true);
+        return new Result(true, game.participantStates.getOrDefault(applicationKey, "waiting"), snapshotMap(game, uuid), true);
     }
 
     public synchronized Result withdrawRecruitment(String uuid) {
         Game game = defaultOpenGameOfType("recruitment");
-        return game == null ? fail("game_not_found", uuid) : withdrawRecruitment(game.id, uuid);
+        return game == null ? fail("game_not_found", uuid) : withdrawRecruitment(game.id, uuid, "");
     }
 
     public synchronized Result withdrawRecruitment(String gameId, String uuid) {
+        return withdrawRecruitment(gameId, uuid, "");
+    }
+
+    public synchronized Result withdrawRecruitment(String gameId, String uuid, String requestedRole) {
         Game game = games.get(clean(gameId));
         uuid = userKey(uuid);
         if (game == null) return fail("game_not_found", uuid);
         if (!game.type.equals("recruitment")) return fail(game, "not_recruitment", uuid);
         if (!game.status.equals("open")) return fail(game, "game_not_open", uuid);
-        String role = game.participantRoles.getOrDefault(uuid, "");
-        if (role.isBlank()) return fail(game, "not_applied", uuid);
-        String state = game.participantStates.getOrDefault(uuid, "");
-        game.participantRoles.remove(uuid);
-        game.participantStates.remove(uuid);
-        game.participants.remove(uuid);
-        game.participantUsernames.remove(uuid);
-        if ("accepted".equals(state)) promoteNextWaiting(game, role);
+
+        List<String> mine = recruitmentApplicationKeys(game, uuid);
+        if (mine.isEmpty()) return fail(game, "not_applied", uuid);
+        String targetKey = "";
+        if (!plain(requestedRole).isBlank()) {
+            String role = canonicalRole(game, requestedRole);
+            if (role.isBlank()) return fail(game, "invalid_recruitment_role", uuid);
+            String candidate = recruitmentApplicationKey(uuid, role);
+            if (!game.participants.containsKey(candidate)) return fail(game, "not_applied", uuid);
+            targetKey = candidate;
+        } else if (mine.size() == 1) targetKey = mine.get(0);
+        else return fail(game, "role_required", uuid);
+
+        game.participants.remove(targetKey);
+        game.participantUsernames.remove(targetKey);
+        game.participantUuids.remove(targetKey);
+        game.participantRoles.remove(targetKey);
+        game.participantStates.remove(targetKey);
+        rebalanceRecruitment(game);
         save(game);
         return changed(game, uuid);
     }
@@ -464,9 +550,8 @@ public final class ChatGameManager {
         Set<String> seen = new LinkedHashSet<>();
         for (String item : clean(raw).split("\\|")) {
             int split = item.lastIndexOf(':');
-            if (split <= 0) continue;
-            String role = plain(item.substring(0, split));
-            int capacity = integer(item.substring(split + 1), -1);
+            String role = plain(split > 0 ? item.substring(0, split) : item);
+            int capacity = split > 0 ? integer(item.substring(split + 1), -1) : 1;
             if (role.isBlank() || role.codePointCount(0, role.length()) > 40 || capacity < 1 || capacity > 500) continue;
             String key = role.toLowerCase(Locale.ROOT);
             if (seen.add(key)) out.put(role, capacity);
@@ -479,6 +564,37 @@ public final class ChatGameManager {
         String raw = plain(requested);
         for (String role : game.recruitmentRoles.keySet()) if (role.equalsIgnoreCase(raw)) return role;
         return "";
+    }
+
+    private static String normalizeRecruitmentConfirmMode(String value) {
+        String mode = clean(value).toLowerCase(Locale.ROOT);
+        return mode.equals("multi") || mode.equals("multiple") || mode.equals("multi-confirm") ? "multi" : "single";
+    }
+
+    private static String recruitmentApplicationKey(String uuid, String role) {
+        return userKey(uuid) + "\u001f" + plain(role).toLowerCase(Locale.ROOT);
+    }
+
+    private static String recruitmentApplicationUuid(Game game, String applicationKey) {
+        String explicit = userKey(game.participantUuids.get(applicationKey));
+        if (!explicit.isBlank()) return explicit;
+        int split = applicationKey == null ? -1 : applicationKey.indexOf('\u001f');
+        return split > 0 ? userKey(applicationKey.substring(0, split)) : userKey(applicationKey);
+    }
+
+    private static List<String> recruitmentApplicationKeys(Game game, String uuid) {
+        String user = userKey(uuid);
+        List<String> out = new ArrayList<>();
+        for (String key : game.participants.keySet()) if (user.equals(recruitmentApplicationUuid(game, key))) out.add(key);
+        return out;
+    }
+
+    private static boolean userHasAcceptedRecruitment(Game game, String uuid) {
+        String user = userKey(uuid);
+        for (String key : game.participants.keySet()) {
+            if (user.equals(recruitmentApplicationUuid(game, key)) && "accepted".equals(game.participantStates.get(key))) return true;
+        }
+        return false;
     }
 
     private static int acceptedCount(Game game, String role) {
@@ -498,25 +614,32 @@ public final class ChatGameManager {
         return count;
     }
 
-    private static int waitingPosition(Game game, String uuid, String role) {
+    private static int waitingPosition(Game game, String applicationKey, String role) {
         int position = 0;
         for (String participant : game.participants.keySet()) {
             if (!role.equals(game.participantRoles.get(participant))) continue;
             if (!"waiting".equals(game.participantStates.get(participant))) continue;
             position++;
-            if (participant.equals(uuid)) return position;
+            if (participant.equals(applicationKey)) return position;
         }
         return 0;
     }
 
-    private static void promoteNextWaiting(Game game, String role) {
-        int capacity = game.recruitmentRoles.getOrDefault(role, 0);
-        if (capacity <= 0 || acceptedCount(game, role) >= capacity) return;
-        for (String uuid : game.participants.keySet()) {
-            if (role.equals(game.participantRoles.get(uuid)) && "waiting".equals(game.participantStates.get(uuid))) {
-                game.participantStates.put(uuid, "accepted");
-                return;
-            }
+    private static void rebalanceRecruitment(Game game) {
+        if (game == null || !"recruitment".equals(game.type)) return;
+        for (String key : game.participants.keySet()) game.participantStates.put(key, "waiting");
+        LinkedHashSet<String> confirmedUsers = new LinkedHashSet<>();
+        LinkedHashMap<String,Integer> confirmedByRole = new LinkedHashMap<>();
+        boolean multi = "multi".equals(game.recruitmentConfirmMode);
+        for (String key : game.participants.keySet()) {
+            String role = game.participantRoles.getOrDefault(key, "");
+            int capacity = Math.max(0, game.recruitmentRoles.getOrDefault(role, 0));
+            int confirmed = confirmedByRole.getOrDefault(role, 0);
+            String uuid = recruitmentApplicationUuid(game, key);
+            if (role.isBlank() || capacity <= confirmed || (!multi && confirmedUsers.contains(uuid))) continue;
+            game.participantStates.put(key, "accepted");
+            confirmedByRole.put(role, confirmed + 1);
+            confirmedUsers.add(uuid);
         }
     }
 
@@ -568,11 +691,12 @@ public final class ChatGameManager {
         out.put("autoEndAt", game.autoEndAt);
         out.put("completionReason", game.completionReason);
         out.put("completedAt", game.completedAt);
-        out.put("joined", game.participants.containsKey(viewer));
+        out.put("joined", game.type.equals("recruitment") ? !recruitmentApplicationKeys(game, viewer).isEmpty() : game.participants.containsKey(viewer));
 
         List<Map<String,Object>> participants = new ArrayList<>();
         for (Map.Entry<String,String> entry : game.participants.entrySet()) {
-            LinkedHashMap<String,Object> participant = participantIdentityMap(game, entry.getKey(), entry.getValue());
+            String identityUuid = game.type.equals("recruitment") ? recruitmentApplicationUuid(game, entry.getKey()) : entry.getKey();
+            LinkedHashMap<String,Object> participant = participantIdentityMap(game, identityUuid, entry.getValue(), entry.getKey());
             if (game.type.equals("recruitment")) {
                 String role = game.participantRoles.getOrDefault(entry.getKey(), "");
                 String state = game.participantStates.getOrDefault(entry.getKey(), "");
@@ -593,7 +717,7 @@ public final class ChatGameManager {
             for (int i = 0; i < game.pollOptions.size(); i++) {
                 int index = i + 1;
                 int count = 0;
-                for (Integer selected : game.pollVotes.values()) if (selected != null && selected == index) count++;
+                for (Set<Integer> selected : game.pollVotes.values()) if (selected != null && selected.contains(index)) count++;
                 LinkedHashMap<String,Object> option = new LinkedHashMap<>();
                 option.put("index", index);
                 option.put("label", game.pollOptions.get(i));
@@ -601,7 +725,11 @@ public final class ChatGameManager {
                 options.add(option);
             }
             out.put("pollOptions", options);
-            out.put("pollSelectedOption", game.pollVotes.getOrDefault(viewer, 0));
+            List<Integer> selected = new ArrayList<>(game.pollVotes.getOrDefault(viewer, new LinkedHashSet<>()));
+            out.put("pollSelectedOptions", selected);
+            out.put("pollSelectedOption", selected.isEmpty() ? 0 : selected.get(0)); // 5.3.1 compatibility
+            out.put("pollMultiSelect", game.pollMultiSelect);
+            out.put("pollMaxSelections", game.pollMaxSelections);
             out.put("voteCount", game.pollVotes.size());
         }
 
@@ -624,21 +752,38 @@ public final class ChatGameManager {
             out.put("recruitmentRoles", roles);
             out.put("acceptedCount", acceptedTotal);
             out.put("waitingCount", waitingTotal);
-            String role = game.participantRoles.getOrDefault(viewer, "");
-            String state = game.participantStates.getOrDefault(viewer, "");
-            out.put("recruitmentRole", role);
+            out.put("recruitmentAllowMultipleApplications", game.recruitmentAllowMultipleApplications);
+            out.put("recruitmentConfirmMode", game.recruitmentConfirmMode);
+            List<Map<String,Object>> mine = new ArrayList<>();
+            for (String key : recruitmentApplicationKeys(game, viewer)) {
+                String role = game.participantRoles.getOrDefault(key, "");
+                String state = game.participantStates.getOrDefault(key, "");
+                LinkedHashMap<String,Object> application = new LinkedHashMap<>();
+                application.put("role", role);
+                application.put("state", state);
+                application.put("queuePosition", "waiting".equals(state) ? waitingPosition(game, key, role) : 0);
+                mine.add(application);
+            }
+            out.put("recruitmentApplications", mine);
+            String role = mine.isEmpty() ? "" : String.valueOf(mine.get(0).getOrDefault("role", ""));
+            String state = mine.isEmpty() ? "" : String.valueOf(mine.get(0).getOrDefault("state", ""));
+            out.put("recruitmentRole", role); // 5.3.1 compatibility projection: first application
             out.put("recruitmentState", state);
-            out.put("recruitmentQueuePosition", "waiting".equals(state) ? waitingPosition(game, viewer, role) : 0);
+            out.put("recruitmentQueuePosition", mine.isEmpty() ? 0 : mine.get(0).getOrDefault("queuePosition", 0));
         }
         return out;
     }
 
     private static LinkedHashMap<String,Object> participantIdentityMap(Game game, String uuid, String displayName) {
+        return participantIdentityMap(game, uuid, displayName, uuid);
+    }
+
+    private static LinkedHashMap<String,Object> participantIdentityMap(Game game, String uuid, String displayName, String storageKey) {
         LinkedHashMap<String,Object> participant = new LinkedHashMap<>();
         participant.put("uuid", uuid);
         participant.put("label", displayName);
         participant.put("displayName", displayName);
-        participant.put("username", game.participantUsernames.getOrDefault(uuid, ""));
+        participant.put("username", game.participantUsernames.getOrDefault(storageKey, ""));
         return participant;
     }
 
@@ -679,8 +824,17 @@ public final class ChatGameManager {
         p.setProperty("participantUsernames", encodeStringMap(game.participantUsernames));
         p.setProperty("winners", String.join(",", game.winners));
         if (!game.pollOptions.isEmpty()) p.setProperty("pollOptions", encodeStringList(game.pollOptions));
-        if (!game.pollVotes.isEmpty()) p.setProperty("pollVotes", encodeIntMap(game.pollVotes));
+        if (game.type.equals("poll")) {
+            p.setProperty("pollMultiSelect", String.valueOf(game.pollMultiSelect));
+            p.setProperty("pollMaxSelections", String.valueOf(game.pollMaxSelections));
+        }
+        if (!game.pollVotes.isEmpty()) p.setProperty("pollVotesV2", encodeIntSetMap(game.pollVotes));
         if (!game.recruitmentRoles.isEmpty()) p.setProperty("recruitmentRoles", encodeIntMap(game.recruitmentRoles));
+        if (game.type.equals("recruitment")) {
+            p.setProperty("recruitmentAllowMultipleApplications", String.valueOf(game.recruitmentAllowMultipleApplications));
+            p.setProperty("recruitmentConfirmMode", game.recruitmentConfirmMode);
+        }
+        if (!game.participantUuids.isEmpty()) p.setProperty("participantUuids", encodeStringMap(game.participantUuids));
         if (!game.participantRoles.isEmpty()) p.setProperty("participantRoles", encodeStringMap(game.participantRoles));
         if (!game.participantStates.isEmpty()) p.setProperty("participantStates", encodeStringMap(game.participantStates));
         return p;
@@ -725,29 +879,89 @@ public final class ChatGameManager {
 
             if ("poll".equals(loaded.type)) {
                 decodeStringList(p.getProperty("pollOptions", ""), loaded.pollOptions);
-                decodeIntMap(p.getProperty("pollVotes", ""), loaded.pollVotes);
+                loaded.pollMultiSelect = Boolean.parseBoolean(p.getProperty("pollMultiSelect", "false"));
+                loaded.pollMaxSelections = loaded.pollMultiSelect ? Math.max(0, integer(p.getProperty("pollMaxSelections"), 0)) : 1;
+                if (!p.getProperty("pollVotesV2", "").isBlank()) decodeIntSetMap(p.getProperty("pollVotesV2", ""), loaded.pollVotes);
+                else {
+                    LinkedHashMap<String,Integer> legacyVotes = new LinkedHashMap<>();
+                    decodeIntMap(p.getProperty("pollVotes", ""), legacyVotes);
+                    for (Map.Entry<String,Integer> entry : legacyVotes.entrySet()) {
+                        LinkedHashSet<Integer> set = new LinkedHashSet<>();
+                        if (entry.getValue() != null && entry.getValue() > 0) set.add(entry.getValue());
+                        if (!set.isEmpty()) loaded.pollVotes.put(entry.getKey(), set);
+                    }
+                }
                 loaded.pollVotes.keySet().retainAll(loaded.participants.keySet());
+                loaded.pollVotes.values().forEach(set -> set.removeIf(index -> index == null || index < 1 || index > loaded.pollOptions.size()));
+                loaded.pollVotes.entrySet().removeIf(entry -> entry.getValue() == null || entry.getValue().isEmpty());
                 if (loaded.pollOptions.size() < 2) return null;
+                if (loaded.pollMultiSelect && loaded.pollMaxSelections > loaded.pollOptions.size()) loaded.pollMaxSelections = loaded.pollOptions.size();
+                if (!loaded.pollMultiSelect) {
+                    loaded.pollMaxSelections = 1;
+                    for (LinkedHashSet<Integer> set : loaded.pollVotes.values()) while (set.size() > 1) set.remove(set.stream().skip(1).findFirst().orElse(null));
+                }
                 loaded.maxParticipants = 0;
                 loaded.winnerCount = 0;
             } else if ("recruitment".equals(loaded.type)) {
+                // 5.3.1 had one application per user and no confirmation-policy property.
+                // CP3 introduced multiple applications and always persisted recruitmentConfirmMode.
+                // The explicit CP4 flag wins; otherwise use that historical shape to migrate safely.
+                loaded.recruitmentAllowMultipleApplications = p.containsKey("recruitmentAllowMultipleApplications")
+                        ? Boolean.parseBoolean(p.getProperty("recruitmentAllowMultipleApplications", "false"))
+                        : p.containsKey("recruitmentConfirmMode");
+                loaded.recruitmentConfirmMode = loaded.recruitmentAllowMultipleApplications
+                        ? normalizeRecruitmentConfirmMode(p.getProperty("recruitmentConfirmMode", "single"))
+                        : "single";
                 decodeIntMap(p.getProperty("recruitmentRoles", ""), loaded.recruitmentRoles);
+                decodeStringMap(p.getProperty("participantUuids", ""), loaded.participantUuids);
                 decodeStringMap(p.getProperty("participantRoles", ""), loaded.participantRoles);
                 decodeStringMap(p.getProperty("participantStates", ""), loaded.participantStates);
-                loaded.participantRoles.keySet().retainAll(loaded.participants.keySet());
-                loaded.participantStates.keySet().retainAll(loaded.participants.keySet());
                 if (loaded.recruitmentRoles.isEmpty()) return null;
                 int total = 0; for (Integer v : loaded.recruitmentRoles.values()) total += Math.max(0, v == null ? 0 : v);
                 loaded.maxParticipants = total;
                 loaded.winnerCount = 0;
-                for (String uuid : new ArrayList<>(loaded.participants.keySet())) {
-                    String role = canonicalRole(loaded, loaded.participantRoles.get(uuid));
-                    String state = loaded.participantStates.getOrDefault(uuid, "");
-                    if (role.isBlank() || (!"accepted".equals(state) && !"waiting".equals(state))) {
-                        loaded.participants.remove(uuid); loaded.participantUsernames.remove(uuid);
-                        loaded.participantRoles.remove(uuid); loaded.participantStates.remove(uuid);
-                    } else loaded.participantRoles.put(uuid, role);
+
+                // 5.3.1 stored one recruitment application directly under the user UUID.
+                // Migrate that legacy shape into the role-qualified application key while loading.
+                if (loaded.participantUuids.isEmpty() && !loaded.participants.isEmpty()) {
+                    LinkedHashMap<String,String> migratedParticipants = new LinkedHashMap<>();
+                    LinkedHashMap<String,String> migratedUsernames = new LinkedHashMap<>();
+                    LinkedHashMap<String,String> migratedUuids = new LinkedHashMap<>();
+                    LinkedHashMap<String,String> migratedRoles = new LinkedHashMap<>();
+                    LinkedHashMap<String,String> migratedStates = new LinkedHashMap<>();
+                    for (String legacyUuid : new ArrayList<>(loaded.participants.keySet())) {
+                        String role = canonicalRole(loaded, loaded.participantRoles.get(legacyUuid));
+                        String state = loaded.participantStates.getOrDefault(legacyUuid, "");
+                        if (role.isBlank() || (!"accepted".equals(state) && !"waiting".equals(state))) continue;
+                        String key = recruitmentApplicationKey(legacyUuid, role);
+                        migratedParticipants.put(key, loaded.participants.getOrDefault(legacyUuid, ""));
+                        migratedUsernames.put(key, loaded.participantUsernames.getOrDefault(legacyUuid, ""));
+                        migratedUuids.put(key, userKey(legacyUuid));
+                        migratedRoles.put(key, role);
+                        migratedStates.put(key, state);
+                    }
+                    loaded.participants.clear(); loaded.participants.putAll(migratedParticipants);
+                    loaded.participantUsernames.clear(); loaded.participantUsernames.putAll(migratedUsernames);
+                    loaded.participantUuids.putAll(migratedUuids);
+                    loaded.participantRoles.clear(); loaded.participantRoles.putAll(migratedRoles);
+                    loaded.participantStates.clear(); loaded.participantStates.putAll(migratedStates);
                 }
+
+                loaded.participantUuids.keySet().retainAll(loaded.participants.keySet());
+                loaded.participantRoles.keySet().retainAll(loaded.participants.keySet());
+                loaded.participantStates.keySet().retainAll(loaded.participants.keySet());
+                for (String key : new ArrayList<>(loaded.participants.keySet())) {
+                    String uuid = recruitmentApplicationUuid(loaded, key);
+                    String role = canonicalRole(loaded, loaded.participantRoles.get(key));
+                    if (uuid.isBlank() || role.isBlank()) {
+                        loaded.participants.remove(key); loaded.participantUsernames.remove(key); loaded.participantUuids.remove(key);
+                        loaded.participantRoles.remove(key); loaded.participantStates.remove(key);
+                    } else {
+                        loaded.participantUuids.put(key, uuid);
+                        loaded.participantRoles.put(key, role);
+                    }
+                }
+                rebalanceRecruitment(loaded);
             } else if ("firstcome".equals(loaded.type) || "lottery".equals(loaded.type)) {
                 if (loaded.maxParticipants <= 0 || loaded.winnerCount <= 0) return null;
                 if ("firstcome".equals(loaded.type) && ("open".equals(loaded.status) || "ready".equals(loaded.status))
@@ -790,6 +1004,30 @@ public final class ChatGameManager {
             }
         }
     }
+    private static String encodeIntSetMap(Map<String,? extends Set<Integer>> values) {
+        List<String> out = new ArrayList<>();
+        for (Map.Entry<String,? extends Set<Integer>> entry : values.entrySet()) {
+            List<String> selected = new ArrayList<>();
+            if (entry.getValue() != null) for (Integer value : entry.getValue()) if (value != null && value > 0) selected.add(String.valueOf(value));
+            if (!selected.isEmpty()) out.add(enc(entry.getKey()) + ":" + String.join(",", selected));
+        }
+        return String.join(";", out);
+    }
+    private static void decodeIntSetMap(String raw, Map<String,LinkedHashSet<Integer>> out) {
+        for (String item : clean(raw).split(";")) {
+            int split = item.indexOf(':');
+            if (split <= 0) continue;
+            String key = dec(item.substring(0, split));
+            if (key.isBlank()) continue;
+            LinkedHashSet<Integer> selected = new LinkedHashSet<>();
+            for (String token : item.substring(split + 1).split(",")) {
+                int value = integer(token, -1);
+                if (value > 0) selected.add(value);
+            }
+            if (!selected.isEmpty()) out.put(key, selected);
+        }
+    }
+
     private static String encodeStringList(List<String> values) {
         List<String> out = new ArrayList<>();
         for (String value : values) out.add(enc(value));

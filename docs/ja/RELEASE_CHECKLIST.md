@@ -1,11 +1,12 @@
-# KOKOTO WebChat 5.3.1 リリースチェックリスト
+# KOKOTO WebChat 5.3.2 Release Checklist
 
 ## ソース / 設定 / 多言語
-- [ ] Root/Bukkit/Fabric/NeoForge/Forge の metadata と成果物名がすべて `5.3.1` である。
+- [ ] Root/Bukkit/Fabric/NeoForge/Forge metadata と artifact version がすべて `5.3.2` である。
 - [ ] 現在の `config.yml`、`config-baselines/config-5.3.0.yml`、多言語 config template、`distribution/config-reference-5.3.0.yml` の parsed setting path/default が一致し、表示用 comment と `_auto_migration` marker の差だけが許容される。過去 baseline は migration 入力としてのみ保持する。
 - [ ] 5.2.1 → 5.3.0 migration が `5.3.0_auto_migration` を記録し、対応済み運用値と Relay v2 trust 設定を保持し、廃止された hide 確認設定を delete 確認設定へ移行し、正確な `5.3.0` は同一 version の再構築を停止する。
 - [ ] en-US/ko-KR/ja-JP/zh-CN の key set と placeholder が完全に一致する。
-- [ ] 5.3.0 → 5.3.1 は config schema 5.3.0 と Relay 2.2/既存設定値を維持し、Event automatic-end persistence、topology-aware Event scope、共通 command completion、mobile add-on Administrator 操作を検証する。
+- [ ] 5.3.1 → 5.3.2 は config schema 5.3.0 と Relay 2.2 を維持し、Poll multi-select の重複防止/persistence、Android/iOS public/DM/Group/admin-emoji picker snapshot と file ごとの failure handling、personal-block typing/history 安定性、account emoji Favorites の refresh 安定性、cleanup-preview 削除を検証する。
+- [ ] Recruitment は既定の複数応募禁止と別 role 応募時の既存応募変更、任意の複数 role 応募、同一 role 重複拒否、single-confirm / multi-confirm、定員省略時1人、role 単位の取消/queue 再配置を検証する。mobile map add-on / Standalone の keyboard viewport 復元/最下部追従を確認し、最小化 window は drag 可・座標非保存・最小化前の通常位置へ復元・public-history anchor 維持がすべて成立することを確認する。
 - [ ] `inner.js` と 8 個すべての frontend wrapper が構文検査と embedded JS/CSS 一致検査を通過する。
 - [ ] `node tools/build-inner-bundle.js --check` が成功し、`frontend/inner/manifest.txt`、生成済み `inner.js`、8 個の wrapper の embedded payload がすべて一致する。
 
@@ -50,9 +51,11 @@
 - [ ] `validate-release-windows.bat` が `FINAL RELEASE BUILD PASS`、45 個の deployable JAR、SHA256SUMS を生成する。
 - [ ] 最終 acceptance は `--fast` なしで実行する。sequential または `--parallel` clean 実行は許可するが、cached/partial build を `FINAL RELEASE BUILD PASS` として扱わない。
 
-### 5.3.1 Presentation parity matrix
+### 5.3.2 Presentation parity matrix
 
-- PC の 7 map add-on + PiP、Standalone + PiP は同一の server config/account preference/権限/Event state を使用する。
-- Mobile の 7 map add-on と Standalone も同じ設定/状態を使用し、差分は minimize/PiP/multi-window など presentation capability のみに限定する。
-- `node validation/531-presentation-parity-harness/kwc-531-presentation-parity-harness.js` が PASS すること。
+- PC map adapter + PiP は同一 canonical server config/account preference/権限/Event・Poll・Recruitment state/upload/window-state rule を使用する。
+- PC Standalone + PiP も同一 canonical behavior を使用し、Standalone 固有分岐は multi-window/local resize zone など実際の host/window capability に限定する。
+- Mobile map adapter は同一 canonical feature/config/state path を使用する。**Mobile PiP は support/validation 対象外。**
+- Mobile Standalone も同一 canonical feature/config/state path を使用する。**Mobile PiP は support/validation 対象外。**
+- `node validation/532-presentation-matrix-harness/kwc-532-presentation-matrix-harness.js` と `node validation/532-regression-harness/kwc-532-regression-harness.js` が PASS すること。
 - `node tools/build-inner-bundle.js --check` で 8 wrapper の embedded inner と 8 CSS の byte parity も PASS すること。

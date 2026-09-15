@@ -215,21 +215,6 @@
   }
 
 
-  function cleanupPreviewHtml(preview, scope) {
-    if (!preview || typeof preview !== "object") return "";
-    const days = Number(preview.retentionDays || 0);
-    const expired = Number(preview.expiredMessages || 0);
-    const empty = Number(preview.emptySessions || 0);
-    const locked = Number(preview.lockedSessions || 0);
-    const exempt = Number(preview.retentionExemptSessions || 0);
-    const title = scope === "group" ? t("admin.groupCleanupPreview", "Group cleanup preview") : t("admin.dmCleanupPreview", "DM cleanup preview");
-    const retention = days > 0 ? fmt("admin.cleanupRetentionDays", "retention {days} days", {days: String(days)}) : t("admin.cleanupNoRetention", "no time limit");
-    const body = fmt("admin.cleanupPreviewBody", "{expired} old messages, {empty} empty sessions, {locked} locked, {exempt} excluded", {
-      expired: String(expired), empty: String(empty), locked: String(locked), exempt: String(exempt)
-    });
-    return `<div class="kwc-admin-cleanup-preview"><strong>${esc(title)}</strong><span>${esc(retention)} · ${esc(body)}</span></div>`;
-  }
-
   async function setAdminSessionFlag(type, id, patch) {
     id = String(id || "").trim();
     if (!id || !state.token || !state.privateChatSuperAdmin) return;
@@ -273,8 +258,6 @@
       state.groupHiddenRooms = [];
       state.groupAdminRooms = [];
       state.dmAdminThreads = [];
-      state.dmCleanupPreview = null;
-      state.groupCleanupPreview = null;
       state.privateChatSuperAdmin = false;
       state.groupChatContentAccess = false;
       state.groupAuditMode = false;
@@ -292,15 +275,13 @@
         state.dmUnread = 0;
         state.dmThreads = [];
         state.dmAdminThreads = [];
-        state.dmCleanupPreview = null;
-        state.privateChatContentAccess = false;
+          state.privateChatContentAccess = false;
       } else {
         state.dmUnread = Number(res.unread || 0);
         state.dmThreads = Array.isArray(res.threads) ? res.threads : [];
         state.privateChatSuperAdmin = res.privateChatSuperAdmin === true || state.privateChatSuperAdmin === true;
         state.privateChatContentAccess = res.privateChatContentAccess === true;
         state.dmAdminThreads = Array.isArray(res.adminThreads) ? res.adminThreads : [];
-        state.dmCleanupPreview = res.cleanupPreview || null;
       }
       updateDirectMessageButton();
       if (state.dmModalOpen) renderDirectMessageThreads();
@@ -417,6 +398,7 @@
       const items = Array.isArray(res && res.blockedUsers) ? res.blockedUsers : [];
       state.blockedUsers = items;
       state.blockedUserUuids = Array.from(new Set(items.map(item => normalizedPersonalBlockId(item && item.uuid)).filter(Boolean)));
+      purgePersonallyBlockedTypingEntries();
       return items;
     } catch (_) { return state.blockedUsers || []; }
   }
@@ -442,7 +424,18 @@
         state.blockedUsers = (state.blockedUsers || []).filter(item => normalizedPersonalBlockId(item && item.uuid) !== normalized);
       }
 
-      renderVirtualMessages({stickToBottom:false, preserveScroll:true, forcePreservePosition:true, suppressBottomStick:true, deferDuringScroll:false});
+      purgePersonallyBlockedTypingEntries();
+      const publicBox = document.getElementById("kwc-messages");
+      const keepBottom = !!(publicBox && isAutoFollowBottom(publicBox) && !state.historyHasAfter);
+      const publicAnchor = keepBottom ? null : captureScrollAnchor(publicBox);
+      renderVirtualMessages({
+        stickToBottom: keepBottom,
+        preserveScroll: !keepBottom,
+        anchor: publicAnchor,
+        forcePreservePosition: !keepBottom,
+        suppressBottomStick: !keepBottom,
+        deferDuringScroll: false
+      });
       if (state.dmModalOpen) {
         const activeThread = (state.dmThreads || []).find(thread => String(thread && thread.id || "") === String(state.dmActiveThreadId || ""));
         const activeOther = normalizedPersonalBlockId(activeThread && (activeThread.otherUuid || activeThread.otherPlayerUuid));
@@ -1113,8 +1106,7 @@
       const openClass = state.privateChatContentAccess ? " kwc-admin-meta-open" : "";
       return `<div class="kwc-dm-thread kwc-admin-meta-row${openClass}"${openAttrs} title="${esc(openTitle)}"><span class="kwc-dm-thread-name">${kwcFaIcon("shield-halved")} ${directMessageAdminIdentityHtml(item)}</span><span class="kwc-admin-meta-actions"><button type="button" class="kwc-button" data-dm-admin-lock-thread="${esc(item.id || "")}" data-next-locked="${item.locked ? "false" : "true"}" title="${esc(lockTitle)}" aria-label="${esc(lockTitle)}">${esc(lockLabel)}</button><button type="button" class="kwc-button" data-dm-admin-retention-thread="${esc(item.id || "")}" data-next-exempt="${item.retentionExempt ? "false" : "true"}" title="${esc(exemptTitle)}" aria-label="${esc(exemptTitle)}">${esc(exemptLabel)}</button><button type="button" class="kwc-button kwc-admin-meta-danger" data-dm-admin-delete-thread="${esc(item.id || "")}" title="${esc(deleteTitle)}" aria-label="${esc(deleteTitle)}">${esc(t("admin.deleteThread", "Delete"))}</button></span><span class="kwc-dm-thread-preview" title="${esc(meta.replace(/<[^>]*>/g, ""))}">${meta}</span></div>`;
     }).join("") : "";
-    const previewHtml = state.privateChatSuperAdmin ? cleanupPreviewHtml(state.dmCleanupPreview, "dm") : "";
-    list.innerHTML = userHtml + previewHtml + adminHtml;
+    list.innerHTML = userHtml + adminHtml;
     list.querySelectorAll("[data-dm-thread]").forEach(btn => {
       btn.addEventListener("click", async event => {
         if (event && event.target && event.target.closest && event.target.closest(senderIdentitySelector())) return;

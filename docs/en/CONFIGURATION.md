@@ -72,7 +72,7 @@ update-check:
   enabled: true
 ```
 
-When enabled, KOKOTO WebChat checks the canonical Modrinth `kokoto-webchat` project for a newer stable release in the background on Bukkit, Fabric, NeoForge, and Forge. Starting with 5.2.0, legacy BMWC project addresses are not queried as update sources. An OP or a player with `kwc.update.notify` also triggers a rate-limited refresh on login, so a newly published release is not dependent only on the periodic result. For
+When enabled, KOKOTO WebChat checks the canonical Modrinth `kokoto-webchat` project for a newer stable release in the background on Bukkit, Fabric, NeoForge, and Forge. Starting with 5.2.0, legacy BMWC project addresses are not queried as update sources. An OP or a player with `kwc.update.notify` also triggers a rate-limited refresh on login, so a newly published release is not dependent only on the periodic result.
 ## Deployment modes
 
 ### BlueMap addon
@@ -239,7 +239,7 @@ direct-message:
 
 ## Important 0-value semantics
 
-`0` does not have one universal meaning. These behaviors are taken from the current 5.3.1 loader/runtime paths; do not infer “unlimited” where the documented behavior is different.
+`0` does not have one universal meaning. These behaviors are taken from the current 5.3.2 loader/runtime paths; do not infer “unlimited” where the documented behavior is different.
 
 - `chat.history-size`: Maximum number of public-chat history rows retained by count. This works alongside the age-retention policy. 0 removes the count limit.
 - `chat.history-retention-days`: Age-retention window in days for public-chat history. 0 disables age-based expiration.

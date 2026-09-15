@@ -16,8 +16,8 @@ config-version: "5.3.0"
 enabled: false
 
 update-check:
-  # Modrinth の最新 stable release を確認します。プロジェクト名移行中は既存 BlueMap WebChat
-  # listing を fallback 更新元として使用できます。
+  # canonical Modrinth `kokoto-webchat` project の最新 stable release を確認します。
+  # 旧 BlueMap WebChat/BMWC project URL は update source として使用しません。
   enabled: true
 
 # =============================================================================

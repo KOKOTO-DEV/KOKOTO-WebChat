@@ -1387,7 +1387,7 @@ public class WebChatServer {
     private void handleRelayLegacyV1(HttpExchange ex) throws IOException {
         ServerRelay relay = host.serverRelay();
         if (relay == null) {
-            sendJson(ex, 426, "{\"ok\":false,\"error\":\"relay_protocol_upgrade_required\",\"protocol\":2,\"version\":\"5.3.1\"}");
+            sendJson(ex, 426, "{\"ok\":false,\"error\":\"relay_protocol_upgrade_required\",\"protocol\":2,\"version\":\"5.3.2\"}");
             return;
         }
         relay.handleLegacyV1(ex);
@@ -7513,8 +7513,11 @@ public class WebChatServer {
             relayRequest.put("actorUuid", String.valueOf(ctx.account.uuid == null ? "" : ctx.account.uuid));
             relayRequest.put("actorUsername", ctx.account.safeUsername());
             relayRequest.put("actorLabel", host.displayNameForAccount(ctx.account));
-            if ("vote".equals(action)) relayRequest.put("option", body.getOrDefault("option", ""));
-            if ("apply".equals(action)) relayRequest.put("role", body.getOrDefault("role", ""));
+            if ("vote".equals(action)) {
+                relayRequest.put("option", body.getOrDefault("option", ""));
+                relayRequest.put("options", body.getOrDefault("options", ""));
+            }
+            if ("apply".equals(action) || "withdraw".equals(action)) relayRequest.put("role", body.getOrDefault("role", ""));
             relayChatGameHttp(ex, targetServerId, JsonUtil.obj(relayRequest));
             return;
         }
@@ -7523,11 +7526,14 @@ public class WebChatServer {
         if ("join".equals(action)) {
             result = joinChatGame(gameId, ctx.account.uuid, ctx.account.safeUsername(), host.displayNameForAccount(ctx.account));
         } else if ("vote".equals(action)) {
-            result = voteChatGame(gameId, ctx.account.uuid, ctx.account.safeUsername(), host.displayNameForAccount(ctx.account), parsePositiveInt(body.get("option")));
+            List<Integer> selections = parsePollSelections(body.get("options"));
+            result = selections.isEmpty()
+                    ? voteChatGame(gameId, ctx.account.uuid, ctx.account.safeUsername(), host.displayNameForAccount(ctx.account), parsePositiveInt(body.get("option")))
+                    : voteChatGameSelections(gameId, ctx.account.uuid, ctx.account.safeUsername(), host.displayNameForAccount(ctx.account), selections);
         } else if ("apply".equals(action)) {
             result = applyRecruitmentChatGame(gameId, ctx.account.uuid, ctx.account.safeUsername(), host.displayNameForAccount(ctx.account), stripControl(body.get("role"), 40));
         } else if ("withdraw".equals(action)) {
-            result = withdrawRecruitmentChatGame(gameId, ctx.account.uuid);
+            result = withdrawRecruitmentChatGame(gameId, ctx.account.uuid, stripControl(body.get("role"), 40));
         } else if ("create".equals(action)) {
             if (!canManage) { sendJson(ex, 403, "{\"ok\":false,\"error\":\"permission_denied\"}"); return; }
             boolean relayAnnouncements = chatGameRelayTopologyConfigured()
@@ -7538,8 +7544,20 @@ public class WebChatServer {
             boolean autoEndOnCapacity = Boolean.parseBoolean(String.valueOf(body.getOrDefault("autoEndOnCapacity", "false")));
             int autoEndResponseCount = Math.max(0, parsePositiveInt(body.get("autoEndResponseCount")));
             long autoEndAt = Math.max(0L, parseLong(body.get("autoEndAt"), 0L));
-            if ("poll".equals(type)) result = createPollChatGame(title, stripControl(body.get("pollOptions"), 1600), host.displayNameForAccount(ctx.account), relayAnnouncements, autoEndResponseCount, autoEndAt);
-            else if ("recruitment".equals(type)) result = createRecruitmentChatGame(title, stripControl(body.get("recruitmentRoles"), 1600), host.displayNameForAccount(ctx.account), relayAnnouncements, autoEndOnCapacity, autoEndAt);
+            if ("poll".equals(type)) {
+                boolean pollMultiSelect = Boolean.parseBoolean(String.valueOf(body.getOrDefault("pollMultiSelect", "false")));
+                int pollMaxSelections = Math.max(0, parsePositiveInt(body.get("pollMaxSelections")));
+                result = createPollChatGame(title, stripControl(body.get("pollOptions"), 1600), host.displayNameForAccount(ctx.account), relayAnnouncements, autoEndResponseCount, autoEndAt, pollMultiSelect, pollMaxSelections);
+            }
+            else if ("recruitment".equals(type)) result = createRecruitmentChatGame(
+                    title,
+                    stripControl(body.get("recruitmentRoles"), 1600),
+                    host.displayNameForAccount(ctx.account),
+                    relayAnnouncements,
+                    autoEndOnCapacity,
+                    autoEndAt,
+                    Boolean.parseBoolean(String.valueOf(body.getOrDefault("recruitmentAllowMultipleApplications", "false"))),
+                    stripControl(body.get("recruitmentConfirmMode"), 20));
             else result = createChatGame(type, title, parsePositiveInt(body.get("maxParticipants")), parsePositiveInt(body.get("winnerCount")), host.displayNameForAccount(ctx.account), relayAnnouncements, autoEndOnCapacity, autoEndAt);
         } else if ("draw".equals(action)) {
             if (!canManage) { sendJson(ex, 403, "{\"ok\":false,\"error\":\"permission_denied\"}"); return; }
@@ -7590,6 +7608,16 @@ public class WebChatServer {
         sendJson(ex, status, JsonUtil.obj(out));
     }
 
+    private static List<Integer> parsePollSelections(String raw) {
+        List<Integer> out = new ArrayList<>();
+        LinkedHashSet<Integer> seen = new LinkedHashSet<>();
+        for (String token : String.valueOf(raw == null ? "" : raw).split("[,\\s]+")) {
+            int value = parsePositiveInt(token);
+            if (value > 0 && seen.add(value)) out.add(value);
+        }
+        return out;
+    }
+
     private static int parsePositiveInt(String value) {
         try { return Integer.parseInt(String.valueOf(value).trim()); }
         catch (Exception ignored) { return -1; }
@@ -7631,13 +7659,18 @@ public class WebChatServer {
             else result = joinChatGame(gameId, remoteViewer, actorUsername, actorLabel);
         } else if ("vote".equals(action)) {
             if (gameId.isBlank() || remoteViewer.isBlank()) result = new ChatGameManager.Result(false, "invalid_user", null, false);
-            else result = voteChatGame(gameId, remoteViewer, actorUsername, actorLabel, parsePositiveInt(body.get("option")));
+            else {
+                List<Integer> selections = parsePollSelections(body.get("options"));
+                result = selections.isEmpty()
+                        ? voteChatGame(gameId, remoteViewer, actorUsername, actorLabel, parsePositiveInt(body.get("option")))
+                        : voteChatGameSelections(gameId, remoteViewer, actorUsername, actorLabel, selections);
+            }
         } else if ("apply".equals(action)) {
             if (gameId.isBlank() || remoteViewer.isBlank()) result = new ChatGameManager.Result(false, "invalid_user", null, false);
             else result = applyRecruitmentChatGame(gameId, remoteViewer, actorUsername, actorLabel, stripControl(body.get("role"), 40));
         } else if ("withdraw".equals(action)) {
             if (gameId.isBlank() || remoteViewer.isBlank()) result = new ChatGameManager.Result(false, "invalid_user", null, false);
-            else result = withdrawRecruitmentChatGame(gameId, remoteViewer);
+            else result = withdrawRecruitmentChatGame(gameId, remoteViewer, stripControl(body.get("role"), 40));
         } else if ("list".equals(action)) {
             result = chatGames.snapshot(remoteViewer);
         } else {
@@ -7721,11 +7754,14 @@ public class WebChatServer {
         return result;
     }
     public ChatGameManager.Result createPollChatGame(String title, String pollOptions, String createdBy, boolean relayAnnouncements) {
-        return createPollChatGame(title, pollOptions, createdBy, relayAnnouncements, 0, 0L);
+        return createPollChatGame(title, pollOptions, createdBy, relayAnnouncements, 0, 0L, false, 1);
     }
     public ChatGameManager.Result createPollChatGame(String title, String pollOptions, String createdBy, boolean relayAnnouncements, int autoEndResponseCount, long autoEndAt) {
+        return createPollChatGame(title, pollOptions, createdBy, relayAnnouncements, autoEndResponseCount, autoEndAt, false, 1);
+    }
+    public ChatGameManager.Result createPollChatGame(String title, String pollOptions, String createdBy, boolean relayAnnouncements, int autoEndResponseCount, long autoEndAt, boolean multiSelect, int maxSelections) {
         relayAnnouncements = chatGameRelayTopologyConfigured() && relayAnnouncements;
-        ChatGameManager.Result result = chatGames.createPoll(title, pollOptions, createdBy, relayAnnouncements, autoEndResponseCount, autoEndAt);
+        ChatGameManager.Result result = chatGames.createPoll(title, pollOptions, createdBy, relayAnnouncements, autoEndResponseCount, autoEndAt, multiSelect, maxSelections);
         if (result.changed()) {
             publishChatGameUpdate("create", result);
             announceChatGameCreated(result.game());
@@ -7733,11 +7769,18 @@ public class WebChatServer {
         return result;
     }
     public ChatGameManager.Result createRecruitmentChatGame(String title, String recruitmentRoles, String createdBy, boolean relayAnnouncements) {
-        return createRecruitmentChatGame(title, recruitmentRoles, createdBy, relayAnnouncements, false, 0L);
+        return createRecruitmentChatGame(title, recruitmentRoles, createdBy, relayAnnouncements, false, 0L, false, "single");
     }
     public ChatGameManager.Result createRecruitmentChatGame(String title, String recruitmentRoles, String createdBy, boolean relayAnnouncements, boolean autoEndOnCapacity, long autoEndAt) {
+        return createRecruitmentChatGame(title, recruitmentRoles, createdBy, relayAnnouncements, autoEndOnCapacity, autoEndAt, false, "single");
+    }
+    /** 5.3.2 CP3 compatibility overload: that signature implied multiple applications. */
+    public ChatGameManager.Result createRecruitmentChatGame(String title, String recruitmentRoles, String createdBy, boolean relayAnnouncements, boolean autoEndOnCapacity, long autoEndAt, String confirmMode) {
+        return createRecruitmentChatGame(title, recruitmentRoles, createdBy, relayAnnouncements, autoEndOnCapacity, autoEndAt, true, confirmMode);
+    }
+    public ChatGameManager.Result createRecruitmentChatGame(String title, String recruitmentRoles, String createdBy, boolean relayAnnouncements, boolean autoEndOnCapacity, long autoEndAt, boolean allowMultipleApplications, String confirmMode) {
         relayAnnouncements = chatGameRelayTopologyConfigured() && relayAnnouncements;
-        ChatGameManager.Result result = chatGames.createRecruitment(title, recruitmentRoles, createdBy, relayAnnouncements, autoEndOnCapacity, autoEndAt);
+        ChatGameManager.Result result = chatGames.createRecruitment(title, recruitmentRoles, createdBy, relayAnnouncements, autoEndOnCapacity, autoEndAt, allowMultipleApplications, confirmMode);
         if (result.changed()) {
             publishChatGameUpdate("create", result);
             announceChatGameCreated(result.game());
@@ -7764,6 +7807,18 @@ public class WebChatServer {
         ChatGameManager.Result result = gameId == null || gameId.isBlank()
                 ? chatGames.vote(uuid, username, label, option)
                 : chatGames.vote(gameId, uuid, username, label, option);
+        return publishVoteResult(result);
+    }
+    public ChatGameManager.Result voteChatGameSelections(String gameId, String uuid, String username, String label, List<Integer> options) {
+        ChatGameManager.Result result;
+        if (gameId == null || gameId.isBlank()) {
+            ChatGameManager.Result current = chatGames.snapshot(uuid);
+            String id = current.game() == null ? "" : String.valueOf(current.game().getOrDefault("id", ""));
+            result = id.isBlank() ? new ChatGameManager.Result(false, "game_not_found", null, false) : chatGames.voteSelections(id, uuid, username, label, options);
+        } else result = chatGames.voteSelections(gameId, uuid, username, label, options);
+        return publishVoteResult(result);
+    }
+    private ChatGameManager.Result publishVoteResult(ChatGameManager.Result result) {
         if (result.changed()) {
             publishChatGameUpdate("vote", result);
             if (result.game() != null && "completed".equals(String.valueOf(result.game().get("status")))) announceChatGameResult(result.game());
@@ -7781,9 +7836,12 @@ public class WebChatServer {
         return result;
     }
     public ChatGameManager.Result withdrawRecruitmentChatGame(String gameId, String uuid) {
+        return withdrawRecruitmentChatGame(gameId, uuid, "");
+    }
+    public ChatGameManager.Result withdrawRecruitmentChatGame(String gameId, String uuid, String role) {
         ChatGameManager.Result result = gameId == null || gameId.isBlank()
                 ? chatGames.withdrawRecruitment(uuid)
-                : chatGames.withdrawRecruitment(gameId, uuid);
+                : chatGames.withdrawRecruitment(gameId, uuid, role);
         if (result.changed()) publishChatGameUpdate("withdraw", result);
         return result;
     }

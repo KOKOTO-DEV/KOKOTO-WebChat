@@ -1,6 +1,6 @@
 # KOKOTO WebChat Upgrade Guide
 
-This document consolidates the supported upgrade notes from 4.5.5 through 5.3.1. Follow the sections in version order when skipping multiple releases.
+This document consolidates the supported upgrade notes from 4.5.5 through 5.3.2. Follow the sections in version order when skipping multiple releases.
 
 ## Upgrade from 4.5.5 to 4.6.0
 
@@ -433,3 +433,20 @@ Back up the KWC data directory and replace the runtime JARs with matching 5.3.1 
 5.3.1 completes Poll/Recruitment Event lifecycle work, persists automatic-end conditions, fixes the mobile add-on Administrator tap regression and private-window raise behavior, and standardizes Font Awesome Free UI icons. Minecraft `/kchat game` completion is shared by Bukkit/Fabric/NeoForge/Forge and now suggests Event actions, event IDs, Poll option numbers, Recruitment roles, automatic-end controls, live-setting/filter/admin/guest controls, and basic DM/group navigation. Bukkit also restores the documented `/kchat filter` and `/kchat settings` dispatch paths.
 
 Event announcement scope is topology-aware. If at least one enabled Relay peer is configured with `send.event` allowed, Relay is the default and local-only remains selectable. With no Event-capable Relay peer, the scope control/command is hidden and the server normalizes Event announcements to local-only. This is based on configured topology rather than transient connection state. Relay Protocol remains 2.2.
+---
+
+## Upgrade from 5.3.1 to 5.3.2
+
+5.3.2 does **not** change the configuration schema. Keep `config-version: "5.3.0"`; no new config keys are required, and Relay Protocol remains 2.2. Replace the KWC JAR/mod with the matching 5.3.2 build and keep the existing databases/configuration.
+
+After upgrading, verify the final 5.3.2 behavior:
+
+- Poll supports single-select/multi-select, de-duplicates repeated choices, optionally limits selections per voter, and preserves multi-select votes across restart.
+- Recruitment uses neutral operator-defined roles; omitted capacity defaults to 1. Multiple-role application is blocked by default and changes the existing role when another role is chosen; optional multi-role application can use either single-confirm or multi-confirm behavior. Same-role duplicate application remains blocked and role-specific withdrawal/queue rebalance remains available.
+- Android/iOS public-chat, DM, Group, and administrator-emoji multi-file picker selections are snapshotted before sequential upload so later provider-backed files do not disappear.
+- Minimized public chat remains draggable but not resizable; minimized coordinates are not persisted, restore returns to the pre-minimize normal position, and the public-history scroll anchor remains stable across repeated minimize/restore.
+- Mobile map add-ons restore exact pre-keyboard iframe geometry after software-keyboard close; Mobile Standalone retains its own visible-viewport path and bottom-follow behavior.
+- Personal blocks suppress public/DM/Group typing state and preserve public-history layout across block/unblock; account-backed emoji Favorites survive ordinary config/SSE refreshes and transient preference-read failures.
+- The old DM/Group cleanup-preview counter workflow is intentionally removed; retention, lock, actual cleanup, and automatic-delete exclusion continue to operate.
+
+For presentation acceptance, test desktop map adapter + PiP, desktop Standalone + PiP, mobile map adapter, and mobile Standalone. Mobile PiP is not part of the KWC supported matrix.

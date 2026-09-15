@@ -1,6 +1,6 @@
 # KOKOTO WebChat 업그레이드 가이드
 
-이 문서는 4.5.5부터 5.3.1까지의 업그레이드 안내를 하나로 통합합니다. 여러 버전을 건너뛰는 경우 버전 순서대로 각 절을 확인하세요.
+이 문서는 4.5.5부터 5.3.2까지의 업그레이드 안내를 하나로 통합합니다. 여러 버전을 건너뛰는 경우 버전 순서대로 각 절을 확인하세요.
 
 ## 4.5.5에서 4.6.0으로 업그레이드
 
@@ -433,3 +433,20 @@ KWC 데이터 디렉터리를 백업한 뒤 동일한 5.3.1 런타임 JAR로 교
 5.3.1은 Poll/Recruitment 이벤트 수명주기와 자동종료 조건 저장을 완성하고, 모바일 애드온 관리자 버튼 탭 문제, 가려진 private window 재호출, Font Awesome Free 아이콘 정합성을 수정합니다. Minecraft `/kchat game` 자동완성은 Bukkit/Fabric/NeoForge/Forge에서 공통 서비스를 사용하며 이벤트 동작, 이벤트 ID, Poll 선택지 번호, Recruitment 역할, 자동종료 조건, 실시간 settings/filter/admin/guest 제어, 기본 DM/그룹 탐색을 제안합니다. Bukkit에서 문서에는 있었지만 dispatcher에서 빠졌던 `/kchat filter`, `/kchat settings`도 복구됩니다.
 
 이벤트 공지 범위는 Relay topology를 기준으로 표시됩니다. `send.event`를 허용하는 enabled peer가 하나 이상 구성돼 있으면 기본값은 Relay이고 local-only를 선택할 수 있습니다. 그런 peer가 없으면 범위 UI/명령 자체를 숨기고 local-only로 정규화합니다. 순간적인 접속/단절이 아니라 설정된 topology를 기준으로 하며 Relay Protocol은 2.2 그대로입니다.
+---
+
+## 5.3.1에서 5.3.2로 업그레이드
+
+5.3.2는 **config schema를 변경하지 않습니다.** 기존 `config-version: "5.3.0"`을 유지하며 새 config 키가 필요하지 않고 Relay Protocol도 2.2를 유지합니다. 기존 DB/config를 그대로 두고 대상 loader/Minecraft 버전에 맞는 5.3.2 JAR/mod로 교체하세요.
+
+업그레이드 후에는 최종 5.3.2 동작을 확인하세요.
+
+- Poll은 단일/다중선택, 같은 선택지 중복 제거, 1인당 선택 수 제한, 재시작 후 다중선택 persistence를 확인합니다.
+- Recruitment는 운영자가 정한 중립 역할명을 사용하고 정원 생략 시 1명으로 처리합니다. 기본은 중복 신청 불가이며 다른 역할 신청 시 기존 신청을 변경하고, 선택적으로 다중 역할 신청을 허용한 경우 단일 확정/복수 확정 정책을 선택합니다. 같은 역할 중복은 항상 차단하고 역할별 취소/대기열 재배치를 유지합니다.
+- Android/iOS 공개채팅/DM/그룹/관리자 이모지 다중 파일 선택은 순차 업로드 전에 snapshot되어 뒤쪽 provider-backed 파일이 누락되지 않아야 합니다.
+- 최소화 공개채팅은 드래그 가능하지만 resize는 불가하고, 최소화 좌표를 저장하지 않으며 펼칠 때 최소화 전 정상 위치와 공개 기록 스크롤 앵커를 복원합니다.
+- 모바일 map add-on은 소프트 키보드 종료 후 키보드 전 iframe 위치/크기를 정확히 복원하고, 모바일 Standalone은 자체 visible viewport와 최하단 추적 경로를 유지합니다.
+- 개인 차단은 공개/DM/그룹 typing 상태를 억제하고 block/unblock 시 공개 기록 레이아웃을 보존하며, 계정 저장 이모지 즐겨찾기는 일반 config/SSE refresh와 일시적인 preference 읽기 실패에도 유지됩니다.
+- 기존 DM/그룹 정리 미리보기 숫자 workflow는 의도적으로 제거되며 실제 보관기간/잠금/자동정리/자동삭제 제외 기능은 계속 동작합니다.
+
+표현 모드 acceptance는 PC map adapter + PiP, PC Standalone + PiP, 모바일 map adapter, 모바일 Standalone을 확인합니다. 모바일 PiP는 KWC 지원 매트릭스에 포함하지 않습니다.

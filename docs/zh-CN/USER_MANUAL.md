@@ -1,4 +1,4 @@
-# KOKOTO WebChat 5.3.1 完整用户与运维手册
+# KOKOTO WebChat 5.3.2 完整用户与运维手册
 
 
 ## 可视化资料
@@ -15,11 +15,24 @@
 
 本文引用的一手标准与第三方官方文档统一列在 [REFERENCES.md](REFERENCES.md) 中。
 
-> **5.3.1 运维：** Web Admin **Filter** 管理公开聊天/群聊/可选私信的 block/mask/replace 规则与不发送测试，**Settings** 只管理受支持的实时安全设置：访客/CAPTCHA、会话、用户资料、公开聊天/DM/群聊 typing-indicator 策略、管理员提醒、上传与内容过滤。5 个 moderation 策略设置仅允许在 `config.yml` 中配置，不会暴露到 Web Admin。游戏侧使用 `/kchat filter` / `/kchat settings`。会话期限变更按创建时间重算现有目标会话，且不会复活已经过期的会话。`upload.filename-mode: original` 为新上传保留安全的 Unicode 原名并在重名时自动编号。
+> **5.3.2 运维：** Web Admin **Filter** 管理公开聊天/群聊/可选私信的 block/mask/replace 规则与不发送测试，**Settings** 只管理受支持的实时安全设置：访客/CAPTCHA、会话、用户资料、公开聊天/DM/群聊 typing-indicator 策略、管理员提醒、上传与内容过滤。5 个 moderation 策略设置仅允许在 `config.yml` 中配置，不会暴露到 Web Admin。游戏侧使用 `/kchat filter` / `/kchat settings`。会话期限变更按创建时间重算现有目标会话，且不会复活已经过期的会话。`upload.filename-mode: original` 为新上传保留安全的 Unicode 原名并在重名时自动编号。
 
 
-本文从普通用户和服务器管理员两个角度说明 KOKOTO WebChat 5.3.1 的全部功能。逐项配置说明请参阅 `CONFIGURATION.md`，服务器中继请参阅 `SERVER_RELAY.md`，HTTPS 部署请同时参阅 `CADDY_HTTPS.md` 与 `NGINX_HTTPS.md`。
+本文从普通用户和服务器管理员两个角度说明 KOKOTO WebChat 5.3.2 的全部功能。逐项配置说明请参阅 `CONFIGURATION.md`，服务器中继请参阅 `SERVER_RELAY.md`，HTTPS 部署请同时参阅 `CADDY_HTTPS.md` 与 `NGINX_HTTPS.md`。
 
+
+## 5.3.2 新增与调整
+
+- Poll 支持单选/多选。多选按投票者保存去重后的选项集合，并可设置每位投票者的选择上限；按响应人数自动结束仍按唯一投票者数计算。
+- Android/iOS 的公共聊天、DM、群聊普通附件以及管理员批量表情选择会在 picker 返回后立即 snapshot，再开始顺序上传，避免后续 picker 文件静默漏传。
+- 公共聊天最小化时会禁用 resize hitbox，但最小化窗口本身仍可拖动。最小化状态下拖动得到的坐标不会保存为正常窗口位置；展开时会恢复最小化前的正常坐标和公共聊天滚动锚点。
+- 移动端 map add-on 打开软键盘时，会临时按父页面 `VisualViewport` 调整 iframe，关闭后准确恢复键盘弹出前的 frame geometry。移动端 Standalone 使用自身可见 viewport；如果公共聊天原本正在跟随最新消息，键盘开关后仍保持底部跟随。
+- Recruitment 角色名称完全由管理员自由定义。输入示例只显示 `角色1`、`角色2`、`角色3`；省略名额时默认为1，只有需要更大名额时才使用 `角色名:人数`。
+- Recruitment 默认禁止同时报名多个角色：报名其他角色会把现有报名改为新角色。只有启用多角色报名后，才能同时保留多个角色申请，并选择 single-confirm（每位用户仅确认1个角色）或 multi-confirm（可同时确认多个角色）。始终禁止重复报名同一角色，按角色取消时会保留其他申请。
+- 个人屏蔽会抑制公共/DM/群聊 typing 提示，并立即清除已经显示的 typing 状态。被屏蔽的公共消息不占用 virtual-scroll 高度；block/unblock 重新渲染历史记录时会保留当前公共历史滚动锚点。
+- 账号保存的自定义表情收藏不会因普通 config/SSE refresh 被清空。账号偏好读取短暂失败时会保留上一次成功加载的收藏；只有退出登录或实际存储模式变化才作为有意的重置/重载边界。
+- 移除容易误解的 DM/群聊清理预览计数面板，但实际保留期、锁定、自动清理和清理排除功能保持不变。
+- 展示模式 acceptance 覆盖 PC map adapter + PiP、PC Standalone + PiP、mobile map adapter、mobile Standalone；mobile PiP 不属于 supported validation matrix。
 
 ## 5.3.1 新增功能
 
@@ -44,7 +57,7 @@
 
 ## 1. 插件概述
 
-KOKOTO WebChat 用于把 Minecraft 服务器聊天连接到浏览器。5.3.1 提供 Bukkit/Paper/Spigot，以及 Fabric 1.18.2～26.2、NeoForge 1.20.2～26.2、Forge 1.18.2～26.2 exact-target 构建。
+KOKOTO WebChat 用于把 Minecraft 服务器聊天连接到浏览器。5.3.2 提供 Bukkit/Paper/Spigot，以及 Fabric 1.18.2～26.2、NeoForge 1.20.2～26.2、Forge 1.18.2～26.2 exact-target 构建。
 
 支持：
 
@@ -1140,7 +1153,7 @@ discordsrv:
 
 ## 26. 多服务器中继
 
-KOKOTO WebChat 5.3.1 使用保留 Relay v2 信任/加密模型的 **Relay Protocol 2.2**。public chat、跨服务器 1:1 DM/read/delete/reaction/typing、远程活动查询/参加以及远程公开 profile 查询通过 2.x capability 处理；group chat room 仍为本地功能。每个 peer 都可以独立允许或阻止 `public-chat`、`event`、`dm`、`profile` 的发送与接收。
+KOKOTO WebChat 5.3.2 使用保留 Relay v2 信任/加密模型的 **Relay Protocol 2.2**。public chat、跨服务器 1:1 DM/read/delete/reaction/typing、远程活动查询/参加以及远程公开 profile 查询通过 2.x capability 处理；group chat room 仍为本地功能。每个 peer 都可以独立允许或阻止 `public-chat`、`event`、`dm`、`profile` 的发送与接收。
 
 Relay v2 采用 `groups -> peers`。每个 group 只有一个 shared secret，peer 只保存 server ID、API URL 与 enabled 状态。首次设置时，可只在一台服务器上保留 `shared-secret: ""` 并启动/重载，然后把其 `config.yml` 中自动生成的值复制到同一 group 的其他服务器。已有的非空 secret 不会自动重新生成；手工 secret 不足 32 字符时保持 invalid。双方必须在同一个 group 中互相登记 peer，同一个 peer ID 不能登记到多个本地 group。
 
@@ -1230,7 +1243,7 @@ private-chat-super-admins:
   - "00000000-0000-0000-0000-000000000000"
 ```
 
-元数据视图可显示私信/群组的标题与参与者、消息数、大致存储占用、保留状态、清理预览、锁定/自动删除排除等元数据管理功能。
+元数据视图可显示私信/群组的标题与参与者、消息数、大致存储占用、保留状态、锁定/自动删除排除以及保留的元数据管理功能。旧的清理预览计数 workflow 不属于 5.3.2。
 
 `direct-message.admin-audit.enabled` 是默认关闭的只读私信正文审计开关。只有明确列在 `private-chat-super-admins` 中的账号可以使用，审计视图不能发送、回复、删除消息或更新已读状态。每次分页读取都会记录为 `admin.dm-audit-read`。`group-chat.admin-audit.enabled` 是独立的只读群聊正文审计开关。
 

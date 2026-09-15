@@ -766,13 +766,29 @@
       state.webPushNotifyKeywords = data.webPushNotifyKeywords !== false;
       state.emojiEnabled = data.emojiEnabled !== false;
       state.emojiShowButton = data.emojiShowButton !== false;
+      const previousEmojiFavoritesStorage = state.emojiFavoritesStorage;
+      const previousEmojiFavoritesLoaded = state.emojiFavoritesLoaded === true;
       state.emojiFavoritesEnabled = data.emojiFavoritesEnabled !== false;
       state.emojiFavoritesStorage = String(data.emojiFavoritesStorage || "account").toLowerCase() === "browser" ? "browser" : "account";
       const emojiFavoritesMaxRaw = Number(data.emojiFavoritesMaxPerAccount);
       state.emojiFavoritesMaxPerAccount = Number.isFinite(emojiFavoritesMaxRaw) ? Math.max(0, Math.floor(emojiFavoritesMaxRaw)) : 100;
-      state.emojiFavoritesLoaded = state.emojiFavoritesStorage !== "account";
-      if (!state.emojiFavoritesEnabled || state.emojiFavoritesStorage === "account") state.emojiFavorites = [];
-      else state.emojiFavorites = limitEmojiFavoriteIds(state.emojiFavorites);
+      if (!state.emojiFavoritesEnabled) {
+        state.emojiFavorites = [];
+        state.emojiFavoritesLoaded = state.emojiFavoritesStorage !== "account";
+      } else if (state.emojiFavoritesStorage === "account") {
+        // Config/SSE refreshes are not account-logouts. Preserve an already loaded
+        // account favorite set instead of flashing it empty until another GET runs.
+        if (previousEmojiFavoritesStorage !== "account" || !previousEmojiFavoritesLoaded) {
+          state.emojiFavorites = [];
+          state.emojiFavoritesLoaded = false;
+        } else {
+          state.emojiFavorites = limitEmojiFavoriteIds(state.emojiFavorites);
+          state.emojiFavoritesLoaded = true;
+        }
+      } else {
+        state.emojiFavorites = limitEmojiFavoriteIds(state.emojiFavorites);
+        state.emojiFavoritesLoaded = true;
+      }
       state.emojiRenderSizePx = Math.max(16, Math.min(1024, Number(data.emojiRenderSizePx) || 32));
       state.emojiPickerSizePx = Math.max(24, Math.min(1024, Number(data.emojiPickerSizePx) || 44));
       applyEmojiPickerSize();

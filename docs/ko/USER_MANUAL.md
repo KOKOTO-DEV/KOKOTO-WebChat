@@ -1,4 +1,4 @@
-# KOKOTO WebChat 5.3.1 통합 사용·운영 매뉴얼
+# KOKOTO WebChat 5.3.2 통합 사용·운영 매뉴얼
 
 
 ## 시각 자료
@@ -15,11 +15,24 @@
 
 이 문서에서 사용하는 1차 표준과 공식 서드파티 문서는 [REFERENCES.md](REFERENCES.md)에 정리되어 있습니다.
 
-> **5.3.1 운영 기능:** Web Admin **Filter**에서 공개/그룹/선택형 DM의 차단·마스킹·치환 규칙과 전송 없는 테스트를 관리하고, **Settings**에서는 지원되는 실시간 안전 설정인 게스트/CAPTCHA, 세션, 사용자 프로필, 오픈채팅/DM/그룹채팅 입력 중 표시 정책, 관리자 알림, 업로드, 콘텐츠 필터 값만 관리합니다. moderation 정책 5종은 `config.yml` 전용이며 Web Admin에 노출하지 않습니다. 게임에서는 `/kchat filter`, `/kchat settings`를 사용합니다. 세션 기간 변경은 이미 만료된 세션을 부활시키지 않고 기존 대상 세션을 생성 시각 기준으로 재계산합니다. `upload.filename-mode: original`은 새 업로드의 안전한 Unicode 원본명을 보존하고 중복 접미사를 붙입니다.
+> **5.3.2 운영 기능:** Web Admin **Filter**에서 공개/그룹/선택형 DM의 차단·마스킹·치환 규칙과 전송 없는 테스트를 관리하고, **Settings**에서는 지원되는 실시간 안전 설정인 게스트/CAPTCHA, 세션, 사용자 프로필, 오픈채팅/DM/그룹채팅 입력 중 표시 정책, 관리자 알림, 업로드, 콘텐츠 필터 값만 관리합니다. moderation 정책 5종은 `config.yml` 전용이며 Web Admin에 노출하지 않습니다. 게임에서는 `/kchat filter`, `/kchat settings`를 사용합니다. 세션 기간 변경은 이미 만료된 세션을 부활시키지 않고 기존 대상 세션을 생성 시각 기준으로 재계산합니다. `upload.filename-mode: original`은 새 업로드의 안전한 Unicode 원본명을 보존하고 중복 접미사를 붙입니다.
 
 
-이 문서는 KOKOTO WebChat 5.3.1의 전체 기능을 사용자와 서버 운영자 관점에서 설명합니다. 단순 설정 키 목록은 `CONFIGURATION.md`, 서버 간 릴레이의 상세 프로토콜은 `SERVER_RELAY.md`, HTTPS 구성은 `CADDY_HTTPS.md`와 `NGINX_HTTPS.md`를 함께 참고하세요.
+이 문서는 KOKOTO WebChat 5.3.2의 전체 기능을 사용자와 서버 운영자 관점에서 설명합니다. 단순 설정 키 목록은 `CONFIGURATION.md`, 서버 간 릴레이의 상세 프로토콜은 `SERVER_RELAY.md`, HTTPS 구성은 `CADDY_HTTPS.md`와 `NGINX_HTTPS.md`를 함께 참고하세요.
 
+
+## 5.3.2 추가 기능
+
+- Poll은 단일선택/다중선택을 지원합니다. 다중선택은 사용자별 선택지를 중복 없는 집합으로 저장하고 선택 수 제한을 둘 수 있으며, 응답수 자동종료는 선택 개수가 아닌 고유 투표자 수를 계속 사용합니다.
+- Android/iOS에서는 공개채팅/DM/그룹 일반 첨부와 관리자 다중 이모지 선택을 picker 직후 즉시 snapshot한 뒤 순차 업로드하여 뒤쪽 파일이 조용히 누락되지 않도록 합니다.
+- 최소화 공개채팅에서는 resize hitbox를 비활성화하지만 최소화된 창 자체는 계속 드래그할 수 있습니다. 최소화 상태에서 옮긴 좌표는 정상 창 위치로 저장하지 않으며, 펼치면 최소화 전 정상 좌표와 공개채팅 스크롤 앵커로 복원합니다.
+- 모바일 map add-on에서 소프트 키보드를 열면 부모 `VisualViewport`에 맞춰 iframe을 임시 조정하고 닫힐 때 키보드 전 프레임 위치와 크기를 정확히 복원합니다. 모바일 Standalone은 자체 visible viewport를 사용하며, 공개채팅이 원래 최하단을 따라가고 있었다면 키보드 개폐 후에도 최하단 추적을 유지합니다.
+- Recruitment 역할명은 운영자가 자유롭게 정합니다. 입력 예시는 `역할1`, `역할2`, `역할3`만 표시하며 정원을 생략하면 1명, 더 큰 정원이 필요할 때만 `역할명:정원`을 사용합니다.
+- Recruitment의 중복 신청은 기본적으로 불가합니다. 이 상태에서 다른 역할을 신청하면 기존 신청이 새 역할로 변경됩니다. 중복 신청을 허용한 경우에만 여러 역할 신청을 동시에 유지하며, 그때 단일 확정(사용자당 확정 1개) 또는 복수 확정(여러 역할 동시 확정)을 선택할 수 있습니다. 같은 역할 중복 신청은 항상 막고 역할별 신청 취소 시 다른 신청은 유지합니다.
+- 개인 차단은 공개/DM/그룹 typing 표시를 막고 이미 보이는 typing 상태도 즉시 제거합니다. 차단된 공개 메시지는 virtual-scroll 높이를 차지하지 않으며, block/unblock으로 기록을 다시 그릴 때 현재 공개채팅 스크롤 앵커를 보존합니다.
+- 계정 저장 커스텀 이모지 즐겨찾기는 일반 config/SSE refresh에서 비워지지 않습니다. 계정 preference 읽기가 일시적으로 실패해도 마지막으로 성공한 즐겨찾기를 유지하며, 로그아웃이나 실제 저장 방식 변경만 의도적인 초기화/재로드 경계로 사용합니다.
+- 의미가 불명확했던 DM/그룹 정리 미리보기 숫자 패널을 제거하지만 실제 보관기간/잠금/자동정리/정리 제외 기능은 유지합니다.
+- 표현 모드 acceptance는 PC map adapter + PiP, PC Standalone + PiP, 모바일 map adapter, 모바일 Standalone을 대상으로 하며 모바일 PiP는 지원 검증 매트릭스에 포함하지 않습니다.
 
 ## 5.3.1 추가 기능
 
@@ -44,7 +57,7 @@
 
 ## 1. 플러그인 개요
 
-KOKOTO WebChat은 Minecraft 서버의 게임 채팅을 웹 브라우저에 연결하는 서버측 웹 채팅입니다. 5.3.1은 Bukkit/Paper/Spigot과 Fabric 1.18.2~26.2, NeoForge 1.20.2~26.2, Forge 1.18.2~26.2 exact-target 빌드를 제공합니다.
+KOKOTO WebChat은 Minecraft 서버의 게임 채팅을 웹 브라우저에 연결하는 서버측 웹 채팅입니다. 5.3.2는 Bukkit/Paper/Spigot과 Fabric 1.18.2~26.2, NeoForge 1.20.2~26.2, Forge 1.18.2~26.2 exact-target 빌드를 제공합니다.
 
 지원 형태:
 
@@ -1250,7 +1263,7 @@ discordsrv:
 
 ## 26. 여러 서버 릴레이
 
-KOKOTO WebChat 5.3.1은 Relay v2 신뢰/암호화 모델을 유지하는 **Relay Protocol 2.2**를 사용합니다. public chat, cross-server 1:1 DM/read/delete/reaction/typing, 타 서버 이벤트 조회/참가, 원격 공개 프로필 조회를 2.x capability로 처리하며 group chat room은 서버 로컬 기능입니다. 각 peer는 `public-chat`, `event`, `dm`, `profile` 송신/수신을 독립적으로 허용하거나 차단할 수 있습니다.
+KOKOTO WebChat 5.3.2는 Relay v2 신뢰/암호화 모델을 유지하는 **Relay Protocol 2.2**를 사용합니다. public chat, cross-server 1:1 DM/read/delete/reaction/typing, 타 서버 이벤트 조회/참가, 원격 공개 프로필 조회를 2.x capability로 처리하며 group chat room은 서버 로컬 기능입니다. 각 peer는 `public-chat`, `event`, `dm`, `profile` 송신/수신을 독립적으로 허용하거나 차단할 수 있습니다.
 
 Relay v2 설정은 `groups -> peers` 구조입니다. 각 group은 shared secret 하나를 가지며 peer에는 server ID, API URL, enabled 상태만 둡니다. 최초 설정은 한 서버에서 `shared-secret: ""`로 시작/리로드한 뒤 그 서버의 `config.yml`에 생성된 값을 같은 group의 다른 서버에 복사합니다. 기존 비어 있지 않은 secret은 자동 재생성하지 않고, 수동 secret이 32자 미만이면 invalid 상태로 남습니다. 양쪽 서버는 같은 group에서 서로를 peer로 등록해야 하며 같은 peer ID를 여러 local group에 중복 등록할 수 없습니다.
 
@@ -1344,7 +1357,7 @@ private-chat-super-admins:
   - "00000000-0000-0000-0000-000000000000"
 ```
 
-메타데이터 화면에서는 DM/그룹방 제목·참여자, 메시지 수, 대략적인 저장 용량, 보관 정책 상태, 정리 미리보기, 잠금/자동삭제 제외 등 메타데이터 관리 기능을 확인할 수 있습니다.
+메타데이터 화면에서는 DM/그룹방 제목·참여자, 메시지 수, 대략적인 저장 용량, 보관 정책 상태, 잠금/자동삭제 제외와 남아 있는 메타데이터 관리 기능을 확인할 수 있습니다. 기존 정리 미리보기 숫자 workflow는 5.3.2에 포함되지 않습니다.
 
 `direct-message.admin-audit.enabled`는 기본 OFF 읽기 전용 DM 본문 감사 스위치입니다. `private-chat-super-admins`에 정확히 지정된 계정만 접근할 수 있으며 감사 화면에서는 전송, 답글, 삭제, 읽음 처리를 할 수 없습니다. 각 페이지 열람은 `admin.dm-audit-read`로 기록됩니다. `group-chat.admin-audit.enabled`는 별도의 읽기 전용 그룹 본문 감사 스위치입니다.
 

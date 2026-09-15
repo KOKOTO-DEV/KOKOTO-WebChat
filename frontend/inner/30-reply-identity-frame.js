@@ -964,7 +964,7 @@
       minimized: state.minimized,
       height: state.minimized ? state.frameMinimizedHeight : state.frameNormalHeight,
       width: state.minimized ? 124 : state.frameNormalWidth,
-      resizable: uiResizeEnabled(),
+      resizable: !state.minimized && uiResizeEnabled(),
       minW: state.config ? state.config.uiMinWidth : 280,
       minH: state.config ? state.config.uiMinHeight : 240,
       maxW: state.config ? state.config.uiMaxWidth : 640,
@@ -1222,6 +1222,7 @@
         postFrame("active", {active: !!active});
       }, 0);
     }, true);
+    installMobileKeyboardViewportGuard();
   }
 
   function standaloneMobileWindowLocked() {
@@ -1244,6 +1245,125 @@
     const left = Math.round(Number(viewport && viewport.offsetLeft) || 0);
     const top = Math.round(Number(viewport && viewport.offsetTop) || 0);
     return {left, top, width, height};
+  }
+
+  function mobileKeyboardEnvironment() {
+    try {
+      if (navigator.userAgentData && navigator.userAgentData.mobile === true) return true;
+      const ua = String(navigator.userAgent || "");
+      if (/Android|iPhone|iPad|iPod|Mobile|Phone/i.test(ua)) return true;
+      if (/Macintosh/i.test(ua) && Number(navigator.maxTouchPoints || 0) > 1) return true;
+      return Number(navigator.maxTouchPoints || 0) > 1 && Math.min(Number(screen.width || 0), Number(screen.height || 0)) < 1100;
+    } catch (_) { return false; }
+  }
+
+  function mobileKeyboardEditable(element) {
+    if (!element || !element.matches) return false;
+    if (element.matches("textarea, [contenteditable=true]")) return true;
+    if (!element.matches("input")) return false;
+    const type = String(element.getAttribute("type") || "text").toLowerCase();
+    return !["button","checkbox","radio","range","file","color","submit","reset","hidden"].includes(type);
+  }
+
+  function installMobileKeyboardViewportGuard() {
+    if (window.__kwcMobileKeyboardViewportGuardInstalled || !mobileKeyboardEnvironment()) return;
+    window.__kwcMobileKeyboardViewportGuardInstalled = true;
+    let editing = false;
+    let followedBottom = false;
+    let frameRestore = null;
+    const frameProps = ["position","left","top","right","bottom","width","height","max-width","max-height","transform"];
+
+    const publicMessagesAtBottom = () => {
+      const box = document.getElementById("kwc-messages");
+      if (!box) return false;
+      return Math.max(0, box.scrollHeight - box.clientHeight - box.scrollTop) <= 48;
+    };
+    const restoreBottom = () => {
+      if (!followedBottom) return;
+      const box = document.getElementById("kwc-messages");
+      if (!box) return;
+      const apply = () => { if (followedBottom && box.isConnected) box.scrollTop = box.scrollHeight; };
+      apply(); setTimeout(apply, 80); setTimeout(apply, 260);
+    };
+    const rememberFrame = frame => {
+      if (frameRestore) return;
+      frameRestore = {};
+      for (const prop of frameProps) frameRestore[prop] = {value:frame.style.getPropertyValue(prop), priority:frame.style.getPropertyPriority(prop)};
+    };
+    const restoreFrame = () => {
+      if (!frameRestore) return;
+      try {
+        const frame = window.frameElement;
+        if (frame && frame.style) for (const prop of frameProps) {
+          const saved = frameRestore[prop] || {value:"", priority:""};
+          if (saved.value) frame.style.setProperty(prop, saved.value, saved.priority || "");
+          else frame.style.removeProperty(prop);
+        }
+      } catch (_) {}
+      frameRestore = null;
+    };
+    const sync = () => {
+      if (!editing || !mobileKeyboardEditable(document.activeElement)) { restoreFrame(); restoreBottom(); return; }
+      if (state.isStandalone) {
+        const root = document.getElementById("kwc-root");
+        if (root) forceStandaloneMobileMaximized(root);
+        restoreBottom();
+        return;
+      }
+      if (state.isPip) { restoreFrame(); restoreBottom(); return; }
+      try {
+        const parentWindow = window.parent;
+        const frame = window.frameElement;
+        const vv = parentWindow && parentWindow !== window ? parentWindow.visualViewport : null;
+        const layoutHeight = parentWindow && parentWindow !== window ? Number(parentWindow.innerHeight || 0) : 0;
+        const keyboardOpen = !!(vv && layoutHeight > 0 && (layoutHeight - Number(vv.height || 0)) >= 80);
+        if (!frame || !frame.style || !keyboardOpen) { restoreFrame(); restoreBottom(); return; }
+        rememberFrame(frame);
+        frame.style.setProperty("position", "fixed", "important");
+        frame.style.setProperty("left", Math.round(Number(vv.offsetLeft || 0)) + "px", "important");
+        frame.style.setProperty("top", Math.round(Number(vv.offsetTop || 0)) + "px", "important");
+        frame.style.setProperty("right", "auto", "important");
+        frame.style.setProperty("bottom", "auto", "important");
+        frame.style.setProperty("width", Math.max(1, Math.round(Number(vv.width || 1))) + "px", "important");
+        frame.style.setProperty("height", Math.max(1, Math.round(Number(vv.height || 1))) + "px", "important");
+        frame.style.setProperty("max-width", "none", "important");
+        frame.style.setProperty("max-height", "none", "important");
+        frame.style.setProperty("transform", "none", "important");
+      } catch (_) {}
+      restoreBottom();
+    };
+    const syncSettled = () => { sync(); setTimeout(sync, 80); setTimeout(sync, 260); };
+
+    document.addEventListener("focusin", event => {
+      if (!mobileKeyboardEditable(event.target)) return;
+      editing = true;
+      followedBottom = publicMessagesAtBottom();
+      syncSettled();
+    }, true);
+    document.addEventListener("focusout", () => setTimeout(() => {
+      if (mobileKeyboardEditable(document.activeElement)) { syncSettled(); return; }
+      editing = false;
+      restoreFrame();
+      restoreBottom();
+      followedBottom = false;
+    }, 0), true);
+    window.addEventListener("resize", syncSettled, {passive:true});
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", syncSettled, {passive:true});
+      window.visualViewport.addEventListener("scroll", sync, {passive:true});
+    }
+    if (!state.isStandalone && !state.isPip) {
+      try {
+        const parentWindow = window.parent;
+        if (parentWindow && parentWindow !== window) {
+          parentWindow.addEventListener("resize", syncSettled, {passive:true});
+          if (parentWindow.visualViewport) {
+            parentWindow.visualViewport.addEventListener("resize", syncSettled, {passive:true});
+            parentWindow.visualViewport.addEventListener("scroll", sync, {passive:true});
+          }
+        }
+      } catch (_) {}
+    }
   }
 
   function forceStandaloneMobileMaximized(root) {
@@ -1340,7 +1460,7 @@
       if (state.isStandalone && root.dataset.kwcMaximized === "1") return;
       if (state.isStandalone) {
         const rect = root.getBoundingClientRect();
-        state.dragStart = {standalone: true, offsetX: p.clientX - rect.left, offsetY: p.clientY - rect.top};
+        state.dragStart = {standalone: true, minimized: !!state.minimized, offsetX: p.clientX - rect.left, offsetY: p.clientY - rect.top};
         active = true;
         event.preventDefault();
         event.stopPropagation();
@@ -1364,10 +1484,18 @@
         const rect = root.getBoundingClientRect();
         const left = Math.max(0, Math.min(window.innerWidth - rect.width, p.clientX - state.dragStart.offsetX));
         const top = Math.max(0, Math.min(window.innerHeight - rect.height, p.clientY - state.dragStart.offsetY));
-        root.classList.add("kwc-standalone-positioned");
-        root.style.setProperty("--kwc-standalone-left", left + "px");
-        root.style.setProperty("--kwc-standalone-top", top + "px");
-        if (root.__kwcStandaloneResizeUpdate) root.__kwcStandaloneResizeUpdate();
+        if (state.dragStart.minimized) {
+          // Minimized movement is deliberately session/transient only. Never write
+          // these coordinates into the normal standalone position variables/storage.
+          root.classList.add("kwc-minimized-positioned");
+          root.style.setProperty("--kwc-minimized-left", left + "px");
+          root.style.setProperty("--kwc-minimized-top", top + "px");
+        } else {
+          root.classList.add("kwc-standalone-positioned");
+          root.style.setProperty("--kwc-standalone-left", left + "px");
+          root.style.setProperty("--kwc-standalone-top", top + "px");
+          if (root.__kwcStandaloneResizeUpdate) root.__kwcStandaloneResizeUpdate();
+        }
         event.preventDefault();
         event.stopPropagation();
         return;
@@ -1386,10 +1514,12 @@
       if (!active) return;
       active = false;
       if (state.dragStart && state.dragStart.standalone) {
-        const rect = root.getBoundingClientRect();
-        localStorage.setItem("kwc.standaloneLeft", String(Math.round(rect.left)));
-        localStorage.setItem("kwc.standaloneTop", String(Math.round(rect.top)));
-        if (root.__kwcStandaloneResizeUpdate) root.__kwcStandaloneResizeUpdate();
+        if (!state.dragStart.minimized) {
+          const rect = root.getBoundingClientRect();
+          localStorage.setItem("kwc.standaloneLeft", String(Math.round(rect.left)));
+          localStorage.setItem("kwc.standaloneTop", String(Math.round(rect.top)));
+          if (root.__kwcStandaloneResizeUpdate) root.__kwcStandaloneResizeUpdate();
+        }
         state.dragStart = null;
         event.preventDefault();
         event.stopPropagation();
@@ -1521,6 +1651,7 @@
         // overlap is visually transparent but pointer-inaccessible.
         handle.style.zIndex = String(rootZ + 1);
         handle.style.display = hidden ? "none" : "block";
+        handle.style.pointerEvents = hidden ? "none" : "auto";
         if (hidden) return;
         let left, top, width, height;
         if (d === "n" || d === "s") {

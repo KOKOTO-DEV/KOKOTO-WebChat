@@ -1,4 +1,4 @@
-# KOKOTO WebChat 5.3.1 — 安装与运维
+# KOKOTO WebChat 5.3.2 — 安装与运维
 
 ![KWC 部署模式](../assets/deployment-modes.svg)
 

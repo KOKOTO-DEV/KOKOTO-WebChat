@@ -715,6 +715,7 @@ web:
       short: 게스트
   upload:
     ready: 준비됨
+    fileReadFailed: 기기 파일 선택기에서 선택한 파일을 읽지 못했습니다.
     preparing: 업로드 준비 중...
     progress: '업로드 중 {current}/{total}: {name}'
     canceling: 취소 중...
@@ -1212,8 +1213,27 @@ web:
     type.recruitment: 모집
     pollOptions: 투표 항목
     pollOptionsHelp: 한 줄에 한 항목씩 입력하세요. 최소 2개가 필요합니다.
+    pollOptionsPlaceholder: "선택지 A\n선택지 B"
+    pollAllowMultiple: 복수 선택 허용
+    pollMaxSelections: 1인당 최대 선택 수
+    pollMaxSelectionsHelp: '0은 제한 없음입니다. 같은 선택지는 한 사람에게 중복 집계되지 않습니다.'
+    pollSingleSummary: 단일 선택
+    pollMultiMaxSummary: '복수 선택 · 1인당 최대 {count}개'
+    pollMultiUnlimitedSummary: '복수 선택 · 1인당 선택 수 제한 없음'
+    pollSubmitVote: 투표 제출
     recruitmentRoles: 모집 역할
-    recruitmentRolesHelp: '한 줄에 역할:인원 형식으로 입력하세요. 정원이 찬 역할은 대기열로 이어집니다.'
+    recruitmentRolesHelp: '한 줄에 역할명을 입력하세요. 정원이 2명 이상일 때만 역할명:정원 형식을 쓰며, 정원을 생략하면 1명으로 처리합니다. 정원이 찬 역할은 대기열로 이어집니다.'
+    recruitmentRolesPlaceholder: "역할1\n역할2\n역할3"
+    recruitmentRolesPlaceholderV2: "역할1\n역할2\n역할3"
+    recruitmentDuplicatePolicy: 신청 방식
+    recruitmentBlockMultipleApplications: '중복 신청 불가'
+    recruitmentBlockMultipleApplicationsHelp: '켜면 한 사람은 한 역할만 신청할 수 있고 다른 역할을 신청하면 기존 신청이 새 역할로 변경됩니다. 끄면 서로 다른 여러 역할에 동시에 신청할 수 있습니다.'
+    recruitmentMultipleApplicationsBlocked: '중복 신청 불가 · 다른 역할 신청 시 기존 신청 변경'
+    recruitmentConfirmPolicy: 확정 방식
+    recruitmentConfirmSingle: '중복 신청 허용 · 사용자당 확정 1개'
+    recruitmentConfirmMulti: '중복 신청 허용 · 여러 역할 동시 확정 허용'
+    recruitmentConfirmHelp: '서로 다른 역할에는 중복 신청할 수 있지만 같은 역할에는 두 번 신청할 수 없습니다. 이 설정은 동시에 확정될 수 있는 역할 수만 결정합니다.'
+    myRecruitmentApplications: 내 신청
     voteCount: '{count}표'
     recruitmentMetric: '확정 {accepted}/{capacity} · 대기 {waiting}'
     recruitmentRoleMetric: '확정 {accepted}/{capacity} · 대기 {waiting}'
@@ -1239,6 +1259,9 @@ web:
     error.role_required: '모집 역할을 선택하세요.'
     error.invalid_poll_options: '서로 다른 투표 항목을 2개 이상 입력하세요.'
     error.invalid_poll_option: '올바른 투표 항목을 선택하세요.'
+    error.invalid_poll_selection_limit: 최대 선택 수를 올바르게 입력하세요.
+    error.poll_selection_limit: 이 투표에서 허용된 최대 선택 수에 도달했습니다.
+    error.poll_single_select_only: 이 투표는 한 개의 선택지만 고를 수 있습니다.
     error.invalid_recruitment_roles: '역할:인원 형식으로 역할을 1개 이상 입력하세요.'
     error.invalid_recruitment_role: '올바른 모집 역할을 선택하세요.'
     error.not_applied: '이 모집 이벤트에 신청한 상태가 아닙니다.'

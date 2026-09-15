@@ -10,7 +10,7 @@ has(ui,'const special = type === "poll" || type === "recruitment";','only poll/r
 has(ui,'if (specialField) specialField.hidden = !special;','special field visibility follows event type');
 has(ui,'type === "recruitment"\n            ? t("game.recruitmentRoles", "Recruitment roles")\n            : ""','recruitment-role label is not used as a fallback for firstcome/lottery');
 has(ui,'type === "recruitment"\n            ? t("game.recruitmentRolesHelp"','recruitment help is recruitment-only');
-has(ui,'type === "recruitment"\n            ? "Tank:1\\nHealer:1\\nDPS:3"\n            : ""','recruitment placeholder is recruitment-only');
+has(ui,'type === "recruitment"\n            ? recruitmentRolesPlaceholderText()','recruitment placeholder is recruitment-only and localized');
 has(ui,'if (numberFields) numberFields.hidden = special;','poll/recruitment hide firstcome/lottery numeric fields');
 has(ui,'if (autoResponseField) autoResponseField.hidden = !isPoll;','response-count automatic-end control is poll-only');
 for(const rel of [

@@ -78,7 +78,6 @@
       state.groupInvites = Array.isArray(res.invites) ? res.invites : [];
       state.groupHiddenRooms = Array.isArray(res.hiddenRooms) ? res.hiddenRooms : [];
       state.groupAdminRooms = Array.isArray(res.adminRooms) ? res.adminRooms : [];
-      state.groupCleanupPreview = res.cleanupPreview || null;
       state.privateChatSuperAdmin = res.privateChatSuperAdmin === true || state.privateChatSuperAdmin === true;
       state.groupChatContentAccess = res.groupChatContentAccess === true;
       state.groupUnread = Number(res.unread || 0);
@@ -165,8 +164,7 @@
       const openClass = state.groupChatContentAccess ? " kwc-admin-meta-open" : "";
       return `<div class="kwc-dm-thread kwc-admin-meta-row${openClass}"${openAttrs}><span class="kwc-dm-thread-name" title="${esc(openTitle)}">${kwcFaIcon("shield-halved")} ${privacyIcon} ${esc(room.name || t("group.untitled", "Untitled room"))}${passwordIcon}</span><span class="kwc-admin-meta-actions"><button type="button" class="kwc-button" data-group-admin-lock-room="${esc(room.id || "")}" data-next-locked="${room.locked ? "false" : "true"}" title="${esc(lockTitle)}" aria-label="${esc(lockTitle)}">${esc(lockLabel)}</button><button type="button" class="kwc-button" data-group-admin-retention-room="${esc(room.id || "")}" data-next-exempt="${room.retentionExempt ? "false" : "true"}" title="${esc(exemptTitle)}" aria-label="${esc(exemptTitle)}">${esc(exemptLabel)}</button><button type="button" class="kwc-button kwc-admin-meta-danger" data-group-admin-delete-room="${esc(room.id || "")}" title="${esc(deleteTitle)}" aria-label="${esc(deleteTitle)}">${esc(t("admin.deleteRoom", "Delete"))}</button></span><span class="kwc-dm-thread-preview" title="${esc(meta.replace(/<[^>]*>/g, ""))}">${meta}</span></div>`;
     }).join("") : "";
-    const previewHtml = state.privateChatSuperAdmin ? cleanupPreviewHtml(state.groupCleanupPreview, "group") : "";
-    list.innerHTML = roomHtml + hiddenHtml + previewHtml + adminHtml;
+    list.innerHTML = roomHtml + hiddenHtml + adminHtml;
     list.querySelectorAll("[data-group-admin-open-room]").forEach(row => {
       const open = event => {
         if (event && event.target && event.target.closest && event.target.closest(".kwc-admin-meta-actions")) return;

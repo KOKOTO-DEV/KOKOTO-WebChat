@@ -1,4 +1,4 @@
-# KOKOTO WebChat 5.3.1 総合ユーザー・運用マニュアル
+# KOKOTO WebChat 5.3.2 総合ユーザー・運用マニュアル
 
 
 ## ビジュアルマップ
@@ -15,11 +15,24 @@
 
 この文書で参照する一次規格と公式の外部プロジェクト文書は [REFERENCES.md](REFERENCES.md) にまとめています。
 
-> **5.3.1 運用:** Web Admin **Filter** で公開/グループ/任意 DM の block/mask/replace ルールと送信しないテストを管理し、**Settings** では対応しているライブ設定（guest/CAPTCHA、セッション、ユーザープロファイル、Open chat/DM/group の typing-indicator policy、管理者アラート、upload、content-filter）のみを管理します。moderation の 5 つのポリシー設定は `config.yml` 専用で Web Admin には公開しません。ゲーム側は `/kchat filter` / `/kchat settings`。セッション期間変更は期限切れセッションを復活させず作成時刻基準で既存対象を再計算します。`upload.filename-mode: original` は新規アップロードの安全な Unicode 元名を保持し重複時に番号を付けます。
+> **5.3.2 運用:** Web Admin **Filter** で公開/グループ/任意 DM の block/mask/replace ルールと送信しないテストを管理し、**Settings** では対応しているライブ設定（guest/CAPTCHA、セッション、ユーザープロファイル、Open chat/DM/group の typing-indicator policy、管理者アラート、upload、content-filter）のみを管理します。moderation の 5 つのポリシー設定は `config.yml` 専用で Web Admin には公開しません。ゲーム側は `/kchat filter` / `/kchat settings`。セッション期間変更は期限切れセッションを復活させず作成時刻基準で既存対象を再計算します。`upload.filename-mode: original` は新規アップロードの安全な Unicode 元名を保持し重複時に番号を付けます。
 
 
-この文書は KOKOTO WebChat 5.3.1 の全機能を、利用者とサーバー管理者の両方の視点から説明します。設定項目ごとの詳細は `CONFIGURATION.md`、サーバー間リレーは `SERVER_RELAY.md`、HTTPS は `CADDY_HTTPS.md` と `NGINX_HTTPS.md` を参照してください。
+この文書は KOKOTO WebChat 5.3.2 の全機能を、利用者とサーバー管理者の両方の視点から説明します。設定項目ごとの詳細は `CONFIGURATION.md`、サーバー間リレーは `SERVER_RELAY.md`、HTTPS は `CADDY_HTTPS.md` と `NGINX_HTTPS.md` を参照してください。
 
+
+## 5.3.2 の追加機能
+
+- Poll は single-select / multi-select をサポートします。multi-select は voter ごとの choice を重複しない set として保存し上限も設定でき、response-count automatic end は引き続き unique voter 数を使います。
+- Android/iOS では public/DM/Group の通常添付と管理者 multi-emoji selection を picker 直後に snapshot してから逐次 upload し、後続 file が黙って欠落しないようにします。
+- 最小化 public chat は resize hitbox を無効化したまま window 自体の drag は許可します。最小化中に移動した座標は通常 window の位置として保存せず、展開時は最小化前の通常座標と public-chat scroll anchor を復元します。
+- mobile map add-on で software keyboard を開くと parent `VisualViewport` に合わせて iframe を一時調整し、閉じたときは keyboard 前の frame geometry を正確に復元します。mobile Standalone は自身の visible viewport を使い、public chat がもともと最下部追従中なら keyboard 開閉後も追従を維持します。
+- Recruitment role 名は operator が自由に定義できます。入力例は `役割1`, `役割2`, `役割3` のみで、定員省略時は1人、より大きな定員が必要な場合だけ `役割名:定員` を使います。
+- Recruitment の複数 role 応募は既定では無効です。この場合、別 role への応募は既存応募を変更します。複数応募を許可した場合だけ複数 role を同時に保持でき、そのとき single-confirm（1ユーザーにつき確定1 role）または multi-confirm（複数 role を同時確定）を選択できます。同じ role への重複応募は常に禁止し、role 単位の取消は他の応募を保持します。
+- personal block は public/DM/Group typing indicator を抑止し、既に表示中の typing state も即時削除します。blocked public message は virtual-scroll height を消費せず、block/unblock による history 再描画では現在の public-history anchor を維持します。
+- account 保存の custom-emoji Favorites は通常の config/SSE refresh で空になりません。一時的な preference read failure では最後に正常取得した Favorites を保持し、logout と実際の storage-mode 変更だけを意図的な reset/reload 境界として扱います。
+- 分かりにくかった DM/Group cleanup-preview counter panel は削除しますが、実際の retention/lock/automatic cleanup/exclusion は維持します。
+- presentation acceptance は PC map adapter + PiP、PC Standalone + PiP、mobile map adapter、mobile Standalone を対象とし、mobile PiP は supported validation matrix に含めません。
 
 ## 5.3.1 の追加機能
 
@@ -44,7 +57,7 @@
 
 ## 1. 概要
 
-KOKOTO WebChat は Minecraft サーバーのチャットをブラウザーに接続するサーバー側 Web チャットです。5.3.1 は Bukkit/Paper/Spigot に加え、Fabric 1.18.2〜26.2、NeoForge 1.20.2〜26.2、Forge 1.18.2〜26.2 の exact-target build を提供します。
+KOKOTO WebChat は Minecraft サーバーのチャットをブラウザーに接続するサーバー側 Web チャットです。5.3.2 は Bukkit/Paper/Spigot に加え、Fabric 1.18.2〜26.2、NeoForge 1.20.2〜26.2、Forge 1.18.2〜26.2 の exact-target build を提供します。
 
 主な利用形態:
 
@@ -1138,7 +1151,7 @@ discordsrv:
 
 ## 26. サーバー間 Relay
 
-KOKOTO WebChat 5.3.1 は Relay v2 trust/暗号化モデルを維持する **Relay Protocol 2.2** を使用します。public chat、cross-server 1:1 DM/read/delete/reaction/typing、remote event の参照/参加、remote public profile 参照を 2.x capability で処理し、group chat room は local のままです。各 peer は `public-chat`, `event`, `dm`, `profile` の送信/受信を独立して許可または拒否できます。
+KOKOTO WebChat 5.3.2 は Relay v2 trust/暗号化モデルを維持する **Relay Protocol 2.2** を使用します。public chat、cross-server 1:1 DM/read/delete/reaction/typing、remote event の参照/参加、remote public profile 参照を 2.x capability で処理し、group chat room は local のままです。各 peer は `public-chat`, `event`, `dm`, `profile` の送信/受信を独立して許可または拒否できます。
 
 Relay v2 は `groups -> peers` 構造です。各 group は 1 つの shared secret を持ち、peer は server ID、API URL、enabled state のみを持ちます。初回設定では 1 台のサーバーで `shared-secret: ""` のまま起動/リロードし、その `config.yml` に生成された値を同じ group の他サーバーへコピーします。既存の空でない secret は自動再生成されず、32 文字未満の手動 secret は invalid のままです。両側は同じ group で相互に peer 登録する必要があり、同一 peer ID を複数 local group に登録できません。
 
@@ -1228,7 +1241,7 @@ private-chat-super-admins:
   - "00000000-0000-0000-0000-000000000000"
 ```
 
-メタデータビューでは DM/group の title・participant、message count、概算 storage usage、retention state、cleanup preview、lock/exclusion などのメタデータ管理機能を確認できます。
+メタデータビューでは DM/group の title・participant、message count、概算 storage usage、retention state、lock/exclusion と残りの metadata 管理機能を確認できます。旧 cleanup-preview counter workflow は 5.3.2 には含まれません。
 
 `direct-message.admin-audit.enabled` は default-off の read-only DM 本文監査スイッチです。`private-chat-super-admins` に明示した account だけが利用でき、監査 view では送信、Reply、削除、既読更新はできません。各 page read は `admin.dm-audit-read` として記録されます。`group-chat.admin-audit.enabled` は独立した read-only group 本文監査スイッチです。
 

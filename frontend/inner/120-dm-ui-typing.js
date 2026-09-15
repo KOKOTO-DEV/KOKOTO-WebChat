@@ -1707,6 +1707,22 @@
       .trim();
   }
 
+  function personallyBlockedTypingEntry(entry) {
+    const from = String(entry && entry.fromUuid || "").trim();
+    return !!from && isPersonallyBlockedUuid(from);
+  }
+
+  function purgePersonallyBlockedTypingEntries() {
+    for (const [key, value] of Array.from(state.publicTypingEntries.entries())) {
+      if (personallyBlockedTypingEntry(value)) state.publicTypingEntries.delete(key);
+    }
+    if (personallyBlockedTypingEntry(state.dmTypingEntry)) state.dmTypingEntry = null;
+    for (const [key, value] of Array.from(state.groupTypingEntries.entries())) {
+      if (personallyBlockedTypingEntry(value)) state.groupTypingEntries.delete(key);
+    }
+    scheduleTypingIndicatorRefresh();
+  }
+
   function typingIdentity(entry) {
     const display = plainTypingName(entry && (entry.fromDisplayName || entry.fromUsername) || "");
     const username = plainTypingName(entry && entry.fromUsername || "");
@@ -1858,6 +1874,7 @@
       const entries = !captchaBlocksTyping && typingIndicatorVisible("public") ? activeTypingEntries(state.publicTypingEntries, value => {
         const from = String(value && value.fromUuid || "").trim().toLowerCase();
         if (ownUuid && from && ownUuid === from) return false;
+        if (personallyBlockedTypingEntry(value)) return false;
         return String(value && value.clientId || "") !== String(state.publicTypingClientId || "");
       }) : [];
       renderTypingList(publicEl, entries);
@@ -1866,13 +1883,13 @@
     const dm = document.getElementById("kwc-dm-typing");
     const entry = state.dmTypingEntry;
     if (dm) {
-      const visible = typingIndicatorVisible("dm") && entry && Number(entry.expiresAt || 0) > now && directTypingMatchesActive(entry);
+      const visible = typingIndicatorVisible("dm") && entry && !personallyBlockedTypingEntry(entry) && Number(entry.expiresAt || 0) > now && directTypingMatchesActive(entry);
       renderTypingList(dm, visible ? [entry] : []);
     }
 
     const group = document.getElementById("kwc-group-typing");
     if (group) {
-      const entries = typingIndicatorVisible("group") ? activeTypingEntries(state.groupTypingEntries, value => String(value.roomId || "") === String(state.groupActiveRoomId || "")) : [];
+      const entries = typingIndicatorVisible("group") ? activeTypingEntries(state.groupTypingEntries, value => !personallyBlockedTypingEntry(value) && String(value.roomId || "") === String(state.groupActiveRoomId || "")) : [];
       renderTypingList(group, entries);
     }
   }
@@ -1902,6 +1919,7 @@
 
   function handleTypingEvent(data) {
     if (!data || Number(data.expiresAt || 0) <= Date.now()) return;
+    if (personallyBlockedTypingEntry(data)) return;
     if (data.kind === "public") {
       if (!typingIndicatorEnabled("public")) return;
       if (String(data.clientId || "") === String(state.publicTypingClientId || "")) return;

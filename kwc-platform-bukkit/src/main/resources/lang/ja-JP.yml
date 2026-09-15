@@ -715,6 +715,7 @@ web:
       short: ゲスト
   upload:
     ready: 準備完了
+    fileReadFailed: 端末のファイル選択画面から選択したファイルを読み取れませんでした。
     preparing: アップロード準備中...
     progress: 'アップロード中 {current}/{total}: {name}'
     canceling: キャンセル中...
@@ -1212,8 +1213,27 @@ web:
     type.recruitment: 募集
     pollOptions: 投票項目
     pollOptionsHelp: 1行に1項目ずつ入力してください。2項目以上必要です。
+    pollOptionsPlaceholder: "選択肢 A\n選択肢 B"
+    pollAllowMultiple: 複数選択を許可
+    pollMaxSelections: 1人あたりの最大選択数
+    pollMaxSelectionsHelp: '0 は無制限です。同じ選択肢が同一ユーザーに重複集計されることはありません。'
+    pollSingleSummary: 単一選択
+    pollMultiMaxSummary: '複数選択 · 1人最大 {count} 件'
+    pollMultiUnlimitedSummary: '複数選択 · 1人あたりの上限なし'
+    pollSubmitVote: 投票を送信
     recruitmentRoles: 募集役割
-    recruitmentRolesHelp: '1行に 役割:人数 の形式で入力してください。満員の役割は待機列に入ります。'
+    recruitmentRolesHelp: '1行につき役割名を入力します。定員が2人以上の場合だけ 役割名:定員 を使い、省略時は1人として扱います。満員の役割は待機列に入ります。'
+    recruitmentRolesPlaceholder: "役割1\n役割2\n役割3"
+    recruitmentRolesPlaceholderV2: "役割1\n役割2\n役割3"
+    recruitmentDuplicatePolicy: 応募方式
+    recruitmentBlockMultipleApplications: '複数役割への重複応募を許可しない'
+    recruitmentBlockMultipleApplicationsHelp: '有効にすると1人1役割のみ応募でき、別の役割へ応募すると既存の応募を変更します。無効にすると異なる複数役割へ同時に応募できます。'
+    recruitmentMultipleApplicationsBlocked: '複数役割への応募不可 · 別役割への応募で現在の応募を変更'
+    recruitmentConfirmPolicy: 確定方式
+    recruitmentConfirmSingle: '複数応募可 · 1ユーザーにつき確定は1役割'
+    recruitmentConfirmMulti: '複数応募可 · 複数役割の同時確定可'
+    recruitmentConfirmHelp: '異なる役割には複数応募できますが、同じ役割への重複応募はできません。この設定は同時に確定できる役割数だけを決めます。'
+    myRecruitmentApplications: 自分の応募
     voteCount: '{count}票'
     recruitmentMetric: '確定 {accepted}/{capacity} · 待機 {waiting}'
     recruitmentRoleMetric: '確定 {accepted}/{capacity} · 待機 {waiting}'
@@ -1239,6 +1259,9 @@ web:
     error.role_required: '募集の役割を選択してください。'
     error.invalid_poll_options: '異なる投票項目を2つ以上入力してください。'
     error.invalid_poll_option: '有効な投票項目を選択してください。'
+    error.invalid_poll_selection_limit: 最大選択数を正しく指定してください。
+    error.poll_selection_limit: この投票で許可された最大選択数に達しました。
+    error.poll_single_select_only: この投票では1つだけ選択できます。
     error.invalid_recruitment_roles: '役割:人数 の形式で役割を1つ以上入力してください。'
     error.invalid_recruitment_role: '有効な募集役割を選択してください。'
     error.not_applied: 'この募集イベントには応募していません。'

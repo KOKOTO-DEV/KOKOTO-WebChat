@@ -13,7 +13,7 @@
 
 > **보안 경계:** Relay v2는 종단간 암호화가 아니라 **hop-by-hop authenticated encryption**입니다. 전달에 참여하는 KWC 서버는 신뢰 경계 안의 참가자입니다.
 
-KOKOTO WebChat 5.3.1은 **Relay Protocol 2.2**를 계속 고정 revision으로 사용합니다. Protocol major `2`가 wire compatibility 경계이며, 2.2는 `public`, `dm`, `read`, `delete`, `reaction`, `reaction-authority`, `typing`, `game`, `profile` capability를 광고합니다. 제품 버전은 진단 정보일 뿐 호환성 기준이 아닙니다. reaction/reaction-authority/typing은 2.1 기능 집합과 호환되고, 5.3.0의 `delete`, `game`, `profile`은 revision을 올리지 않고 2.2 안에서 capability negotiation으로 사용합니다. 그룹채팅 방은 로컬로 유지됩니다.
+KOKOTO WebChat 5.3.2는 **Relay Protocol 2.2**를 계속 고정 revision으로 사용합니다. Protocol major `2`가 wire compatibility 경계이며, 2.2는 `public`, `dm`, `read`, `delete`, `reaction`, `reaction-authority`, `typing`, `game`, `profile` capability를 광고합니다. 제품 버전은 진단 정보일 뿐 호환성 기준이 아닙니다. reaction/reaction-authority/typing은 2.1 기능 집합과 호환되고, 5.3.0의 `delete`, `game`, `profile`은 revision을 올리지 않고 2.2 안에서 capability negotiation으로 사용합니다. 그룹채팅 방은 로컬로 유지됩니다.
 
 
 ## 보안상 우선 업그레이드 대상
@@ -141,7 +141,7 @@ Endpoint는 다음 두 개입니다.
 
 ## Protocol revision과 capability
 
-Relay 호환성은 KWC 제품 버전에 묶이지 않습니다. `X-KWC-Relay-Version: 2`는 major wire family이고, `X-KWC-Relay-Protocol: 2.2`와 `X-KWC-Relay-Capabilities`는 현재 revision과 선택 기능을 나타냅니다. KWC 5.3.1은 revision 2.2를 유지하며 `delete`, `game`, `profile`을 capability로 구분합니다. 필요한 capability를 상대 peer가 지원하지 않으면 해당 extension만 안전하게 실패하며 peer 전체가 비호환이 되는 것은 아닙니다. handshake의 `serverVersion`은 진단용입니다.
+Relay 호환성은 KWC 제품 버전에 묶이지 않습니다. `X-KWC-Relay-Version: 2`는 major wire family이고, `X-KWC-Relay-Protocol: 2.2`와 `X-KWC-Relay-Capabilities`는 현재 revision과 선택 기능을 나타냅니다. KWC 5.3.2는 revision 2.2를 유지하며 `delete`, `game`, `profile`을 capability로 구분합니다. 필요한 capability를 상대 peer가 지원하지 않으면 해당 extension만 안전하게 실패하며 peer 전체가 비호환이 되는 것은 아닙니다. handshake의 `serverVersion`은 진단용입니다.
 
 ## 암호화와 인증
 

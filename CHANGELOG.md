@@ -1,4 +1,24 @@
-# Changelog
+## 5.3.2
+
+5.3.2 is compared directly with the 5.3.1 release baseline. It keeps the 5.3.0 configuration schema and Relay Protocol 2.2 while refining Poll/Recruitment Events, mobile file handling, minimized/mobile window behavior, personal blocking, and emoji-favorites stability.
+
+### Added
+
+- **Poll multi-select mode**: Poll creation can choose single-select or multi-select voting. Multi-select Polls may optionally limit the number of choices per voter; `0` means unlimited. Choices are de-duplicated per voter, response-count automatic end continues to count unique voters, persisted selections survive restart, and existing 5.3.1 single-choice Poll data remains readable.
+
+### Changed
+
+- **Recruitment application and confirmation policies**: When multi-role application is enabled, Recruitment can use either **single confirmation** (one confirmed role per user) or **multiple confirmation** (several confirmed roles per user). Role-specific withdrawal and waiting-queue rebalance preserve the user's other applications.
+- **Private-chat cleanup preview removed**: the unreliable DM/Group cleanup-preview counters and preview workflow are removed. Retention periods, locks, actual cleanup, and automatic-delete exclusion remain available.
+
+### Fixed
+
+- **Mobile multi-file upload omissions**: on Android/iOS, public-chat, DM, Group, and administrator-emoji multi-file selections are materialized into stable browser `File` snapshots immediately after the picker returns and before sequential upload begins. Later provider/content-URI-backed files no longer silently disappear while an earlier file is uploading; per-file read/upload failures remain visible.
+- **Minimized-window movement, restore position, and scroll stability**: minimized public chat keeps resize hit targets disabled so the `+` restore control remains clickable, while the minimized window itself is draggable. Minimized drag coordinates are transient and never overwrite the normal saved window position; restoring returns to the pre-minimize normal coordinates. Public-chat scroll state is anchored across minimize/restore so repeated collapsing no longer walks visible history upward.
+- **Mobile virtual-keyboard viewport handling**: mobile map add-ons temporarily fit the chat iframe to the parent `VisualViewport` while the software keyboard is open and restore the exact pre-keyboard frame geometry after close. Mobile Standalone follows its own visible viewport, and bottom-follow state is preserved when the public chat was already following the newest messages.
+- **Blocked-user typing and history layout**: personal blocks now suppress public, DM, and Group typing indicators, purge already-visible typing state immediately, give blocked public messages zero virtual-scroll height, and preserve the current public-history anchor across block/unblock re-rendering.
+- **Account emoji favorites refresh stability**: account-backed favorites are no longer cleared by ordinary config/SSE refreshes. A transient favorites preference read failure keeps the last successfully loaded set; logout and actual storage-mode changes remain intentional reset/reload boundaries.
+
 
 ## 5.3.1
 

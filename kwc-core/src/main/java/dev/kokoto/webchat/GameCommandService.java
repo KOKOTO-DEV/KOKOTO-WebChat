@@ -155,17 +155,21 @@ public final class GameCommandService {
         if (action.equals("vote")) {
             String[] parts = rest.split("\\s+", 2);
             String gameId;
-            int option;
-            if (parts.length == 1 && parseLimit(parts[0], -1) > 0) {
+            String selectionRaw;
+            if (parts.length == 1 && looksLikePollSelectionList(parts[0])) {
                 gameId = "";
-                option = parseLimit(parts[0], -1);
+                selectionRaw = parts[0];
             } else if (parts.length >= 2) {
                 gameId = resolveGameId(server, sender, parts[0]);
-                option = parseLimit(parts[1], -1);
-            } else return usage(sender, "/kchat game vote <eventId> <optionNumber>");
-            result = server.voteChatGame(gameId, sender.uuid().toString(), sender.username(), sender.displayName(), option);
+                selectionRaw = parts[1];
+            } else return usage(sender, "/kchat game vote <eventId> <optionNumber[,optionNumber...]>");
+            List<Integer> selections = parsePollSelectionList(selectionRaw);
+            if (selections.isEmpty()) return usage(sender, "/kchat game vote <eventId> <optionNumber[,optionNumber...]>");
+            result = selections.size() == 1
+                    ? server.voteChatGame(gameId, sender.uuid().toString(), sender.username(), sender.displayName(), selections.get(0))
+                    : server.voteChatGameSelections(gameId, sender.uuid().toString(), sender.username(), sender.displayName(), selections);
             if (!result.ok()) return fail(sender, gameError(result.error()));
-            sender.send(result.error().equals("already_voted") ? msg("gameAlreadyVoted", "That option is already your vote.") : msg("gameVoted", "Your vote was recorded."));
+            sender.send(result.error().equals("already_voted") ? msg("gameAlreadyVoted", "Those choices are already recorded for your vote.") : msg("gameVoted", "Your vote was recorded."));
             sendGameStatus(sender, result.game());
             return 1;
         }
@@ -175,16 +179,22 @@ public final class GameCommandService {
             String gameId = resolveGameId(server, sender, parts[0]);
             result = server.applyRecruitmentChatGame(gameId, sender.uuid().toString(), sender.username(), sender.displayName(), parts[1]);
             if (!result.ok()) return fail(sender, gameError(result.error()));
-            String state = String.valueOf(result.game().getOrDefault("recruitmentState", ""));
-            int queue = intValue(result.game().get("recruitmentQueuePosition"));
-            if ("waiting".equals(state)) sender.send(msg("gameRecruitmentWaiting", "Role is full. Added to the wait queue at #{position}.", "position", String.valueOf(queue)));
+            String state = result.error();
+            int queue = recruitmentApplicationQueue(result.game(), parts[1]);
+            if ("waiting".equals(state) || "already_waiting".equals(state)) sender.send(msg("gameRecruitmentWaiting", "Role is full or another role is already confirmed. Added to the wait queue at #{position}.", "position", String.valueOf(queue)));
             else sender.send(msg("gameRecruitmentAccepted", "Recruitment application accepted."));
             sendGameStatus(sender, result.game());
             return 1;
         }
         if (action.equals("withdraw")) {
-            String gameId = rest.isBlank() ? "" : resolveGameId(server, sender, rest);
-            result = server.withdrawRecruitmentChatGame(gameId, sender.uuid().toString());
+            String gameId = "";
+            String role = "";
+            if (!rest.isBlank()) {
+                String[] parts = rest.split("\\s+", 2);
+                gameId = resolveGameId(server, sender, parts[0]);
+                if (parts.length > 1) role = parts[1];
+            }
+            result = server.withdrawRecruitmentChatGame(gameId, sender.uuid().toString(), role);
             if (!result.ok()) return fail(sender, gameError(result.error()));
             sender.send(msg("gameRecruitmentWithdrawn", "Recruitment application withdrawn."));
             sendGameStatus(sender, result.game());
@@ -221,17 +231,56 @@ public final class GameCommandService {
                 if (parts.length < 3) return gameCreateUsage(sender);
                 result = server.createChatGame(type, parts[2], parseLimit(parts[0], -1), parseLimit(parts[1], -1), sender.displayName(), relayAnnouncements);
             } else if (type.equals("poll")) {
-                String[] sections = createArgs.split("\\s*\\|\\s*");
+                boolean multiSelect = false;
+                int maxSelections = 1;
+                String pollArgs = createArgs;
+                String[] maybeMode = pollArgs.split("\\s+", 2);
+                if (maybeMode.length > 0 && maybeMode[0].equalsIgnoreCase("single")) {
+                    pollArgs = maybeMode.length > 1 ? maybeMode[1] : "";
+                } else if (maybeMode.length > 0 && maybeMode[0].toLowerCase(Locale.ROOT).startsWith("multi")) {
+                    multiSelect = true;
+                    maxSelections = 0;
+                    String mode = maybeMode[0].toLowerCase(Locale.ROOT);
+                    if (mode.startsWith("multi:")) maxSelections = parseLimit(mode.substring("multi:".length()), -1);
+                    if (maxSelections < 0) return gameCreateUsage(sender);
+                    pollArgs = maybeMode.length > 1 ? maybeMode[1] : "";
+                }
+                String[] sections = pollArgs.split("\\s*\\|\\s*");
                 if (sections.length < 3) return gameCreateUsage(sender);
                 String title = sections[0];
                 String options = String.join("|", Arrays.copyOfRange(sections, 1, sections.length));
-                result = server.createPollChatGame(title, options, sender.displayName(), relayAnnouncements);
+                result = server.createPollChatGame(title, options, sender.displayName(), relayAnnouncements, 0, 0L, multiSelect, maxSelections);
             } else if (type.equals("recruitment")) {
-                String[] sections = createArgs.split("\\s*\\|\\s*");
+                boolean allowMultipleApplications = false;
+                String confirmMode = "single";
+                String recruitmentArgs = createArgs;
+                // New policy token is independent from confirmation policy.
+                // CP3's [single|multi] syntax remains accepted and implies multi-application mode.
+                for (int i = 0; i < 2; i++) {
+                    String[] maybeMode = recruitmentArgs.split("\\s+", 2);
+                    if (maybeMode.length == 0) break;
+                    String mode = maybeMode[0].toLowerCase(Locale.ROOT);
+                    boolean consumed = true;
+                    if (mode.equals("single-app") || mode.equals("one-app") || mode.equals("no-duplicate")) {
+                        allowMultipleApplications = false;
+                        confirmMode = "single";
+                    } else if (mode.equals("multi-app") || mode.equals("multi-apply") || mode.equals("allow-duplicate")) {
+                        allowMultipleApplications = true;
+                    } else if (mode.equals("single") || mode.equals("single-confirm")) {
+                        allowMultipleApplications = true;
+                        confirmMode = "single";
+                    } else if (mode.equals("multi") || mode.equals("multi-confirm")) {
+                        allowMultipleApplications = true;
+                        confirmMode = "multi";
+                    } else consumed = false;
+                    if (!consumed) break;
+                    recruitmentArgs = maybeMode.length > 1 ? maybeMode[1] : "";
+                }
+                String[] sections = recruitmentArgs.split("\\s*\\|\\s*");
                 if (sections.length < 2) return gameCreateUsage(sender);
                 String title = sections[0];
                 String roles = String.join("|", Arrays.copyOfRange(sections, 1, sections.length));
-                result = server.createRecruitmentChatGame(title, roles, sender.displayName(), relayAnnouncements);
+                result = server.createRecruitmentChatGame(title, roles, sender.displayName(), relayAnnouncements, false, 0L, allowMultipleApplications, confirmMode);
             } else return fail(sender, gameError("invalid_type"));
             if (!result.ok()) return fail(sender, gameError(result.error()));
             return ok(sender, msg("gameCreated", "Event created: {title} ({id})", "title", String.valueOf(result.game().getOrDefault("title", "")), "id", shortGameId(result.game())));
@@ -312,7 +361,7 @@ public final class GameCommandService {
             return 1;
         }
         String manage = canManageGame(sender) ? "|autoend <eventId> ..." + (server.chatGameRelayTopologyConfigured() ? "|scope <eventId> <relay|local>" : "") + "|create ...|finish/draw/close/delete ..." : "";
-        return usage(sender, "/kchat game list|status [eventId]|participants [eventId]|join [eventId]|vote <eventId> <option>|apply <eventId> <role>|withdraw [eventId]" + manage);
+        return usage(sender, "/kchat game list|status [eventId]|participants [eventId]|join [eventId]|vote <eventId> <option[,option...]>|apply <eventId> <role>|withdraw [eventId] [role]" + manage);
     }
 
     private int gameCreateUsage(Sender sender) { gameCreateUsageLines(sender); return 0; }
@@ -322,8 +371,8 @@ public final class GameCommandService {
         String scope = server != null && server.chatGameRelayTopologyConfigured() ? " [relay|local]" : "";
         sender.send("/kchat game create firstcome" + scope + " <winners> <title>");
         sender.send("/kchat game create lottery" + scope + " <participants> <winners> <title>");
-        sender.send("/kchat game create poll" + scope + " <title> | <option1> | <option2> [| ...]");
-        sender.send("/kchat game create recruitment" + scope + " <title> | <role>:<count> [| ...]");
+        sender.send("/kchat game create poll" + scope + " [single|multi[:max]] <title> | <option1> | <option2> [| ...]");
+        sender.send("/kchat game create recruitment" + scope + " [single-app|multi-app] [single|multi] <title> | <role>[:count] [| ...]");
     }
 
     /** Loader-neutral completion service used by Bukkit and Brigadier loaders. Returns candidates for the token at the cursor. */
@@ -543,14 +592,17 @@ public final class GameCommandService {
         sender.send("[KWC Game] " + String.valueOf(game.getOrDefault("title", "")) + " [" + gameTypeText(type) + "]");
         if (type.equals("poll")) {
             sender.send(msg("gamePollVotes", "Votes: {count}", "count", String.valueOf(game.getOrDefault("voteCount", 0))) + " · " + gameStatusText(String.valueOf(game.getOrDefault("status", ""))));
-            int selected = intValue(game.get("pollSelectedOption"));
+            Set<Integer> selected = intSetValue(game.get("pollSelectedOptions"));
             if (game.get("pollOptions") instanceof List<?> options) for (Object value : options) {
                 if (!(value instanceof Map<?,?> option)) continue;
                 int index = intValue(option.get("index"));
-                String marker = selected == index ? "*" : " ";
+                String marker = selected.contains(index) ? "*" : " ";
                 sender.send(marker + " [" + index + "] " + String.valueOf(option.get("label")) + " - " + String.valueOf(option.get("count")));
             }
-            if ("open".equals(String.valueOf(game.get("status")))) sender.send("/kchat game vote " + shortGameId(game) + " <optionNumber>");
+            if ("open".equals(String.valueOf(game.get("status")))) {
+                boolean multi = Boolean.TRUE.equals(game.get("pollMultiSelect"));
+                sender.send("/kchat game vote " + shortGameId(game) + (multi ? " <option[,option...]>" : " <optionNumber>"));
+            }
             sendGamePolicyStatus(sender, game);
             return;
         }
@@ -637,6 +689,19 @@ public final class GameCommandService {
         };
     }
 
+    private static int recruitmentApplicationQueue(Map<String,Object> game, String role) {
+        if (game == null) return 0;
+        Object raw = game.get("recruitmentApplications");
+        if (!(raw instanceof List<?> list)) return 0;
+        for (Object item : list) {
+            if (!(item instanceof Map<?,?> app)) continue;
+            Object appRole = app.get("role");
+            if (!String.valueOf(appRole == null ? "" : appRole).equalsIgnoreCase(String.valueOf(role))) continue;
+            return intValue(app.get("queuePosition"));
+        }
+        return 0;
+    }
+
     private String recruitmentStateText(String state) {
         return switch (clean(state).toLowerCase(Locale.ROOT)) {
             case "accepted" -> msg("gameRecruitmentStateAccepted", "accepted");
@@ -694,6 +759,9 @@ public final class GameCommandService {
             case "role_required" -> msg("gameRoleRequired", "Choose a recruitment role.");
             case "invalid_poll_options" -> msg("gameInvalidPollOptions", "A poll needs at least two unique options.");
             case "invalid_poll_option" -> msg("gameInvalidPollOption", "Choose a valid poll option number.");
+            case "poll_selection_limit" -> msg("gamePollSelectionLimit", "Too many poll choices were selected.");
+            case "poll_single_select_only" -> msg("gamePollSingleSelectOnly", "This poll allows only one choice.");
+            case "invalid_poll_selection_limit" -> msg("gameInvalidPollSelectionLimit", "The poll selection limit is invalid.");
             case "invalid_recruitment_roles" -> msg("gameInvalidRecruitmentRoles", "Add at least one role as role:count.");
             case "invalid_recruitment_role" -> msg("gameInvalidRecruitmentRole", "Choose a valid recruitment role.");
             case "invalid_auto_end_count" -> msg("gameInvalidAutoEndCount", "Automatic-end response count must be between 0 and 500.");
@@ -1387,6 +1455,27 @@ public final class GameCommandService {
         WebChatLanguage l = host.language(); if (l != null) return l.text("command." + key, fallback, m);
         String out = fallback == null ? "" : fallback; for (Map.Entry<String,String> e : m.entrySet()) out = out.replace("{"+e.getKey()+"}", String.valueOf(e.getValue())); return out;
     }
+    private static boolean looksLikePollSelectionList(String raw) {
+        return !parsePollSelectionList(raw).isEmpty();
+    }
+
+    private static List<Integer> parsePollSelectionList(String raw) {
+        LinkedHashSet<Integer> unique = new LinkedHashSet<>();
+        for (String token : clean(raw).split("[,]")) {
+            int value = parseLimit(token, -1);
+            if (value <= 0) return List.of();
+            unique.add(value);
+        }
+        return new ArrayList<>(unique);
+    }
+
+    private static Set<Integer> intSetValue(Object value) {
+        LinkedHashSet<Integer> out = new LinkedHashSet<>();
+        if (value instanceof Iterable<?> values) for (Object item : values) { int parsed = intValue(item); if (parsed > 0) out.add(parsed); }
+        else { int parsed = intValue(value); if (parsed > 0) out.add(parsed); }
+        return out;
+    }
+
     private static int parseLimit(String s, int fallback) { try { return Integer.parseInt(clean(s)); } catch (Exception ignored) { return fallback; } }
     private static int clamp(int n, int lo, int hi) { return Math.max(lo, Math.min(hi, n)); }
     private static int ceilPages(int total, int size) { return (int)Math.ceil(Math.max(0,total)/(double)Math.max(1,size)); }

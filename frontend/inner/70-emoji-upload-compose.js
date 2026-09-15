@@ -1037,6 +1037,41 @@
     return file;
   }
 
+  function mobilePickerBackedUploadEnvironment() {
+    try {
+      const ua = String(navigator && navigator.userAgent || "");
+      return /Android|iPhone|iPad|iPod/i.test(ua);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function snapshotPickerFiles(fileList, source = "file") {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (!files.length || !mobilePickerBackedUploadEnvironment()) return files;
+
+    // Mobile system pickers may expose File objects backed by temporary content-URI
+    // handles. A later file in a multi-select can disappear while earlier files are
+    // being uploaded. Materialize every selected file immediately, before the first
+    // network request, so public/DM/group/admin uploads use stable in-memory File data.
+    return Promise.all(files.map(async (file, index) => {
+      if (!file || typeof file.arrayBuffer !== "function" || typeof File === "undefined") return file;
+      try {
+        const bytes = await file.arrayBuffer();
+        const name = String(file.name || "").trim() || clipboardFileName(file, index);
+        return new File([bytes], name, {
+          type: file.type || "application/octet-stream",
+          lastModified: Number(file.lastModified) || Date.now()
+        });
+      } catch (err) {
+        console.warn("KOKOTO WebChat mobile picker snapshot failed", source, file && file.name || index, err);
+        // Never silently drop a selected file. Keep the original handle as a fallback
+        // so the normal per-file upload/error path still reports the failure.
+        return file;
+      }
+    }));
+  }
+
 
   function uploadProgressScopeId() {
     const id = String(state.activeComposeInputId || "");
@@ -1324,9 +1359,15 @@
 
   async function uploadSelectedFiles(e) {
     const input = e.target;
-    const files = Array.from(input.files || []);
-    input.value = "";
-    await uploadFiles(files, "file");
+    // Snapshot mobile picker-backed files before starting the first upload. Merely
+    // retaining FileList is not sufficient on Android/iOS multi-select providers:
+    // later content-URI handles can become unreadable while an earlier file uploads.
+    const files = await snapshotPickerFiles(input.files, "chat-file-picker");
+    try {
+      await uploadFiles(files, "file");
+    } finally {
+      input.value = "";
+    }
   }
 
   function uploadProgressHtml(prefix) {

@@ -15,8 +15,8 @@ config-version: "5.3.0"
 # New generated configs default to false so settings can be reviewed before exposure.
 enabled: false
 
-# Check Modrinth for a newer stable release. During the project-name transition, KWC can fall back to
-# the existing BlueMap WebChat listing when the KOKOTO WebChat listing is unavailable.
+# Check canonical Modrinth `kokoto-webchat` for a newer stable release.
+# Legacy BlueMap WebChat/BMWC project addresses are not used as update sources.
 update-check:
   enabled: true
 

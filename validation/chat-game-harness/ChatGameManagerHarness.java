@@ -11,6 +11,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Properties;
+import java.util.Base64;
+import java.nio.charset.StandardCharsets;
 
 public final class ChatGameManagerHarness {
     private static int assertions;
@@ -100,8 +103,36 @@ public final class ChatGameManagerHarness {
         check(special.finish(pollId).ok(), "poll can be finalized");
         check(!special.vote(pollId, "p2", "player2", "Player Two", 1).ok(), "finalized poll rejects new votes");
 
-        ChatGameManager.Result recruitment = special.createRecruitment("Raid party", "Tank:1|Healer:1|DPS:2", "admin", false);
+        ChatGameManager.Result multiPoll = special.createPoll("Available days", "Fri|Sat|Sun", "admin", true, 0, 0L, true, 2);
+        check(multiPoll.ok() && Boolean.TRUE.equals(multiPoll.game().get("pollMultiSelect")) && Integer.valueOf(2).equals(multiPoll.game().get("pollMaxSelections")), "multi-select poll stores its selection policy");
+        String multiPollId = String.valueOf(multiPoll.game().get("id"));
+        ChatGameManager.Result multiVote = special.voteSelections(multiPollId, "mp1", "multi1", "Multi One", List.of(1, 2, 2));
+        check(multiVote.ok() && ((List<?>)multiVote.game().get("pollSelectedOptions")).equals(List.of(1, 2)), "duplicate choices collapse to one selection in a multi-select vote");
+        ChatGameManager.Result sameMultiVote = special.voteSelections(multiPollId, "mp1", "multi1", "Multi One", List.of(1, 2));
+        check(sameMultiVote.ok() && "already_voted".equals(sameMultiVote.error()) && !sameMultiVote.changed(), "submitting the same multi-select set is idempotent");
+        ChatGameManager.Result duplicateChoice = special.vote(multiPollId, "mp1", "multi1", "Multi One", 2);
+        check(duplicateChoice.ok() && "already_voted".equals(duplicateChoice.error()) && !duplicateChoice.changed(), "adding an already selected choice does not double-count it");
+        ChatGameManager.Result overLimit = special.vote(multiPollId, "mp1", "multi1", "Multi One", 3);
+        check(!overLimit.ok() && "poll_selection_limit".equals(overLimit.error()), "multi-select maximum is enforced after de-duplication");
+        check(Integer.valueOf(1).equals(special.snapshot(multiPollId, "").game().get("voteCount")), "multi-select response count remains unique-voter based");
+
+        ChatGameManager.Result singleApplicationRecruitment = special.createRecruitment("Simple roles", "Role1|Role2|Role3", "admin", false);
+        check(singleApplicationRecruitment.ok() && Integer.valueOf(3).equals(singleApplicationRecruitment.game().get("maxParticipants")), "recruitment roles without explicit capacity default to one slot each");
+        check(Boolean.FALSE.equals(singleApplicationRecruitment.game().get("recruitmentAllowMultipleApplications")), "default recruitment blocks multiple simultaneous role applications");
+        check("single".equals(singleApplicationRecruitment.game().get("recruitmentConfirmMode")), "one-application recruitment uses single confirmation");
+        String singleApplicationId = String.valueOf(singleApplicationRecruitment.game().get("id"));
+        check("accepted".equals(special.applyRecruitment(singleApplicationId, "sa1", "single", "Single", "Role1").error()), "first one-application role is accepted");
+        ChatGameManager.Result changedRole = special.applyRecruitment(singleApplicationId, "sa1", "single", "Single", "Role2");
+        check(changedRole.changed() && "accepted".equals(changedRole.error()), "applying another role changes the one active application when duplicates are blocked");
+        Map<String,Object> changedRoleSnapshot = special.snapshot(singleApplicationId, "sa1").game();
+        check(recruitmentApplications(changedRoleSnapshot).size() == 1, "one-application mode keeps exactly one role application");
+        check("".equals(applicationState(changedRoleSnapshot, "Role1")) && "accepted".equals(applicationState(changedRoleSnapshot, "Role2")), "role change removes the previous role instead of retaining a duplicate application");
+        ChatGameManager.Result sameRoleBlocked = special.applyRecruitment(singleApplicationId, "sa1", "single", "Single", "Role2");
+        check(sameRoleBlocked.ok() && "already_applied".equals(sameRoleBlocked.error()) && !sameRoleBlocked.changed(), "same-role reapplication stays idempotent when duplicates are blocked");
+
+        ChatGameManager.Result recruitment = special.createRecruitment("Raid party", "Tank:1|Healer:1|DPS:2", "admin", false, false, 0L, true, "single");
         check(recruitment.ok() && Integer.valueOf(4).equals(recruitment.game().get("maxParticipants")), "recruitment capacity is sum of role slots");
+        check(Boolean.TRUE.equals(recruitment.game().get("recruitmentAllowMultipleApplications")), "multiple role applications can be enabled independently from confirmation mode");
         String recruitmentId = String.valueOf(recruitment.game().get("id"));
         ChatGameManager.Result tankA = special.applyRecruitment(recruitmentId, "r1", "tank1", "Tank One", "Tank");
         check(tankA.ok() && "accepted".equals(tankA.error()), "first role applicant is accepted");
@@ -113,16 +144,93 @@ public final class ChatGameManagerHarness {
         Map<String,Object> promoted = special.snapshot(recruitmentId, "r2").game();
         check("accepted".equals(promoted.get("recruitmentState")), "oldest waiter is automatically promoted into released role slot");
         check(Integer.valueOf(0).equals(promoted.get("recruitmentQueuePosition")), "promoted applicant leaves wait queue");
-        check(special.applyRecruitment(recruitmentId, "r2", "tank2", "Tank Two", "DPS").changed(), "applicant may switch roles while recruitment is open");
-        Map<String,Object> switched = special.snapshot(recruitmentId, "r2").game();
-        check("DPS".equals(switched.get("recruitmentRole")) && "accepted".equals(switched.get("recruitmentState")), "role switch updates accepted state");
+        ChatGameManager.Result secondRole = special.applyRecruitment(recruitmentId, "r2", "tank2", "Tank Two", "DPS");
+        check(secondRole.changed() && "waiting".equals(secondRole.error()), "single-confirm recruitment allows a second role application but keeps it waiting while one role is confirmed");
+        Map<String,Object> duplicated = special.snapshot(recruitmentId, "r2").game();
+        check("single".equals(duplicated.get("recruitmentConfirmMode")), "default recruitment confirmation policy is single");
+        check(recruitmentApplications(duplicated).size() == 2, "viewer snapshot exposes both role applications");
+        check("accepted".equals(applicationState(duplicated, "Tank")), "original role remains confirmed in single-confirm mode");
+        check("waiting".equals(applicationState(duplicated, "DPS")), "second role waits while another role is confirmed in single-confirm mode");
+        ChatGameManager.Result sameDps = special.applyRecruitment(recruitmentId, "r2", "tank2", "Tank Two", "DPS");
+        check(sameDps.ok() && "already_waiting".equals(sameDps.error()) && !sameDps.changed(), "same-role duplicate application is idempotently rejected");
+        ChatGameManager.Result sameTank = special.applyRecruitment(recruitmentId, "r2", "tank2", "Tank Two", "Tank");
+        check(sameTank.ok() && "already_applied".equals(sameTank.error()) && !sameTank.changed(), "same confirmed role cannot be duplicated");
+        check(!special.withdrawRecruitment(recruitmentId, "r2").ok(), "withdraw without a role is rejected when multiple applications exist");
+        check(special.withdrawRecruitment(recruitmentId, "r2", "DPS").ok(), "one role application can be withdrawn without removing other applications");
+        Map<String,Object> afterDpsWithdraw = special.snapshot(recruitmentId, "r2").game();
+        check(recruitmentApplications(afterDpsWithdraw).size() == 1 && "accepted".equals(applicationState(afterDpsWithdraw, "Tank")), "role-specific withdrawal preserves the confirmed role");
+        check(special.applyRecruitment(recruitmentId, "r2", "tank2", "Tank Two", "DPS").changed(), "withdrawn role can be applied for again");
+        check(special.withdrawRecruitment(recruitmentId, "r2", "Tank").ok(), "confirmed role can be withdrawn by role name");
+        Map<String,Object> promotedOwnRole = special.snapshot(recruitmentId, "r2").game();
+        check("accepted".equals(applicationState(promotedOwnRole, "DPS")), "single-confirm rebalance confirms an eligible remaining application after confirmed role withdrawal");
+
+        ChatGameManager.Result multiRecruitment = special.createRecruitment("Flexible party", "Tank:1|Healer:1|DPS:1", "admin", false, false, 0L, "multi");
+        check(multiRecruitment.ok() && "multi".equals(multiRecruitment.game().get("recruitmentConfirmMode")), "multi-confirm recruitment can be created explicitly");
+        String multiRecruitmentId = String.valueOf(multiRecruitment.game().get("id"));
+        check("accepted".equals(special.applyRecruitment(multiRecruitmentId, "m1", "multi", "Multi", "Tank").error()), "first multi-confirm role is accepted");
+        check("accepted".equals(special.applyRecruitment(multiRecruitmentId, "m1", "multi", "Multi", "Healer").error()), "same user may have a second role confirmed in multi-confirm mode");
+        Map<String,Object> multiSnapshot = special.snapshot(multiRecruitmentId, "m1").game();
+        check(recruitmentApplications(multiSnapshot).size() == 2, "multi-confirm viewer keeps both applications");
+        check("accepted".equals(applicationState(multiSnapshot, "Tank")) && "accepted".equals(applicationState(multiSnapshot, "Healer")), "multi-confirm mode permits multiple simultaneous confirmations");
+        ChatGameManager.Result multiSame = special.applyRecruitment(multiRecruitmentId, "m1", "multi", "Multi", "Tank");
+        check(multiSame.ok() && "already_applied".equals(multiSame.error()) && !multiSame.changed(), "multi-confirm mode still forbids duplicate application to the same role");
+        check("waiting".equals(special.applyRecruitment(multiRecruitmentId, "m2", "other", "Other", "Tank").error()), "role capacity still creates a wait queue in multi-confirm mode");
+        check(special.withdrawRecruitment(multiRecruitmentId, "m1", "Tank").ok(), "multi-confirm role-specific withdrawal succeeds");
+        check("accepted".equals(applicationState(special.snapshot(multiRecruitmentId, "m2").game(), "Tank")), "oldest role waiter is promoted after multi-confirm withdrawal");
 
         ChatGameManager specialRestored = new ChatGameManager(specialRoot);
         check(Integer.valueOf(3).equals(specialRestored.snapshot(pollId, "p1").game().get("pollSelectedOption")), "poll vote persists across restart");
-        check("DPS".equals(specialRestored.snapshot(recruitmentId, "r2").game().get("recruitmentRole")), "recruitment role persists across restart");
-        check(Integer.valueOf(0).equals(specialRestored.snapshot(recruitmentId, "").game().get("waitingCount")), "recruitment queue state persists across restart");
+        check(((List<?>)specialRestored.snapshot(multiPollId, "mp1").game().get("pollSelectedOptions")).equals(List.of(1, 2)), "multi-select vote set persists across restart");
+        Map<String,Object> restoredSingle = specialRestored.snapshot(recruitmentId, "r2").game();
+        check("single".equals(restoredSingle.get("recruitmentConfirmMode")) && "accepted".equals(applicationState(restoredSingle, "DPS")), "single-confirm applications and state persist across restart");
+        Map<String,Object> restoredMulti = specialRestored.snapshot(multiRecruitmentId, "m1").game();
+        check("multi".equals(restoredMulti.get("recruitmentConfirmMode")) && "accepted".equals(applicationState(restoredMulti, "Healer")), "multi-confirm policy and remaining applications persist across restart");
+
+        // 5.3.1 compatibility: one recruitment role was stored directly under the user UUID.
+        Path legacyRoot = Files.createTempDirectory("kwc-chat-game-legacy-recruitment-");
+        Path legacyDir = legacyRoot.resolve("chat-games");
+        Files.createDirectories(legacyDir);
+        Properties legacy = new Properties();
+        legacy.setProperty("id", "legacy-recruitment");
+        legacy.setProperty("type", "recruitment");
+        legacy.setProperty("title", enc("Legacy recruitment"));
+        legacy.setProperty("maxParticipants", "2");
+        legacy.setProperty("winnerCount", "0");
+        legacy.setProperty("relayAnnouncements", "false");
+        legacy.setProperty("status", "open");
+        legacy.setProperty("createdBy", enc("admin"));
+        legacy.setProperty("createdAt", String.valueOf(System.currentTimeMillis()));
+        legacy.setProperty("participants", enc("legacy-user") + ":" + enc("Legacy User"));
+        legacy.setProperty("participantUsernames", enc("legacy-user") + ":" + enc("legacy_name"));
+        legacy.setProperty("recruitmentRoles", enc("Tank") + ":1;" + enc("DPS") + ":1");
+        legacy.setProperty("participantRoles", enc("legacy-user") + ":" + enc("Tank"));
+        legacy.setProperty("participantStates", enc("legacy-user") + ":" + enc("accepted"));
+        try (var out = Files.newOutputStream(legacyDir.resolve("legacy-recruitment.properties"))) { legacy.store(out, "legacy 5.3.1 fixture"); }
+        ChatGameManager legacyLoaded = new ChatGameManager(legacyRoot);
+        Map<String,Object> legacySnapshot = legacyLoaded.snapshot("legacy-recruitment", "legacy-user").game();
+        check(legacySnapshot != null && "single".equals(legacySnapshot.get("recruitmentConfirmMode")), "legacy recruitment defaults to single-confirm policy");
+        check(recruitmentApplications(legacySnapshot).size() == 1, "legacy single-role application migrates into one role-qualified application");
+        check("accepted".equals(applicationState(legacySnapshot, "Tank")), "legacy confirmed role remains confirmed after migration");
+        check("legacy_name".equals(firstIdentityValue(legacySnapshot, "participants", "username")), "legacy application identity survives migration");
 
         System.out.println("CHAT_GAME_MANAGER_HARNESS_PASS assertions=" + assertions);
+    }
+
+    private static String enc(String value) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(String.valueOf(value).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static List<?> recruitmentApplications(Map<String,Object> game) {
+        Object raw = game.get("recruitmentApplications");
+        return raw instanceof List<?> values ? values : List.of();
+    }
+
+    private static String applicationState(Map<String,Object> game, String role) {
+        for (Object value : recruitmentApplications(game)) {
+            if (!(value instanceof Map<?,?> app)) continue;
+            if (String.valueOf(app.get("role")).equalsIgnoreCase(role)) return String.valueOf(app.get("state"));
+        }
+        return "";
     }
 
     private static String firstIdentityValue(Map<String,Object> game, String key, String field) {
