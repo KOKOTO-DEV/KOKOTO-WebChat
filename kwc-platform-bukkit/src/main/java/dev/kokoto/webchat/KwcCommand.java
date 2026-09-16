@@ -61,8 +61,10 @@ public class KwcCommand implements CommandExecutor, TabCompleter {
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String sub = args.length == 0 ? "" : args[0].toLowerCase();
         ConfigValues config = plugin.configValues();
-        if (config != null && !config.pluginEnabled && !"reload".equals(sub) && !"status".equals(sub)) {
+        if (config != null && !config.pluginEnabled && !"reload".equals(sub) && !"status".equals(sub) && !"docs".equals(sub) && !"wiki".equals(sub)) {
             sender.sendMessage(red(msg("disabledByConfig", "KOKOTO WebChat is disabled in config.yml.")));
+            sender.sendMessage(yellow("/kchat docs [en|ko|ja|zh]") + ChatColor.GRAY + " - " + msg("helpDocs", "Open documentation"));
+            sender.sendMessage(yellow("/kchat wiki [en|ko|ja|zh]") + ChatColor.GRAY + " - " + msg("helpWiki", "Open English Wiki"));
             if (PermissionCompat.has(sender, "kwc.admin")) {
                 sender.sendMessage(yellow("/kchat reload") + ChatColor.GRAY + " - " + msg("helpReload", "Reload configuration"));
             }
@@ -83,6 +85,9 @@ public class KwcCommand implements CommandExecutor, TabCompleter {
                 return reload(sender);
             case "status":
                 return status(sender);
+            case "docs":
+            case "wiki":
+                return sharedDocumentationCommand(sender, args);
             case "admin":
                 return admin(sender, args);
             case "guest":
@@ -131,6 +136,11 @@ public class KwcCommand implements CommandExecutor, TabCompleter {
     private boolean sharedAdminCommand(CommandSender sender, String[] args) {
         String raw = String.join(" ", args);
         gameCommands.execute(sharedSender(sender), raw);
+        return true;
+    }
+
+    private boolean sharedDocumentationCommand(CommandSender sender, String[] args) {
+        gameCommands.execute(sharedSender(sender), String.join(" ", args));
         return true;
     }
 
@@ -1552,6 +1562,8 @@ public class KwcCommand implements CommandExecutor, TabCompleter {
         sender.sendMessage(yellow("/kchat auth <code>") + ChatColor.GRAY + " - " + msg("helpAuth", "Link web account"));
         sender.sendMessage(yellow("/kchat password <newPassword>") + ChatColor.GRAY + " - " + msg("helpPassword", "Set web login password"));
         sender.sendMessage(yellow("/kchat status") + ChatColor.GRAY + " - " + msg("helpStatus", "Show runtime status"));
+        sender.sendMessage(yellow("/kchat docs [en|ko|ja|zh]") + ChatColor.GRAY + " - " + msg("helpDocs", "Open documentation"));
+        sender.sendMessage(yellow("/kchat wiki [en|ko|ja|zh]") + ChatColor.GRAY + " - " + msg("helpWiki", "Open English Wiki"));
         if (sender instanceof Player) {
             sender.sendMessage(yellow("/kchat game status|participants|join") + ChatColor.GRAY + " - " + msg("helpGame", "View, list participants, or join the current event"));
         }
@@ -1721,7 +1733,11 @@ public class KwcCommand implements CommandExecutor, TabCompleter {
         if (config != null && !config.pluginEnabled) {
             if (args.length == 1) {
                 out.add("status");
+                out.add("docs");
+                out.add("wiki");
                 if (PermissionCompat.has(sender, "kwc.admin")) out.add("reload");
+            } else if (args.length >= 2 && ("docs".equalsIgnoreCase(args[0]) || "wiki".equalsIgnoreCase(args[0]))) {
+                out.addAll(gameCommands.suggest(sharedSender(sender), String.join(" ", args)));
             }
             return filterPrefix(out, args.length == 0 ? "" : args[args.length - 1]);
         }
@@ -1729,6 +1745,8 @@ public class KwcCommand implements CommandExecutor, TabCompleter {
             out.add("auth");
             out.add("password");
             out.add("status");
+            out.add("docs");
+            out.add("wiki");
             if (config != null && config.directMessageEnabled && sender instanceof Player) out.add("dm");
             if (config != null && config.replyGameClickEnabled && sender instanceof Player) out.add("reply");
             if (config != null && config.groupChatEnabled && sender instanceof Player) out.add("group");
@@ -1742,6 +1760,8 @@ public class KwcCommand implements CommandExecutor, TabCompleter {
             }
             if (PermissionCompat.has(sender, "kwc.admin.filter")) out.add("filter");
             if (PermissionCompat.has(sender, "kwc.admin.settings")) out.add("settings");
+        } else if (args.length >= 2 && ("docs".equalsIgnoreCase(args[0]) || "wiki".equalsIgnoreCase(args[0]))) {
+            out.addAll(gameCommands.suggest(sharedSender(sender), String.join(" ", args)));
         } else if (args.length >= 2 && "game".equalsIgnoreCase(args[0]) && sender instanceof Player) {
             out.addAll(gameCommands.suggest(sharedSender(sender), String.join(" ", args)));
         } else if (args.length >= 3 && "reply".equalsIgnoreCase(args[0]) && sender instanceof Player) {

@@ -5,8 +5,8 @@
   <!-- KWC 파일 안내 / KWC file guide
        이 POM은 pom.xml의 Maven module 관계, Java toolchain/dependency, 최종 artifact 구성을 정의한다.
        This POM defines Maven module relationships, Java toolchain/dependencies, and final artifact composition for pom.xml.
-       shaded Bukkit JAR에 포함될 dependency와 loader-neutral core의 compile boundary를 바꿀 때는 45-target release 검증과 함께 확인한다.
-       When changing shaded-Bukkit dependencies or loader-neutral core compile boundaries, validate them together with the 45-target release matrix. -->
+       shaded Bukkit JAR에 포함될 dependency와 loader-neutral core의 compile boundary를 바꿀 때는 47-target release 검증과 함께 확인한다.
+       When changing shaded-Bukkit dependencies or loader-neutral core compile boundaries, validate them together with the 47-target release matrix. -->
 
 
     <groupId>dev.kokoto</groupId>

@@ -37,6 +37,7 @@
     await refreshCaptcha();
     if (verified) {
       await loadAccountNotificationPreferences();
+      await loadNotificationInboxState();
       await loadAccountTypingPreferences();
       await loadAccountPresencePreferences();
       await loadBlockedUsers();

@@ -581,6 +581,7 @@ web:
     showTypingIndicatorHelp: '在自己的屏幕上显示其他用户的输入中状态。此设置保存到 KWC 账号；关闭后也不会停止发送你自己的输入中状态。'
     presenceSettings: '隐私与在线状态'
     profileButton: '资料'
+    helpButton: '帮助'
     presenceStatus: '在线状态'
     presenceStatusHelp: '离线会向其他用户隐藏实际的游戏/Web 在线状态。忙碌会保持在线，但显示为忙碌。'
     blockedUsers: '已屏蔽用户'
@@ -608,6 +609,9 @@ web:
     notifyTypes: '通知类型'
     notifyTypesHelp: '登录用户的通知类型设置按账户同步，并同时用于浏览器通知和 Web Push。'
     notifyNormalChat: '普通聊天'
+    notifyNormalChatIdleAfter: '普通聊天最后查看后等待通知'
+    notifyNormalChatIdleMinutesOption: '{minutes} 分钟'
+    notifyNormalChatIdleHoursOption: '{hours} 小时'
     notifyDm: '私信'
     notifyGroupChat: '群聊'
     notifyReplies: '回复'
@@ -617,6 +621,7 @@ web:
     notifySystemAll: '全部'
     notifySystemJoinLeave: '仅加入/退出'
     notifySystemOff: '关闭'
+    notifyRemoveReadInboxItems: '查看目标消息后从通知收件箱删除该通知'
     notifyKeywords: '关键词提醒'
     notifyKeywordsList: '关键词提醒词'
     notifyKeywordsHelp: '使用逗号或换行分隔。登录用户的关键词会在此 KWC 服务器上的多个浏览器间同步；访客仅保存在当前浏览器。'
@@ -823,6 +828,7 @@ web:
   receipt:
     read: '接收者已读'
     readAll: '所有接收者已读'
+    read: '已读'
     unread: '未读'
     unreadCount: '未读接收者：{count}人'
   group:
@@ -915,6 +921,8 @@ web:
     inbox: '通知收件箱'
     empty: '没有错过的通知。'
     clear: '清空通知'
+    markAllRead: '全部标为已读'
+    unread: '未读'
     replyTitle: '来自 {sender} 的回复'
 
   notification:
@@ -968,6 +976,10 @@ web:
     helpAuth: 绑定 Web 账号
     helpPassword: 设置 Web 登录密码
     helpStatus: 显示运行状态
+    helpDocs: '打开文档'
+    helpWiki: '打开英文 Wiki'
+    docsLink: '文档 ({language}): {url}'
+    wikiLink: 'Wiki / 文档 ({language}): {url}'
     helpReload: 重新加载配置
     helpAdmin: 管理管理员账号和角色
     helpGuest: 管理访客/IP 禁言
@@ -979,6 +991,9 @@ web:
     gameUnavailable: '活动服务不可用。'
     gameAlreadyJoined: '你已经参加了此活动。'
     gameJoined: '已参加活动。'
+    gameParticipationCancelled: '已取消活动参与。'
+    gameNotJoined: '你尚未参加此活动。'
+    gameParticipationCancelUnavailable: '此活动类型不支持取消参加。'
     gameClosed: '活动已关闭。'
     gameDeleted: '活动已删除: {title}'
     gameNone: '没有活动。'
@@ -998,6 +1013,9 @@ web:
     gameTypeFirstCome: '先到先得'
     gameTypeLottery: '抽签'
     gameAlreadyVoted: '你已经投给该选项。'
+    gameVoteCancelled: '已取消投票。'
+    gameNotVoted: '你尚未参与此投票。'
+    gameVoteCancelUnavailable: '此投票不允许取消投票。'
     gameVoted: '投票已记录。'
     gameRecruitmentWaiting: '该角色已满，已加入候补队列第 #{position} 位。'
     gameRecruitmentAccepted: '招募申请已确认。'
@@ -1194,6 +1212,7 @@ web:
     create: 创建活动
     join: 参加
     joined: 已参加
+    cancelParticipation: '取消参加'
     finish: 截止报名并确定结果
     finishLottery: 截止报名并抽奖
     refresh: 刷新
@@ -1214,6 +1233,10 @@ web:
     pollOptions: 投票选项
     pollOptionsHelp: 每行输入一个选项，至少需要两个选项。
     pollOptionsPlaceholder: "选项 A\n选项 B"
+    pollAllowCancel: 允许取消投票
+    pollCancelAllowed: 允许取消投票
+    pollCancelBlocked: 禁止取消投票
+    cancelVote: 取消投票
     pollAllowMultiple: 允许多选
     pollMaxSelections: 每人最多选择数
     pollMaxSelectionsHelp: '0 表示不限。同一用户对同一选项不会重复计票。'
@@ -1253,8 +1276,12 @@ web:
     chat.recruitmentCreated: '招募开始: {title}（名额 {participants}，角色 {roles} 个）'
     chat.pollResults: '投票结果: {title} - {results}'
     chat.recruitmentResults: '招募确定: {title} - 确认 {accepted}人，候补 {waiting}人'
+    error.not_joined: '你尚未参加此活动。'
+    error.participation_cancel_unavailable: '此活动类型不支持取消参加。'
     error.not_poll: '该活动不是投票。'
     error.not_recruitment: '该活动不是招募。'
+    error.not_voted: '你尚未参与此投票。'
+    error.vote_cancel_unavailable: '此投票不允许取消投票。'
     error.vote_required: '请选择投票选项。'
     error.role_required: '请选择招募角色。'
     error.invalid_poll_options: '请至少输入两个不同的投票选项。'

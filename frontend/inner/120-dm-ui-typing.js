@@ -205,7 +205,7 @@
   }
 
   function saveConversationView(type, conversationId = "") {
-    if (state.chatViewRestoreInProgress) return false;
+    if (state.chatViewRestoreInProgress || state.mobileKeyboardViewportActive === true) return false;
     // A minimized public viewport has no meaningful geometry. Persisting an anchor
     // from that hidden state causes cumulative upward drift after each restore.
     if (type === "public" && state.minimized) return false;
@@ -267,6 +267,7 @@
     box.addEventListener("scroll", () => {
       const provider = type === "group" ? () => state.groupActiveRoomId : type === "dm" ? () => state.dmActiveThreadId : () => "";
       scheduleChatViewSave(type, provider);
+      if (type === "dm" || type === "group") scheduleVisiblePrivateNotificationRead(type);
     }, {passive:true});
   }
 
@@ -520,12 +521,14 @@
     if (!state.dmActiveThreadId && !state.dmDraftTarget) {
       state.dmMessages = [];
       state.dmMessagesHasMore = false;
+      state.dmMessagesHasAfter = false;
       discardPrivateMessageDom(box);
       const empty = document.createElement("div");
       empty.className = "kwc-dm-empty";
       empty.textContent = t("dm.selectThread", "Select a thread");
       box.appendChild(empty);
       renderDirectMessageHeader("");
+      updatePrivateJumpLatestButton("dm", box);
       return;
     }
     const conversationKey = "dm:" + String(state.dmActiveThreadId || (state.dmDraftTarget && state.dmDraftTarget.uuid) || "");
@@ -539,6 +542,8 @@
     } else if ((!options || options.stickToBottom !== false) && (!result.sameConversation || result.wasNearBottom)) {
       box.scrollTop = box.scrollHeight;
     }
+    updatePrivateJumpLatestButton("dm", box);
+    scheduleVisiblePrivateNotificationRead("dm");
   }
 
   function directMessageMessagesUrl(threadId, beforeId = 0, limit = 100) {
@@ -561,11 +566,15 @@
       state.dmMessages = messages;
       clearTypingIndicatorsFromMessages("dm", messages);
       state.dmMessagesHasMore = messages.length >= limit;
+      state.dmMessagesHasAfter = false;
       renderDirectMessageHeader(thread ? directMessageLabel(thread) : "");
       renderDirectMessageMessages(state.dmMessages, {stickToBottom: true});
       if (!state.dmAuditMode) {
         state.dmUnread = Number(res.unread || 0);
         updateDirectMessageButton();
+        // Inbox acknowledgement is message-scoped. Merely opening/loading a DM
+        // thread must not consume every alert in that conversation.
+        scheduleVisiblePrivateNotificationRead("dm");
         await loadDirectMessageThreads(true);
       }
     } catch (e) {
@@ -619,6 +628,7 @@
       const afterNewest = privateMessageNewestId(messages);
       state.dmMessages = messages;
       state.dmMessagesHasMore = messages.length >= limit;
+      state.dmMessagesHasAfter = false;
       renderDirectMessageMessages(state.dmMessages, {stickToBottom: true});
       if (!state.dmAuditMode && Number(res.unread || 0) >= 0) {
         state.dmUnread = Number(res.unread || 0);
@@ -820,6 +830,81 @@
     document.addEventListener("touchend", end, {passive: false});
     document.addEventListener("touchcancel", end, {passive: false});
     updateDirectMessageEmojiResizeHandleVisibility();
+  }
+
+  function privateJumpLatestIds(type = "dm") {
+    return type === "group"
+      ? {button: "kwc-group-jump-latest", box: "kwc-group-messages"}
+      : {button: "kwc-dm-jump-latest", box: "kwc-dm-messages"};
+  }
+
+  function privateMessagesHaveAfter(type = "dm") {
+    return type === "group" ? state.groupMessagesHasAfter === true : state.dmMessagesHasAfter === true;
+  }
+
+  function privateConversationHasMessages(type = "dm") {
+    const arr = type === "group" ? state.groupMessages : state.dmMessages;
+    return Array.isArray(arr) && arr.length > 0;
+  }
+
+  function updatePrivateJumpLatestButton(type = "dm", box = null) {
+    const ids = privateJumpLatestIds(type);
+    const button = document.getElementById(ids.button);
+    if (!button) return;
+    if (!box) box = document.getElementById(ids.box);
+    const active = type === "group" ? hasGroupChatConversationOpen() : hasDirectMessageConversationOpen();
+    const atBottom = !!box && privateMessageNearBottom(box);
+    const show = !!box && active && privateConversationHasMessages(type) && (!atBottom || privateMessagesHaveAfter(type));
+    button.classList.toggle("kwc-hidden", !show);
+  }
+
+  async function forceLatestPrivateView(type = "dm") {
+    const settleLatest = (chatType, box) => {
+      if (!box || !box.isConnected) return;
+      box.scrollTop = box.scrollHeight;
+      updatePrivateJumpLatestButton(chatType, box);
+      try {
+        if (typeof window.__kwcMobileKeyboardAdoptChatPosition === "function") window.__kwcMobileKeyboardAdoptChatPosition(chatType);
+      } catch (_) {}
+    };
+    const settleLatestLater = (chatType, box) => {
+      settleLatest(chatType, box);
+      requestAnimationFrame(() => settleLatest(chatType, box));
+      setTimeout(() => settleLatest(chatType, box), 80);
+      setTimeout(() => settleLatest(chatType, box), 260);
+    };
+    if (type === "group") {
+      if (!state.groupActiveRoomId || state.groupMessagesLoading) return;
+      hideGroupChatEdgeToast(true);
+      let box = document.getElementById("kwc-group-messages");
+      if (state.groupMessagesHasAfter === true) {
+        await loadGroupChatMessages(state.groupActiveRoomId);
+        box = document.getElementById("kwc-group-messages");
+      }
+      settleLatestLater("group", box);
+      return;
+    }
+    if (!state.dmActiveThreadId || state.dmMessagesLoading) return;
+    hideDirectMessageEdgeToast(true);
+    let box = document.getElementById("kwc-dm-messages");
+    if (state.dmMessagesHasAfter === true) {
+      await loadDirectMessageMessages(state.dmActiveThreadId);
+      box = document.getElementById("kwc-dm-messages");
+    }
+    settleLatestLater("dm", box);
+  }
+
+  function installPrivateJumpLatestButton(type = "dm", wrap = null) {
+    const ids = privateJumpLatestIds(type);
+    const button = (wrap && wrap.querySelector ? wrap.querySelector("#" + ids.button) : null) || document.getElementById(ids.button);
+    if (!button || button.dataset.kwcPrivateJumpLatestInstalled === "1") return;
+    button.dataset.kwcPrivateJumpLatestInstalled = "1";
+    button.addEventListener("click", event => {
+      event.preventDefault();
+      event.stopPropagation();
+      forceLatestPrivateView(type).catch(() => {});
+    });
+    updatePrivateJumpLatestButton(type);
   }
 
   function directMessageEdgeToastThresholdPx(box) {
@@ -1046,6 +1131,7 @@
       if (!state.dmModalOpen || !hasDirectMessageConversationOpen()) return;
       if (!directMessageEdgeAtTop(box) && !directMessageEdgeAtBottom(box)) hideDirectMessageEdgeToast(false);
       maybeShowDirectMessageEdgeToastFromUserScroll(box, "scroll");
+      updatePrivateJumpLatestButton("dm", box);
     }, {passive: true});
   }
 
@@ -1276,6 +1362,7 @@
       if (!state.groupModalOpen || !hasGroupChatConversationOpen()) return;
       if (!groupChatEdgeAtTop(box) && !groupChatEdgeAtBottom(box)) hideGroupChatEdgeToast(false);
       maybeShowGroupChatEdgeToastFromUserScroll(box, "scroll");
+      updatePrivateJumpLatestButton("group", box);
     }, {passive: true});
   }
 

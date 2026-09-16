@@ -24,8 +24,9 @@ check(multi.includes('function installPrivateMobileViewportFit(wrap)'), 'mobile 
 check(multi.includes('window.visualViewport'), 'visualViewport not used');
 check(multi.includes('window.visualViewport.addEventListener("resize", sync'), 'visualViewport resize listener missing');
 check(multi.includes('window.visualViewport.addEventListener("scroll", sync'), 'visualViewport scroll listener missing');
-check(multi.includes('wrap.style.setProperty("height", height + "px", "important")'), 'visible viewport height not applied');
-check(multi.includes('wrap.style.setProperty("top", top + "px", "important")'), 'visible viewport top offset not applied');
+check(multi.includes('wrap.style.setProperty("height", "auto", "important")'), 'embedded private viewport must fill live iframe without stale pixel height');
+check(multi.includes('wrap.style.setProperty("height", visible.height + "px", "important")'), 'Standalone private visible viewport height not applied');
+check(multi.includes('wrap.style.setProperty("top", visible.top + "px", "important")'), 'Standalone private visible viewport top offset not applied');
 check(multi.includes('modal.style.setProperty("height", "100%", "important")'), 'private modal does not fit the guarded backdrop');
 check((group.match(/installPrivateMobileViewportFit\(wrap\);/g) || []).length === 2, 'DM and group must both install mobile viewport fit');
 check((group.match(/__kwcMobileViewportCleanup/g) || []).length >= 2, 'DM and group close paths must cleanup viewport listeners');

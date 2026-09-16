@@ -202,6 +202,7 @@
     dmReplyJumpLastCenteredScrollTop: NaN,
     dmReplyJumpStabilizeTimer: null,
     dmMessagesHasMore: false,
+    dmMessagesHasAfter: false,
     dmMessagesLoading: false,
     dmBottomRetryInFlight: false,
     dmLastBottomRetryAt: 0,
@@ -258,6 +259,7 @@
     groupReplyJumpLastCenteredScrollTop: NaN,
     groupReplyJumpStabilizeTimer: null,
     groupMessagesHasMore: false,
+    groupMessagesHasAfter: false,
     groupMessagesLoading: false,
     groupBottomRetryInFlight: false,
     groupLastBottomRetryAt: 0,
@@ -268,6 +270,10 @@
     groupScrollbarDragActive: false,
     groupScrollbarDragLastX: null,
     groupScrollbarDragLastY: null,
+
+    // A focused mobile editor temporarily owns viewport/scroll anchoring.
+    // Do not persist keyboard-shrunken scroll coordinates as the durable chat view.
+    mobileKeyboardViewportActive: false,
 
     archiveSelection: null,
     archiveSelectionHandler: null,
@@ -451,8 +457,14 @@
     accountProfiles: [],
     accountProfilesLoading: false,
     notificationInboxUnread: 0,
+    notificationInboxItems: [],
+    notificationInboxReadAt: 0,
+    notificationInboxRevision: 0,
+    notificationInboxLoaded: false,
+    notificationInboxSyncInFlight: false,
     notificationAccountDmViews: new Map(),
-    notificationAccountGroupViews: new Map()
+    notificationAccountGroupViews: new Map(),
+    notificationAccountPublicViewExpiresAt: 0
   };
 
   function presentationCapabilities() {

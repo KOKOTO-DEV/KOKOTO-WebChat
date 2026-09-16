@@ -1,6 +1,6 @@
 // [KWC 유지보수 주석 / KWC maintenance notes]
-// 브라우저 Notification API, 로컬 알림함, Web Push eligibility, 계정 전체 active-private-view 억제 규칙을 담당한다.
-// This fragment handles Browser Notification API output, the local notification inbox, Web Push eligibility, and account-wide active-private-view suppression.
+// 브라우저 Notification API, 계정 공통 알림함, Web Push eligibility, 계정 전체 active-private-view 억제 규칙을 담당한다.
+// This fragment handles Browser Notification API output, the account-wide notification inbox, Web Push eligibility, and account-wide active-private-view suppression.
 // DM/그룹 알림은 같은 계정의 어느 활성 KWC 화면이 정확한 대화를 보고 있으면 억제되어야 하며, 단순히 현재 탭의 modal 상태만 보면 안 된다.
 // DM/group alerts must be suppressed when any active KWC client on the account is viewing that exact conversation; checking only the current tab modal is insufficient.
 // 알림 설정 체크박스는 브라우저 알림과 Push의 공통 카테고리 정책이고, 실제 전송 가능 여부는 브라우저 지원/권한/subscription 상태에서 추가로 결정된다.
@@ -13,22 +13,155 @@
     return authenticatedSession() && state.userUuid ? String(state.userUuid).trim().toLowerCase() : "";
   }
 
-  function ensureNotificationInboxOwner() {
+  function legacyLocalNotificationInboxSnapshot() {
     const current = currentNotificationInboxOwner();
-    if (!current) return false;
+    if (!current) return null;
     try {
-      const stored = String(localStorage.getItem(NOTIFICATION_INBOX_OWNER_KEY) || "").trim().toLowerCase();
-      if (stored && stored !== current) {
-        localStorage.removeItem(NOTIFICATION_INBOX_KEY);
-        localStorage.removeItem(NOTIFICATION_INBOX_READ_AT_KEY);
-      }
-      if (stored !== current) localStorage.setItem(NOTIFICATION_INBOX_OWNER_KEY, current);
+      const owner = String(localStorage.getItem(NOTIFICATION_INBOX_OWNER_KEY) || "").trim().toLowerCase();
+      // The legacy inbox key was account-associated through this owner marker. Never
+      // import another account's browser-local notifications into the current account.
+      if (!owner || owner !== current) return null;
+      const parsed = JSON.parse(localStorage.getItem(NOTIFICATION_INBOX_KEY) || "[]");
+      const items = Array.isArray(parsed) ? parsed.filter(Boolean).slice(0, 100).map(normalizeNotificationInboxItem) : [];
+      const rawReadAt = Number(localStorage.getItem(NOTIFICATION_INBOX_READ_AT_KEY) || "0");
+      const readAt = Number.isFinite(rawReadAt) ? Math.max(0, rawReadAt) : 0;
+      return {items, readAt};
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function clearLegacyLocalNotificationInbox() {
+    try {
+      localStorage.removeItem(NOTIFICATION_INBOX_KEY);
+      localStorage.removeItem(NOTIFICATION_INBOX_READ_AT_KEY);
+      localStorage.removeItem(NOTIFICATION_INBOX_OWNER_KEY);
     } catch (_) {}
+  }
+
+  async function migrateLegacyLocalNotificationInbox(snapshot) {
+    if (!snapshot || (!snapshot.items?.length && !snapshot.readAt)) return true;
+    try {
+      // Legacy localStorage kept newest-first. Import oldest-first so the canonical
+      // server list finishes in the same newest-first order. The server preserves the
+      // original timestamp and de-duplicates retries, making an interrupted migration safe.
+      const items = Array.isArray(snapshot.items) ? snapshot.items.slice(0, 100).reverse() : [];
+      let latest = null;
+      for (const item of items) {
+        const entry = normalizeNotificationInboxItem(item);
+        const res = await api("/preferences/notification-inbox", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "add",
+            time: String(Math.max(0, Number(entry.time || 0) || 0)),
+            type: entry.type,
+            title: entry.title,
+            body: entry.body,
+            messageId: entry.messageId,
+            dmThreadId: entry.dmThreadId,
+            dmMessageId: entry.dmMessageId,
+            groupRoomId: entry.groupRoomId,
+            groupMessageId: entry.groupMessageId,
+            url: entry.url,
+            tag: entry.tag
+          }),
+          timeoutMs: 8000
+        });
+        latest = res && res.inbox ? res.inbox : latest;
+      }
+      if (snapshot.readAt > 0) {
+        const res = await api("/preferences/notification-inbox", {
+          method: "POST",
+          body: JSON.stringify({action: "merge-read", readAt: String(snapshot.readAt)}),
+          timeoutMs: 8000
+        });
+        latest = res && res.inbox ? res.inbox : latest;
+      }
+      if (latest) applyNotificationInboxState(latest);
+      clearLegacyLocalNotificationInbox();
+      return true;
+    } catch (_) {
+      // Keep legacy data for a later retry. Server-side de-duplication prevents a
+      // partially completed migration from duplicating already imported entries.
+      return false;
+    }
+  }
+
+  function normalizeNotificationInboxItem(item) {
+    item = item && typeof item === "object" ? item : {};
+    const now = Date.now();
+    return {
+      id: String(item.id || ("n" + now + "-" + Math.random().toString(36).slice(2, 8))),
+      time: Number(item.time || now),
+      type: String(item.type || "notification"),
+      title: plainNotificationText(item.title || configuredNotificationTitle(), 120),
+      body: plainNotificationText(item.body || "", 240),
+      messageId: String(item.messageId || ""),
+      dmThreadId: String(item.dmThreadId || ""),
+      dmMessageId: String(item.dmMessageId || ""),
+      groupRoomId: String(item.groupRoomId || ""),
+      groupMessageId: String(item.groupMessageId || ""),
+      url: String(item.url || ""),
+      tag: String(item.tag || ""),
+      read: item.read === true || String(item.read || "").toLowerCase() === "true"
+    };
+  }
+
+  function applyNotificationInboxState(payload) {
+    const inbox = payload && payload.inbox && typeof payload.inbox === "object" ? payload.inbox : payload;
+    if (!inbox || typeof inbox !== "object") return false;
+    const revision = Number(inbox.revision || 0);
+    if (state.notificationInboxLoaded && revision > 0 && revision < Number(state.notificationInboxRevision || 0)) return false;
+    state.notificationInboxItems = Array.isArray(inbox.items) ? inbox.items.filter(Boolean).slice(0, 100).map(normalizeNotificationInboxItem) : [];
+    state.notificationInboxReadAt = Math.max(0, Number(inbox.readAt || 0) || 0);
+    state.notificationInboxRevision = Math.max(0, revision || 0);
+    state.notificationInboxLoaded = true;
+    updateNotificationInboxButton();
+    const open = document.querySelector(".kwc-notification-inbox-backdrop");
+    if (open && typeof refreshOpenNotificationInboxModal === "function") refreshOpenNotificationInboxModal(open);
     return true;
+  }
+
+  async function loadNotificationInboxState() {
+    if (!authenticatedSession() || !state.userUuid) return false;
+    if (state.notificationInboxSyncInFlight) return false;
+    state.notificationInboxSyncInFlight = true;
+    try {
+      const legacy = legacyLocalNotificationInboxSnapshot();
+      const res = await api("/preferences/notification-inbox", {timeoutMs: 8000});
+      const applied = applyNotificationInboxState(res && res.inbox ? res.inbox : res);
+      if (legacy && (legacy.items.length || legacy.readAt > 0)) {
+        await migrateLegacyLocalNotificationInbox(legacy);
+      } else if (legacy) {
+        clearLegacyLocalNotificationInbox();
+      }
+      return applied;
+    } catch (_) {
+      return false;
+    } finally {
+      state.notificationInboxSyncInFlight = false;
+    }
+  }
+
+  async function mutateNotificationInbox(action, fields = {}) {
+    if (!authenticatedSession() || !state.userUuid) return false;
+    try {
+      const body = Object.assign({action: String(action || "")}, fields || {});
+      const res = await api("/preferences/notification-inbox", {method: "POST", body: JSON.stringify(body), timeoutMs: 8000});
+      return applyNotificationInboxState(res && res.inbox ? res.inbox : res);
+    } catch (_) {
+      setTimeout(() => { loadNotificationInboxState().catch(() => {}); }, 800);
+      return false;
+    }
   }
 
   function clearAccountNotificationUiState() {
     state.notificationInboxUnread = 0;
+    state.notificationInboxItems = [];
+    state.notificationInboxReadAt = 0;
+    state.notificationInboxRevision = 0;
+    state.notificationInboxLoaded = false;
+    state.notificationInboxSyncInFlight = false;
     try { document.querySelectorAll(".kwc-notification-inbox-backdrop").forEach(el => el.remove()); } catch (_) {}
     const button = document.getElementById("kwc-notifications");
     if (button) {
@@ -42,45 +175,195 @@
   }
 
   function readNotificationInbox() {
-    if (!ensureNotificationInboxOwner()) return [];
-    try {
-      const parsed = JSON.parse(localStorage.getItem(NOTIFICATION_INBOX_KEY) || "[]");
-      return Array.isArray(parsed) ? parsed.filter(Boolean).slice(0, 100) : [];
-    } catch (_) { return []; }
-  }
-
-  function writeNotificationInbox(items) {
-    if (!ensureNotificationInboxOwner()) return;
-    try { localStorage.setItem(NOTIFICATION_INBOX_KEY, JSON.stringify((items || []).slice(0, 100))); } catch (_) {}
+    if (!authenticatedSession() || !state.userUuid) return [];
+    return Array.isArray(state.notificationInboxItems) ? state.notificationInboxItems.filter(Boolean).slice(0, 100) : [];
   }
 
   function notificationInboxReadAt() {
-    const n = Number(localStorage.getItem(NOTIFICATION_INBOX_READ_AT_KEY) || "0");
-    return Number.isFinite(n) ? n : 0;
+    return Math.max(0, Number(state.notificationInboxReadAt || 0) || 0);
+  }
+
+  function notificationInboxItemUnread(item) {
+    if (!item) return false;
+    if (item.read === true) return false;
+    return Number(item.time || 0) > notificationInboxReadAt();
+  }
+
+  function notificationInboxMatchingIds(target = {}) {
+    const messageId = String(target.messageId || "").trim();
+    const dmThreadId = String(target.dmThreadId || "").trim();
+    const dmMessageId = String(target.dmMessageId || "").trim();
+    const groupRoomId = String(target.groupRoomId || "").trim();
+    const groupMessageId = String(target.groupMessageId || "").trim();
+    const ids = [];
+    readNotificationInbox().forEach(item => {
+      // With auto-remove enabled, an item may already be marked Read (for example
+      // through Mark all read) but still needs to disappear when its exact target
+      // is actually viewed. Only read-only mode may skip acknowledged rows here.
+      if (!notificationInboxRemoveReadItemsEnabled() && !notificationInboxItemUnread(item)) return;
+      let match = false;
+      if (messageId && String(item.messageId || "") === messageId) match = true;
+      if (dmThreadId && dmMessageId && String(item.dmThreadId || "") === dmThreadId
+          && String(item.dmMessageId || "") === dmMessageId) match = true;
+      if (groupRoomId && groupMessageId && String(item.groupRoomId || "") === groupRoomId
+          && String(item.groupMessageId || "") === groupMessageId) match = true;
+      if (match && item.id) ids.push(String(item.id));
+    });
+    return Array.from(new Set(ids)).slice(0, 100);
+  }
+
+  async function markNotificationInboxItemIdsRead(ids) {
+    const wanted = new Set((Array.isArray(ids) ? ids : []).map(v => String(v || "").trim()).filter(Boolean));
+    if (!wanted.size) return false;
+    let changed = false;
+    state.notificationInboxItems = readNotificationInbox().map(item => {
+      if (!item || !wanted.has(String(item.id || "")) || !notificationInboxItemUnread(item)) return item;
+      changed = true;
+      return Object.assign({}, item, {read: true});
+    });
+    if (!changed) return false;
+    updateNotificationInboxButton();
+    const open = document.querySelector(".kwc-notification-inbox-backdrop");
+    if (open) refreshOpenNotificationInboxModal(open);
+    return mutateNotificationInbox("read-items", {ids: Array.from(wanted).join(",")});
+  }
+
+  function markNotificationInboxTargetsRead(target = {}) {
+    return markNotificationInboxItemIdsRead(notificationInboxMatchingIds(target));
+  }
+
+  async function deleteNotificationInboxItemIds(ids) {
+    const wanted = new Set((Array.isArray(ids) ? ids : []).map(v => String(v || "").trim()).filter(Boolean));
+    if (!wanted.size) return false;
+    const before = readNotificationInbox();
+    const next = before.filter(item => !item || !wanted.has(String(item.id || "")));
+    if (next.length === before.length) return false;
+    state.notificationInboxItems = next;
+    updateNotificationInboxButton();
+    const open = document.querySelector(".kwc-notification-inbox-backdrop");
+    if (open) refreshOpenNotificationInboxModal(open);
+    return mutateNotificationInbox("delete-items", {ids: Array.from(wanted).join(",")});
+  }
+
+  function notificationInboxRemoveReadItemsEnabled() {
+    return notificationOption("removeReadInboxItems");
+  }
+
+  function consumeNotificationInboxItemIds(ids) {
+    return notificationInboxRemoveReadItemsEnabled()
+      ? deleteNotificationInboxItemIds(ids)
+      : markNotificationInboxItemIdsRead(ids);
+  }
+
+  function consumeNotificationInboxTargets(target = {}) {
+    return consumeNotificationInboxItemIds(notificationInboxMatchingIds(target));
+  }
+
+  var visiblePublicNotificationReadTimer = null;
+  function scheduleVisiblePublicNotificationRead() {
+    if (visiblePublicNotificationReadTimer) clearTimeout(visiblePublicNotificationReadTimer);
+    visiblePublicNotificationReadTimer = setTimeout(() => {
+      visiblePublicNotificationReadTimer = null;
+      if (!authenticatedSession() || guestChatHidden() || state.minimized) return;
+      if (!notificationTargetCurrentlyVisible({publicChat: true})) return;
+      // A modal covering public chat means the target was not actually seen.
+      if (document.querySelector(".kwc-modal-backdrop")) return;
+      const box = document.getElementById("kwc-messages");
+      if (!box || box.clientHeight <= 0) return;
+      const boxRect = box.getBoundingClientRect();
+      const ids = [];
+      readNotificationInbox().forEach(item => {
+        const messageId = String(item && item.messageId || "").trim();
+        if (!messageId) return;
+        // With auto-remove enabled, an item previously marked Read (for example via
+        // "Mark all read") is still removed once its actual target message becomes visible.
+        if (!notificationInboxRemoveReadItemsEnabled() && !notificationInboxItemUnread(item)) return;
+        const el = box.querySelector(`.kwc-msg[data-id="${cssEscapeValue(messageId)}"]`);
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        const overlap = Math.min(rect.bottom, boxRect.bottom) - Math.max(rect.top, boxRect.top);
+        const threshold = Math.min(24, Math.max(1, rect.height * 0.5));
+        if (overlap >= threshold && item.id) ids.push(String(item.id));
+      });
+      if (ids.length) consumeNotificationInboxItemIds(ids).catch(() => {});
+    }, 120);
+  }
+
+  const visiblePrivateNotificationTimers = {dm:null, group:null};
+  function scheduleVisiblePrivateNotificationRead(type) {
+    type = type === "group" ? "group" : "dm";
+    if (visiblePrivateNotificationTimers[type]) clearTimeout(visiblePrivateNotificationTimers[type]);
+    visiblePrivateNotificationTimers[type] = setTimeout(() => {
+      visiblePrivateNotificationTimers[type] = null;
+      if (!authenticatedSession()) return;
+      if ((type === "dm" && state.dmAuditMode) || (type === "group" && state.groupAuditMode)) return;
+      const conversationId = String(type === "group" ? state.groupActiveRoomId : state.dmActiveThreadId || "").trim();
+      if (!conversationId) return;
+      const visibleTarget = type === "group" ? {groupRoomId: conversationId} : {dmThreadId: conversationId};
+      if (!notificationTargetCurrentlyVisible(visibleTarget)) return;
+      const box = document.getElementById(type === "group" ? "kwc-group-messages" : "kwc-dm-messages");
+      if (!box || box.clientHeight <= 0) return;
+      const boxRect = box.getBoundingClientRect();
+      const ids = [];
+      readNotificationInbox().forEach(item => {
+        if (!item) return;
+        const itemConversation = String(type === "group" ? item.groupRoomId : item.dmThreadId || "").trim();
+        const messageId = String(type === "group" ? item.groupMessageId : item.dmMessageId || "").trim();
+        if (itemConversation !== conversationId) return;
+        // Older/fallback thread-list notifications may carry only the conversation
+        // id. They cannot be matched to one DOM message, so retire only that summary
+        // row once the exact conversation is visibly at its latest edge. Exact
+        // message notifications below still require their own target to be visible.
+        if (!messageId) {
+          if (privateMessageNearBottom(box) && !privateMessagesHaveAfter(type) && item.id) ids.push(String(item.id));
+          return;
+        }
+        // When auto-remove is disabled, already-read rows need no further action.
+        if (!notificationInboxRemoveReadItemsEnabled() && !notificationInboxItemUnread(item)) return;
+        const attr = type === "group" ? "data-group-message-id" : "data-dm-message-id";
+        const el = box.querySelector(`[${attr}="${cssEscapeValue(messageId)}"]`);
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        const overlap = Math.min(rect.bottom, boxRect.bottom) - Math.max(rect.top, boxRect.top);
+        const threshold = Math.min(24, Math.max(1, rect.height * 0.5));
+        if (overlap >= threshold && item.id) ids.push(String(item.id));
+      });
+      if (ids.length) consumeNotificationInboxItemIds(Array.from(new Set(ids))).catch(() => {});
+    }, 120);
   }
 
   function addNotificationInboxItem(item) {
     if (!authenticatedSession() || !state.userUuid) return;
-    item = item || {};
-    const now = Date.now();
-    const entry = {
-      id: String(item.id || ("n" + now + "-" + Math.random().toString(36).slice(2, 8))),
-      time: Number(item.time || now),
-      type: String(item.type || "notification"),
-      title: plainNotificationText(item.title || configuredNotificationTitle(), 120),
-      body: plainNotificationText(item.body || "", 240),
-      messageId: String(item.messageId || ""),
-      dmThreadId: String(item.dmThreadId || ""),
-      dmMessageId: String(item.dmMessageId || ""),
-      groupRoomId: String(item.groupRoomId || ""),
-      groupMessageId: String(item.groupMessageId || ""),
-      url: String(item.url || ""),
-      tag: String(item.tag || "")
+    const entry = normalizeNotificationInboxItem(item);
+    const sameStableTarget = x => {
+      if (!x) return false;
+      if (entry.messageId) return String(x.messageId || "") === String(entry.messageId);
+      if (entry.dmMessageId) return String(x.dmThreadId || "") === String(entry.dmThreadId) && String(x.dmMessageId || "") === String(entry.dmMessageId);
+      if (entry.groupMessageId) return String(x.groupRoomId || "") === String(entry.groupRoomId) && String(x.groupMessageId || "") === String(entry.groupMessageId);
+      return false;
     };
-    const items = readNotificationInbox().filter(x => !(entry.tag && x && x.tag === entry.tag && Math.abs(Number(x.time || 0) - entry.time) < 1500));
+    const items = readNotificationInbox().filter(x => {
+      if (sameStableTarget(x)) return false;
+      if (entry.messageId || entry.dmMessageId || entry.groupMessageId) return true;
+      return !(entry.tag && x && x.tag === entry.tag && Math.abs(Number(x.time || 0) - entry.time) < 1500);
+    });
     items.unshift(entry);
-    writeNotificationInbox(items);
+    state.notificationInboxItems = items.slice(0, 100);
+    state.notificationInboxLoaded = true;
     updateNotificationInboxButton();
+    mutateNotificationInbox("add", {
+      time: String(Math.max(0, Number(entry.time || 0) || 0)),
+      type: entry.type,
+      title: entry.title,
+      body: entry.body,
+      messageId: entry.messageId,
+      dmThreadId: entry.dmThreadId,
+      dmMessageId: entry.dmMessageId,
+      groupRoomId: entry.groupRoomId,
+      groupMessageId: entry.groupMessageId,
+      url: entry.url,
+      tag: entry.tag
+    }).catch(() => {});
   }
 
   function updateNotificationInboxButton() {
@@ -101,49 +384,31 @@
       badge.classList.add("kwc-hidden");
       return;
     }
-    const readAt = notificationInboxReadAt();
-    const unread = readNotificationInbox().filter(item => Number(item.time || 0) > readAt).length;
+    const unread = readNotificationInbox().filter(notificationInboxItemUnread).length;
     state.notificationInboxUnread = unread;
     badge.textContent = unread > 99 ? "99+" : String(unread);
     badge.classList.toggle("kwc-hidden", unread <= 0);
   }
 
-  function openNotificationInboxModal() {
-    if (!authenticatedSession() || !state.userUuid || guestChatHidden()) return;
-    const existing = document.querySelector(".kwc-notification-inbox-backdrop");
-    if (existing) existing.remove();
-    localStorage.setItem(NOTIFICATION_INBOX_READ_AT_KEY, String(Date.now()));
-    updateNotificationInboxButton();
+  function notificationInboxRowsHtml() {
     const items = readNotificationInbox();
-    const wrap = document.createElement("div");
-    wrap.className = "kwc-modal-backdrop kwc-user-prefs-backdrop kwc-notification-inbox-backdrop";
-    applyDetachedModalTheme(wrap);
-    const rows = items.length ? items.map(item => `
-      <button type="button" class="kwc-notification-row" data-message-id="${esc(item.messageId || "")}" data-dm-thread-id="${esc(item.dmThreadId || "")}" data-dm-message-id="${esc(item.dmMessageId || "")}" data-group-room-id="${esc(item.groupRoomId || "")}" data-group-message-id="${esc(item.groupMessageId || "")}" data-url="${esc(item.url || "")}">
+    return items.length ? items.map(item => `
+      <button type="button" class="kwc-notification-row${notificationInboxItemUnread(item) ? " kwc-notification-unread" : " kwc-notification-read"}" data-notification-id="${esc(item.id || "")}" data-message-id="${esc(item.messageId || "")}" data-dm-thread-id="${esc(item.dmThreadId || "")}" data-dm-message-id="${esc(item.dmMessageId || "")}" data-group-room-id="${esc(item.groupRoomId || "")}" data-group-message-id="${esc(item.groupMessageId || "")}" data-url="${esc(item.url || "")}" aria-label="${esc((notificationInboxItemUnread(item) ? t("notifications.unread", "Unread") + ": " : "") + (item.title || configuredNotificationTitle()))}">
         <span class="kwc-notification-row-title">${renderCustomEmojiTokens(item.title || configuredNotificationTitle(), false, true)}</span>
         ${item.body ? `<span class="kwc-notification-row-body">${renderCustomEmojiTokens(item.body, false, true)}</span>` : ""}
-        <span class="kwc-notification-row-time">${esc(formatMessageTime(Number(item.time || Date.now())))}</span>
+        <span class="kwc-notification-row-meta"><span class="kwc-notification-row-state">${esc(notificationInboxItemUnread(item) ? t("notifications.unread", "Unread") : t("notifications.read", "Read"))}</span><span class="kwc-notification-row-time">${esc(formatMessageTime(Number(item.time || Date.now())))}</span></span>
       </button>
     `).join("") : `<div class="kwc-dm-empty">${esc(t("notifications.empty", "No missed notifications."))}</div>`;
-    wrap.innerHTML = `
-      <div class="kwc-modal kwc-notification-inbox-modal">
-        <div class="kwc-modal-head"><h3>${esc(t("notifications.inbox", "Notification inbox"))}</h3><button class="kwc-button" id="kwc-notification-close">${esc(t("button.close", "Close"))}</button></div>
-        <div class="kwc-notification-list">${rows}</div>
-        <div class="kwc-notification-actions"><button class="kwc-button" id="kwc-notification-clear">${esc(t("notifications.clear", "Clear notifications"))}</button></div>
-      </div>
-    `;
-    document.body.appendChild(wrap);
+  }
+
+  function bindNotificationInboxRows(wrap) {
+    if (!wrap) return;
     installCustomEmojiImageRecovery(wrap);
     wrap.querySelectorAll(".kwc-notification-row-title, .kwc-notification-row-body").forEach(updateCustomEmojiOnlyClass);
-    wrap.querySelector("#kwc-notification-close").addEventListener("click", () => wrap.remove());
-    wrap.querySelector("#kwc-notification-clear").addEventListener("click", () => {
-      writeNotificationInbox([]);
-      updateNotificationInboxButton();
-      wrap.remove();
-    });
     wrap.querySelectorAll("[data-message-id]").forEach(btn => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         const nav = {
+          notificationId: btn.dataset.notificationId || "",
           messageId: btn.dataset.messageId || "",
           dmThreadId: btn.dataset.dmThreadId || "",
           dmMessageId: btn.dataset.dmMessageId || "",
@@ -152,8 +417,63 @@
           url: btn.dataset.url || ""
         };
         wrap.remove();
-        navigateFromNotification(nav);
+        const viewed = await navigateFromNotification(nav);
+        if (viewed && nav.notificationId) consumeNotificationInboxItemIds([nav.notificationId]).catch(() => {});
       });
+    });
+  }
+
+  function refreshOpenNotificationInboxModal(wrap) {
+    if (!wrap || !wrap.isConnected) return;
+    const list = wrap.querySelector(".kwc-notification-list");
+    if (!list) return;
+    list.innerHTML = notificationInboxRowsHtml();
+    bindNotificationInboxRows(wrap);
+  }
+
+  async function openNotificationInboxModal() {
+    if (!authenticatedSession() || !state.userUuid || guestChatHidden()) return;
+    await loadNotificationInboxState();
+    const existing = document.querySelector(".kwc-notification-inbox-backdrop");
+    if (existing) existing.remove();
+    const wrap = document.createElement("div");
+    wrap.className = "kwc-modal-backdrop kwc-user-prefs-backdrop kwc-notification-inbox-backdrop";
+    applyDetachedModalTheme(wrap);
+    wrap.innerHTML = `
+      <div class="kwc-modal kwc-notification-inbox-modal">
+        <div class="kwc-modal-head"><h3>${esc(t("notifications.inbox", "Notification inbox"))}</h3><button class="kwc-button" id="kwc-notification-close">${esc(t("button.close", "Close"))}</button></div>
+        <div class="kwc-notification-list">${notificationInboxRowsHtml()}</div>
+        <label class="kwc-notification-inbox-option">
+          <input id="kwc-notification-remove-after-view" type="checkbox" ${notificationInboxRemoveReadItemsEnabled() ? "checked" : ""}>
+          <span>${esc(t("preferences.notifyRemoveReadInboxItems", "Remove inbox notification after viewing its message"))}</span>
+        </label>
+        <div class="kwc-notification-actions">
+          <button class="kwc-button" id="kwc-notification-read-all">${esc(t("notifications.markAllRead", "Mark all read"))}</button>
+          <button class="kwc-button" id="kwc-notification-clear">${esc(t("notifications.clear", "Clear notifications"))}</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(wrap);
+    bindNotificationInboxRows(wrap);
+    wrap.querySelector("#kwc-notification-close").addEventListener("click", () => wrap.remove());
+    const removeAfterView = wrap.querySelector("#kwc-notification-remove-after-view");
+    if (removeAfterView) removeAfterView.addEventListener("change", () => {
+      setNotificationOption("removeReadInboxItems", removeAfterView.checked);
+    });
+    wrap.querySelector("#kwc-notification-read-all").addEventListener("click", () => {
+      const latest = readNotificationInbox().reduce((max, item) => Math.max(max, Number(item && item.time || 0) || 0), Date.now());
+      state.notificationInboxReadAt = latest;
+      state.notificationInboxItems = readNotificationInbox().map(item => item ? Object.assign({}, item, {read: true}) : item);
+      updateNotificationInboxButton();
+      refreshOpenNotificationInboxModal(wrap);
+      mutateNotificationInbox("read").catch(() => {});
+    });
+    wrap.querySelector("#kwc-notification-clear").addEventListener("click", () => {
+      state.notificationInboxItems = [];
+      state.notificationInboxReadAt = Date.now();
+      updateNotificationInboxButton();
+      wrap.remove();
+      mutateNotificationInbox("clear").catch(() => {});
     });
   }
 
@@ -252,9 +572,25 @@
 
   async function navigateFromNotification(value) {
     const nav = parseNotificationNavigation(value);
-    if (nav.dmThreadId) { await openDirectMessageNavigation(nav.dmThreadId, nav.dmMessageId); clearNotificationNavigationParams(); return; }
-    if (nav.groupRoomId) { await openGroupMessageNavigation(nav.groupRoomId, nav.groupMessageId); clearNotificationNavigationParams(); return; }
-    if (nav.messageId) { jumpToReplyTarget(nav.messageId); clearNotificationNavigationParams(); return; }
+    if (nav.dmThreadId) {
+      const viewed = await openDirectMessageNavigation(nav.dmThreadId, nav.dmMessageId);
+      clearNotificationNavigationParams();
+      if (viewed) await consumeNotificationInboxTargets({dmThreadId: nav.dmThreadId, dmMessageId: nav.dmMessageId});
+      return viewed;
+    }
+    if (nav.groupRoomId) {
+      const viewed = await openGroupMessageNavigation(nav.groupRoomId, nav.groupMessageId);
+      clearNotificationNavigationParams();
+      if (viewed) await consumeNotificationInboxTargets({groupRoomId: nav.groupRoomId, groupMessageId: nav.groupMessageId});
+      return viewed;
+    }
+    if (nav.messageId) {
+      const viewed = await jumpToReplyTarget(nav.messageId);
+      clearNotificationNavigationParams();
+      if (viewed) await consumeNotificationInboxTargets({messageId: nav.messageId});
+      return viewed;
+    }
+    return false;
   }
 
   function notificationNavigationUrl(options = {}) {
@@ -375,7 +711,10 @@
     // If this new key is absent, inherit the browser's previous Reply choice once.
     {name: "reactions", key: "kwc.notify.reactions", label: "notifyReactions", fallback: () => readStoredBool("kwc.notify.replies", notificationServerDefault("reactions"))},
     {name: "system", key: "kwc.notify.system", label: "notifySystem", fallback: () => notificationServerDefault("system")},
-    {name: "keywords", key: "kwc.notify.keywords", label: "notifyKeywords", fallback: () => notificationServerDefault("keywords")}
+    {name: "keywords", key: "kwc.notify.keywords", label: "notifyKeywords", fallback: () => notificationServerDefault("keywords")},
+    // Inbox lifecycle policy is account-wide and defaults ON. Unlike delivery
+    // categories it is not gated by server notification-type allowlists.
+    {name: "removeReadInboxItems", key: "kwc.notify.removeReadInboxItems", label: "notifyRemoveReadInboxItems", fallback: () => true}
   ];
 
   function browserNotificationServerAllows(name) {
@@ -431,10 +770,15 @@
     return NOTIFICATION_OPTION_DEFS.find(def => def.name === name) || null;
   }
 
+  function notificationOptionServerAllowed(name) {
+    if (name === "removeReadInboxItems") return true;
+    return notificationServerAllows(name);
+  }
+
   function notificationOption(name) {
     const def = notificationOptionDef(name);
     if (!def) return false;
-    if (!notificationServerAllows(name)) return false;
+    if (!notificationOptionServerAllowed(name)) return false;
     return readStoredBool(def.key, def.fallback());
   }
 
@@ -482,7 +826,7 @@
     if (name === "system") { setNotificationSystemMode(value ? "all" : "off"); return; }
     const def = notificationOptionDef(name);
     if (!def) return;
-    if (!notificationServerAllows(name)) {
+    if (!notificationOptionServerAllowed(name)) {
       writeStoredBool(def.key, false);
       return;
     }
@@ -494,12 +838,13 @@
     const out = {};
     NOTIFICATION_OPTION_DEFS.forEach(def => { out[def.name] = def.name === "system" ? notificationSystemMode() !== "off" : notificationOption(def.name); });
     out.systemMode = notificationSystemMode();
+    out.normalChatIdleMinutes = normalChatIdleMinutes();
     return out;
   }
 
   function currentNotificationOptionsAllowed() {
     const out = {};
-    NOTIFICATION_OPTION_DEFS.forEach(def => { out[def.name] = notificationServerAllows(def.name); });
+    NOTIFICATION_OPTION_DEFS.forEach(def => { out[def.name] = notificationOptionServerAllowed(def.name); });
     return out;
   }
 
@@ -614,7 +959,7 @@
   function notificationOptionsHtml(prefix, labels = {}) {
     const row = (name, fallback) => {
       const def = notificationOptionDef(name);
-      const allowed = notificationServerAllows(name);
+      const allowed = notificationOptionServerAllowed(name);
       const checked = notificationOption(name) ? " checked" : "";
       const disabled = allowed ? "" : " disabled";
       const title = allowed ? "" : ` title="${esc(labels.notifyDisabledByServer || "Disabled by server configuration.")}"`;
@@ -635,6 +980,7 @@
       : "";
     return `<div class="kwc-notify-options">
       ${row("normalChat", "Normal chat")}
+      ${normalChatIdleOptionsHtml(prefix)}
       ${row("dm", "DM")}
       ${row("groupChat", "Group chat")}
       ${typingRow}
@@ -648,6 +994,12 @@
 
   function bindNotificationOptionInputs(container, onChange) {
     if (!container) return;
+    container.querySelectorAll("[data-kwc-normal-chat-idle]").forEach(select => {
+      select.addEventListener("change", () => {
+        setNormalChatIdleMinutes(select.value);
+        if (typeof onChange === "function") onChange(currentNotificationOptions());
+      });
+    });
     container.querySelectorAll("[data-kwc-notify-system-mode]").forEach(select => {
       if (select.disabled) { select.value = "off"; return; }
       select.addEventListener("change", () => {
@@ -813,20 +1165,23 @@
   }
 
   function notificationViewStatePayload() {
-    return {
-      active: notificationHostActivelyViewed(),
-      dmThreadId: state.dmModalOpen && !state.dmAuditMode ? String(state.dmActiveThreadId || "") : "",
-      groupRoomId: state.groupModalOpen && !state.groupAuditMode ? String(state.groupActiveRoomId || "") : ""
-    };
+    const active = notificationHostActivelyViewed();
+    const dmThreadId = active && state.dmModalOpen && !state.dmAuditMode ? String(state.dmActiveThreadId || "") : "";
+    const groupRoomId = active && state.groupModalOpen && !state.groupAuditMode ? String(state.groupActiveRoomId || "") : "";
+    const publicChat = active && !dmThreadId && !groupRoomId && publicChatActuallyViewed();
+    if (publicChat) noteNormalChatViewed();
+    if (groupRoomId) resetGroupChatNotificationBurst(groupRoomId);
+    return {active, publicChat, dmThreadId, groupRoomId};
   }
 
   function activePrivateNotificationView() {
     const view = notificationViewStatePayload();
-    if (!view.active) return {active:false, dmThreadId:"", groupRoomId:""};
+    if (!view.active) return {active:false, publicChat:false, dmThreadId:"", groupRoomId:""};
     const dmThreadId = String(view.dmThreadId || "").trim();
     const groupRoomId = String(view.groupRoomId || "").trim();
-    if (!dmThreadId && !groupRoomId) return {active:false, dmThreadId:"", groupRoomId:""};
-    return {active:true, dmThreadId, groupRoomId};
+    const publicChat = view.publicChat === true && !dmThreadId && !groupRoomId;
+    if (!dmThreadId && !groupRoomId && !publicChat) return {active:false, publicChat:false, dmThreadId:"", groupRoomId:""};
+    return {active:true, publicChat, dmThreadId, groupRoomId};
   }
 
   // 현재 탭의 private-view attention 상태를 서버 heartbeat로 보낸다. 이 정보는 같은 계정의 다른 기기 Push까지 억제할 수 있으므로 짧은 TTL의 일시 상태로만 취급한다.
@@ -841,10 +1196,11 @@
     const view = activePrivateNotificationView();
     if (overrideActive === false) {
       view.active = false;
+      view.publicChat = false;
       view.dmThreadId = "";
       view.groupRoomId = "";
     }
-    const signature = [view.active ? "1" : "0", view.dmThreadId || "", view.groupRoomId || ""].join("|");
+    const signature = [view.active ? "1" : "0", view.publicChat ? "1" : "0", view.dmThreadId || "", view.groupRoomId || ""].join("|");
     const now = Date.now();
     if (!force && signature === webPushViewLastSignature && now - webPushViewLastSentAt < WEB_PUSH_VIEW_HEARTBEAT_MS - 250) {
       return Promise.resolve(true);
@@ -857,6 +1213,7 @@
         deviceId: webPushDeviceId(),
         clientId: webPushViewClientId,
         active: view.active === true,
+        publicChat: view.publicChat === true,
         dmThreadId: view.dmThreadId || "",
         groupRoomId: view.groupRoomId || ""
       }),
@@ -931,14 +1288,21 @@
     addEntries(group, data && data.groupRooms);
     state.notificationAccountDmViews = dm;
     state.notificationAccountGroupViews = group;
+    const serverPublicExpiresAt = Number(data && data.publicChatExpiresAt || 0);
+    state.notificationAccountPublicViewExpiresAt = Number.isFinite(serverPublicExpiresAt) && serverPublicExpiresAt > 0
+      ? (hasServerClock ? now + Math.max(0, serverPublicExpiresAt - serverTime) : serverPublicExpiresAt)
+      : 0;
   }
 
   function accountNotificationTargetActivelyViewed(options = {}) {
     if (notificationTargetCurrentlyVisible(options)) return true;
-    // Public-chat visibility is intentionally local to this browser. The server
-    // account-wide active-view cache remains private-conversation-only.
-    if (options.publicChat === true) return false;
     const now = Date.now();
+    if (options.publicChat === true) {
+      const expiresAt = Number(state.notificationAccountPublicViewExpiresAt || 0);
+      if (Number.isFinite(expiresAt) && expiresAt > now) return true;
+      state.notificationAccountPublicViewExpiresAt = 0;
+      return false;
+    }
     const lookup = (map, id) => {
       if (!map || !id) return false;
       const expiresAt = Number(map.get(id) || 0);
@@ -955,6 +1319,83 @@
     return false;
   }
 
+  const NORMAL_CHAT_IDLE_MINUTES_KEY = "kwc.notify.normalChatIdleMinutes";
+  const NORMAL_CHAT_IDLE_CHOICES = [15, 30, 60, 120];
+  const GROUP_CHAT_BURST_LIMIT = 3;
+  const groupChatExternalBurstCounts = new Map();
+  let normalChatLastViewedAt = Date.now();
+  let normalChatIdleAlertSent = false;
+
+  function normalizeNormalChatIdleMinutes(value) {
+    const n = Number(value);
+    return NORMAL_CHAT_IDLE_CHOICES.includes(n) ? n : 30;
+  }
+
+  function normalChatIdleMinutes() {
+    try {
+      const stored = localStorage.getItem(NORMAL_CHAT_IDLE_MINUTES_KEY);
+      return normalizeNormalChatIdleMinutes(stored == null ? 30 : stored);
+    } catch (_) {
+      return 30;
+    }
+  }
+
+  function setNormalChatIdleMinutes(value) {
+    const minutes = normalizeNormalChatIdleMinutes(value);
+    try { localStorage.setItem(NORMAL_CHAT_IDLE_MINUTES_KEY, String(minutes)); } catch (_) {}
+    scheduleAccountNotificationPreferencesSave();
+    return minutes;
+  }
+
+  function publicChatActuallyViewed() {
+    if (!notificationHostActivelyViewed() || state.minimized || guestChatHidden()) return false;
+    if (state.dmModalOpen || state.groupModalOpen) return false;
+    if (document.querySelector(".kwc-modal-backdrop")) return false;
+    const box = document.getElementById("kwc-messages");
+    return !!box && box.clientHeight > 0;
+  }
+
+  function noteNormalChatViewed() {
+    if (!publicChatActuallyViewed()) return false;
+    normalChatLastViewedAt = Date.now();
+    normalChatIdleAlertSent = false;
+    return true;
+  }
+
+  function normalChatIdleNotificationAllowed() {
+    if (publicChatActuallyViewed()) {
+      noteNormalChatViewed();
+      return false;
+    }
+    if (normalChatIdleAlertSent) return false;
+    const idleMs = normalChatIdleMinutes() * 60_000;
+    if (Date.now() - Number(normalChatLastViewedAt || 0) < idleMs) return false;
+    normalChatIdleAlertSent = true;
+    return true;
+  }
+
+  function resetGroupChatNotificationBurst(roomId) {
+    const id = String(roomId || "").trim();
+    if (id) groupChatExternalBurstCounts.delete(id);
+  }
+
+  function groupChatExternalBurstAllowed(roomId) {
+    const id = String(roomId || "").trim();
+    if (!id) return true;
+    const current = Math.max(0, Number(groupChatExternalBurstCounts.get(id) || 0));
+    if (current >= GROUP_CHAT_BURST_LIMIT) return false;
+    groupChatExternalBurstCounts.set(id, current + 1);
+    return true;
+  }
+
+  function normalChatIdleOptionsHtml(prefix = "kwc-notify") {
+    const current = normalChatIdleMinutes();
+    const optionLabel = value => value < 60
+      ? fmt("preferences.notifyNormalChatIdleMinutesOption", "{minutes} min", {minutes:value})
+      : fmt("preferences.notifyNormalChatIdleHoursOption", "{hours} hr", {hours:value / 60});
+    return `<label class="kwc-notify-option kwc-notify-sub-option"><span>${esc(t("preferences.notifyNormalChatIdleAfter", "Normal chat alert after not viewing for"))}</span><select id="${prefix}-normal-chat-idle" data-kwc-normal-chat-idle>${NORMAL_CHAT_IDLE_CHOICES.map(value => `<option value="${value}"${value === current ? " selected" : ""}>${esc(optionLabel(value))}</option>`).join("")}</select></label>`;
+  }
+
   function attentionNeededForNotification(force = false) {
     if (force) return true;
     if (!state.browserNotificationsOnlyWhenHidden) return true;
@@ -964,12 +1405,16 @@
   }
 
   function showBrowserNotification(title, body, options = {}) {
-    if (!state.browserNotificationsEnabled || !notificationsEnabledLocal()) return false;
     if (options.force !== true && accountNotificationTargetActivelyViewed(options)) return false;
     const finalTitle = title || configuredNotificationTitle();
     const finalBody = String(body || "");
     const navUrl = options.url || notificationNavigationUrl(options);
-    if (options.store !== false) addNotificationInboxItem({title: finalTitle, body: finalBody, type: options.type || "notification", tag: options.tag || "", messageId: options.messageId || "", dmThreadId: options.dmThreadId || "", dmMessageId: options.dmMessageId || "", groupRoomId: options.groupRoomId || "", groupMessageId: options.groupMessageId || "", url: navUrl || ""});
+    // The in-chat inbox is account state, not a browser-permission side effect.
+    // Every connected client may observe the same eligible event; the server
+    // deduplicates it and broadcasts one canonical inbox/read state to all devices.
+    if (options.store !== false) addNotificationInboxItem({title: finalTitle, body: finalBody, time: options.time || Date.now(), type: options.type || "notification", tag: options.tag || "", messageId: options.messageId || "", dmThreadId: options.dmThreadId || "", dmMessageId: options.dmMessageId || "", groupRoomId: options.groupRoomId || "", groupMessageId: options.groupMessageId || "", url: navUrl || ""});
+    if (options.external === false) return false;
+    if (!state.browserNotificationsEnabled || !notificationsEnabledLocal()) return false;
     // When this browser has an active Web Push subscription, the push service is
     // the single OS-notification path. Keep the in-chat inbox entry but suppress
     // the page Notification API copy so the same keyword/message cannot ring twice.
@@ -1042,7 +1487,7 @@
     // complete real username. Never treat an unprefixed name as a mention.
     const name = plainMinecraftName(String(state.username || "")).trim();
     if (!name) return false;
-    return String(msg.message || "").toLowerCase().includes("@" + name.toLowerCase());
+    return String(msg.message || msg.body || "").toLowerCase().includes("@" + name.toLowerCase());
   }
 
   function messageRepliesToCurrentUser(msg) {
@@ -1073,7 +1518,7 @@
     // controls the browser/in-chat notification path, while the same preference
     // is synchronized to background Web Push subscriptions server-side.
     if (!browserNotificationOption("reactions")) return;
-    showBrowserNotification(title, body, {type:"reaction", tag, messageId});
+    showBrowserNotification(title, body, {type:"reaction", tag, messageId, time: data.time || data.createdAt || Date.now()});
   }
 
   function maybeNotifyChatMessage(msg) {
@@ -1088,12 +1533,12 @@
     const systemAllowed = !system || systemNotificationAllowedForMessage(msg);
     const keyword = systemAllowed ? notificationKeywordMatch(sender + " " + body) : "";
     if (keyword && browserNotificationOption("keywords")) {
-      showBrowserNotification(keywordNotificationTitle(keyword), (system ? configuredNotificationTitle() : sender) + (body ? ": " + body : ""), {tag: "kwc-keyword-" + keyword, type: "keyword", messageId: msg.id || ""});
+      showBrowserNotification(keywordNotificationTitle(keyword), (system ? configuredNotificationTitle() : sender) + (body ? ": " + body : ""), {tag: "kwc-keyword-" + keyword, type: "keyword", messageId: msg.id || "", time: msg.time || msg.timestamp || msg.createdAt || Date.now()});
       return;
     }
     const replyToMe = messageRepliesToCurrentUser(msg);
     if (!system && replyToMe && browserNotificationOption("replies")) {
-      showBrowserNotification(replyNotificationTitle(sender), body, {tag: "kwc-reply-" + String(msg.replyToId || msg.id || ""), type: "reply", messageId: msg.id || ""});
+      showBrowserNotification(replyNotificationTitle(sender), body, {tag: "kwc-reply-" + String(msg.replyToId || msg.id || ""), type: "reply", messageId: msg.id || "", time: msg.time || msg.timestamp || msg.createdAt || Date.now()});
       return;
     }
     const mention = messageMentionsCurrentUser(msg);
@@ -1103,8 +1548,9 @@
       if (!browserNotificationOption("mentions")) return;
     } else {
       if (!browserNotificationOption("normalChat")) return;
+      if (!normalChatIdleNotificationAllowed()) return;
     }
-    showBrowserNotification(system ? configuredNotificationTitle() : sender, body, {tag: system ? "kwc-system" : "kwc-chat", type: system ? "system" : (mention ? "mention" : "chat"), messageId: msg.id || ""});
+    showBrowserNotification(system ? configuredNotificationTitle() : sender, body, {tag: system ? "kwc-system" : "kwc-chat", type: system ? "system" : (mention ? "mention" : "chat"), messageId: msg.id || "", publicChat: !system, time: msg.time || msg.timestamp || msg.createdAt || Date.now()});
   }
 
   function maybeNotifyDirectMessage(message, threadId) {
@@ -1118,11 +1564,11 @@
     const body = plainNotificationText(message.body || "", 180);
     const keyword = notificationKeywordMatch(sender + " " + body);
     if (keyword && browserNotificationOption("keywords")) {
-      showBrowserNotification(keywordNotificationTitle(keyword), t("dm.title", "Messages") + ": " + sender + (body ? " · " + body : ""), {tag: "kwc-keyword-" + keyword, type: "keyword", dmThreadId: threadId || message.threadId || "", dmMessageId: message.id || ""});
+      showBrowserNotification(keywordNotificationTitle(keyword), t("dm.title", "Messages") + ": " + sender + (body ? " · " + body : ""), {tag: "kwc-keyword-" + keyword, type: "keyword", dmThreadId: threadId || message.threadId || "", dmMessageId: message.id || "", time: message.time || message.createdAt || Date.now()});
       return;
     }
     if (!browserNotificationOption("dm")) return;
-    showBrowserNotification(t("dm.title", "Messages") + ": " + sender, body, {tag: "kwc-dm-" + String(threadId || message.threadId || ""), dmThreadId: threadId || message.threadId || "", dmMessageId: message.id || ""});
+    showBrowserNotification(t("dm.title", "Messages") + ": " + sender, body, {tag: "kwc-dm-" + String(threadId || message.threadId || ""), dmThreadId: threadId || message.threadId || "", dmMessageId: message.id || "", time: message.time || message.createdAt || Date.now()});
   }
 
   function maybeNotifyDirectThread(thread) {
@@ -1133,11 +1579,11 @@
     const body = plainNotificationText(thread.lastMessage || "", 180);
     const keyword = notificationKeywordMatch(sender + " " + body);
     if (keyword && browserNotificationOption("keywords")) {
-      showBrowserNotification(keywordNotificationTitle(keyword), t("dm.title", "Messages") + ": " + sender + (body ? " · " + body : ""), {tag: "kwc-keyword-" + keyword, type: "keyword", dmThreadId: thread.id || ""});
+      showBrowserNotification(keywordNotificationTitle(keyword), t("dm.title", "Messages") + ": " + sender + (body ? " · " + body : ""), {tag: "kwc-keyword-" + keyword, type: "keyword", dmThreadId: thread.id || "", dmMessageId: thread.lastMessageId || "", time: thread.updatedAt || Date.now()});
       return;
     }
     if (!browserNotificationOption("dm")) return;
-    showBrowserNotification(t("dm.title", "Messages") + ": " + sender, body, {tag: "kwc-dm-" + String(thread.id || ""), dmThreadId: thread.id || ""});
+    showBrowserNotification(t("dm.title", "Messages") + ": " + sender, body, {tag: "kwc-dm-" + String(thread.id || ""), dmThreadId: thread.id || "", dmMessageId: thread.lastMessageId || "", time: thread.updatedAt || Date.now()});
   }
 
   function maybeNotifyGroupRoom(room) {
@@ -1147,18 +1593,22 @@
     const body = plainNotificationText(room.lastMessage || "", 180);
     const keyword = notificationKeywordMatch(roomName + " " + body);
     if (keyword && browserNotificationOption("keywords")) {
-      showBrowserNotification(keywordNotificationTitle(keyword), roomName + (body ? " · " + body : ""), {tag: "kwc-keyword-" + keyword, type: "keyword", groupRoomId: room.id || ""});
+      showBrowserNotification(keywordNotificationTitle(keyword), roomName + (body ? " · " + body : ""), {tag: "kwc-keyword-" + keyword, type: "keyword", groupRoomId: room.id || "", groupMessageId: room.lastMessageId || "", time: room.updatedAt || Date.now()});
       return;
     }
     if (!browserNotificationOption("groupChat")) return;
-    showBrowserNotification(roomName, body, {tag: "kwc-group-" + String(room.id || ""), groupRoomId: room.id || ""});
+    const external = groupChatExternalBurstAllowed(String(room.id || ""));
+    showBrowserNotification(roomName, body, {tag: "kwc-group-" + String(room.id || ""), groupRoomId: room.id || "", groupMessageId: room.lastMessageId || "", time: room.updatedAt || Date.now(), external});
   }
 
   function maybeNotifyGroupMessage(message, room) {
     if (!message) return;
     if (isPersonallyBlockedMessage(message)) return;
     const roomId = String(room && room.id || message.roomId || "").trim();
-    if (accountNotificationTargetActivelyViewed({groupRoomId: roomId})) return;
+    if (accountNotificationTargetActivelyViewed({groupRoomId: roomId})) {
+      resetGroupChatNotificationBurst(roomId);
+      return;
+    }
     const messageId = String(message.id || "").trim();
     const notificationKey = roomId && messageId ? roomId + ":" + messageId : "";
     if (notificationKey) {
@@ -1178,11 +1628,22 @@
     const body = plainNotificationText(membershipEvent ? groupMembershipEventText(message) : (message.body || ""), 180);
     const keyword = notificationKeywordMatch(roomName + " " + sender + " " + body);
     if (keyword && browserNotificationOption("keywords")) {
-      showBrowserNotification(keywordNotificationTitle(keyword), membershipEvent ? (roomName + (body ? " · " + body : "")) : (roomName + (sender ? " · " + sender : "") + (body ? " · " + body : "")), {tag: "kwc-keyword-" + keyword, type: "keyword", groupRoomId: roomId, groupMessageId: message.id || ""});
+      showBrowserNotification(keywordNotificationTitle(keyword), membershipEvent ? (roomName + (body ? " · " + body : "")) : (roomName + (sender ? " · " + sender : "") + (body ? " · " + body : "")), {tag: "kwc-keyword-" + keyword, type: "keyword", groupRoomId: roomId, groupMessageId: message.id || "", time: message.time || message.createdAt || Date.now()});
+      return;
+    }
+    const replyToMe = message.replyToMe === true || messageRepliesToCurrentUser(message);
+    if (!membershipEvent && replyToMe && browserNotificationOption("replies")) {
+      showBrowserNotification(replyNotificationTitle(sender || roomName), body, {tag: "kwc-group-reply-" + roomId + "-" + String(message.id || ""), type: "reply", groupRoomId: roomId, groupMessageId: message.id || "", time: message.time || message.createdAt || Date.now()});
+      return;
+    }
+    const mention = !membershipEvent && messageMentionsCurrentUser(message);
+    if (mention && browserNotificationOption("mentions")) {
+      showBrowserNotification(roomName + (sender ? " · " + sender : ""), body, {tag: "kwc-group-mention-" + roomId + "-" + String(message.id || ""), type: "mention", groupRoomId: roomId, groupMessageId: message.id || "", time: message.time || message.createdAt || Date.now()});
       return;
     }
     if (!browserNotificationOption("groupChat")) return;
-    showBrowserNotification(membershipEvent ? roomName : (roomName + (sender ? " · " + sender : "")), body, {tag: "kwc-group-" + roomId, groupRoomId: roomId, groupMessageId: message.id || ""});
+    const external = groupChatExternalBurstAllowed(roomId);
+    showBrowserNotification(membershipEvent ? roomName : (roomName + (sender ? " · " + sender : "")), body, {tag: "kwc-group-" + roomId, groupRoomId: roomId, groupMessageId: message.id || "", time: message.time || message.createdAt || Date.now(), external});
   }
 
   function base64UrlToUint8Array(value) {
@@ -1464,6 +1925,7 @@
         p256dh: json.keys && json.keys.p256dh || "",
         auth: json.keys && json.keys.auth || "",
         notifyNormalChat: opts.normalChat === true,
+        normalChatIdleMinutes: normalChatIdleMinutes(),
         notifyDm: opts.dm === true,
         notifyGroupChat: opts.groupChat === true,
         notifyMentions: opts.mentions === true,
@@ -1532,6 +1994,7 @@
     const opts = currentNotificationOptions();
     return {
             normalChat: opts.normalChat === true,
+      normalChatIdleMinutes: normalChatIdleMinutes(),
       dm: opts.dm === true,
       groupChat: opts.groupChat === true,
       mentions: opts.mentions === true,
@@ -1539,6 +2002,7 @@
       reactions: opts.reactions === true,
       systemMode: opts.systemMode || (opts.system === true ? "all" : "off"),
       keywords: opts.keywords === true,
+      removeReadInboxItems: opts.removeReadInboxItems !== false,
       keywordText: notificationKeywordsText()
     };
   }
@@ -1575,7 +2039,8 @@
       state.applyingAccountNotificationPreferences = true;
       try {
         setNotificationSystemMode(prefs.systemMode || (prefs.system === false ? "off" : "all"));
-        ["normalChat", "dm", "groupChat", "mentions", "replies", "reactions", "keywords"].forEach(name => {
+        if (Object.prototype.hasOwnProperty.call(prefs, "normalChatIdleMinutes")) setNormalChatIdleMinutes(prefs.normalChatIdleMinutes);
+        ["normalChat", "dm", "groupChat", "mentions", "replies", "reactions", "keywords", "removeReadInboxItems"].forEach(name => {
           if (Object.prototype.hasOwnProperty.call(prefs, name)) setNotificationOption(name, prefs[name] === true);
         });
         if (Object.prototype.hasOwnProperty.call(prefs, "keywordText")) setNotificationKeywordsText(prefs.keywordText || "");
@@ -1800,6 +2265,7 @@
         notifySystemJoinLeave: t("preferences.notifySystemJoinLeave", "Join/leave only"),
         notifySystemOff: t("preferences.notifySystemOff", "Off"),
         notifyKeywords: t("preferences.notifyKeywords", "Keyword alerts"),
+        notifyRemoveReadInboxItems: t("preferences.notifyRemoveReadInboxItems", "Remove inbox notification after viewing its message"),
         notifyKeywordsList: t("preferences.notifyKeywordsList", "Keyword alert words"),
         notifyKeywordsHelp: t("preferences.notifyKeywordsHelp", "Comma or line separated. Signed-in users share this keyword list across their KWC account and all registered Web Push devices."),
         notifyKeywordsApply: t("preferences.notifyKeywordsApply", "Apply keywords"),

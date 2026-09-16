@@ -202,6 +202,7 @@
     dmReplyJumpLastCenteredScrollTop: NaN,
     dmReplyJumpStabilizeTimer: null,
     dmMessagesHasMore: false,
+    dmMessagesHasAfter: false,
     dmMessagesLoading: false,
     dmBottomRetryInFlight: false,
     dmLastBottomRetryAt: 0,
@@ -258,6 +259,7 @@
     groupReplyJumpLastCenteredScrollTop: NaN,
     groupReplyJumpStabilizeTimer: null,
     groupMessagesHasMore: false,
+    groupMessagesHasAfter: false,
     groupMessagesLoading: false,
     groupBottomRetryInFlight: false,
     groupLastBottomRetryAt: 0,
@@ -268,6 +270,10 @@
     groupScrollbarDragActive: false,
     groupScrollbarDragLastX: null,
     groupScrollbarDragLastY: null,
+
+    // A focused mobile editor temporarily owns viewport/scroll anchoring.
+    // Do not persist keyboard-shrunken scroll coordinates as the durable chat view.
+    mobileKeyboardViewportActive: false,
 
     archiveSelection: null,
     archiveSelectionHandler: null,
@@ -451,8 +457,14 @@
     accountProfiles: [],
     accountProfilesLoading: false,
     notificationInboxUnread: 0,
+    notificationInboxItems: [],
+    notificationInboxReadAt: 0,
+    notificationInboxRevision: 0,
+    notificationInboxLoaded: false,
+    notificationInboxSyncInFlight: false,
     notificationAccountDmViews: new Map(),
-    notificationAccountGroupViews: new Map()
+    notificationAccountGroupViews: new Map(),
+    notificationAccountPublicViewExpiresAt: 0
   };
 
   function presentationCapabilities() {
@@ -3549,17 +3561,17 @@
 
   async function jumpToReplyTarget(id) {
     id = String(id || "");
-    if (!id) return;
+    if (!id) return false;
     state.replyJumpTargetId = id;
-    if (scrollToMessageId(id, {lockMs: 2200})) return;
+    if (scrollToMessageId(id, {lockMs: 2200})) return true;
 
     const generation = beginReplyJumpLock(3200);
     try {
       const data = await api(`/history/around?id=${encodeURIComponent(id)}&before=40&after=40`, {timeoutMs: 15000});
-      if (state.replyJumpGeneration !== generation) return;
+      if (state.replyJumpGeneration !== generation) return false;
       if (!data || !data.ok || !Array.isArray(data.messages) || !data.messages.length) {
         alert(t("reply.notFound", "The referenced message could not be found."));
-        return;
+        return false;
       }
       extendReplyJumpLock(2600);
       state.messages = [];
@@ -3575,11 +3587,13 @@
 
       if (!renderReplyJumpFocusedRange(id, generation, {reason: "reply-jump-around"})) {
         alert(t("reply.notFound", "The referenced message could not be found."));
-        return;
+        return false;
       }
       stabilizeReplyJumpTarget(id, generation, {lockMs: 1000, delays: [0, 50, 120, 260, 520]});
+      return true;
     } catch (e) {
       if (state.replyJumpGeneration === generation) alert(t("reply.notFound", "The referenced message could not be found."));
+      return false;
     }
   }
 
@@ -4444,14 +4458,29 @@
     return false;
   }
 
+  // Return the actually visible viewport for mobile keyboard/layout work.
+  // Some mobile browsers shrink VisualViewport, some shrink innerHeight/clientHeight,
+  // and some update more than one of them at different points in the keyboard animation.
+  // Prefer the smallest positive geometry instead of assuming one API is authoritative.
+  function mobileVisibleViewportRect(targetWindow = window) {
+    try {
+      const viewport = targetWindow.visualViewport || null;
+      const doc = targetWindow.document && targetWindow.document.documentElement ? targetWindow.document.documentElement : {};
+      const positive = values => values.map(value => Number(value || 0)).filter(value => Number.isFinite(value) && value > 0);
+      const widths = positive([viewport && viewport.width, targetWindow.innerWidth, doc.clientWidth]);
+      const heights = positive([viewport && viewport.height, targetWindow.innerHeight, doc.clientHeight]);
+      const width = Math.max(1, Math.round(widths.length ? Math.min(...widths) : 1));
+      const height = Math.max(1, Math.round(heights.length ? Math.min(...heights) : 1));
+      const left = Math.max(0, Math.round(Number(viewport && viewport.offsetLeft) || 0));
+      const top = Math.max(0, Math.round(Number(viewport && viewport.offsetTop) || 0));
+      return {left, top, width, height};
+    } catch (_) {
+      return {left:0, top:0, width:Math.max(1, Number(window.innerWidth) || 1), height:Math.max(1, Number(window.innerHeight) || 1)};
+    }
+  }
+
   function standaloneMobileViewportRect() {
-    const viewport = window.visualViewport || null;
-    const doc = document.documentElement || {};
-    const width = Math.max(1, Math.round(Number(viewport && viewport.width) || Number(window.innerWidth) || Number(doc.clientWidth) || 1));
-    const height = Math.max(1, Math.round(Number(viewport && viewport.height) || Number(window.innerHeight) || Number(doc.clientHeight) || 1));
-    const left = Math.round(Number(viewport && viewport.offsetLeft) || 0);
-    const top = Math.round(Number(viewport && viewport.offsetTop) || 0);
-    return {left, top, width, height};
+    return mobileVisibleViewportRect(window);
   }
 
   function mobileKeyboardEnvironment() {
@@ -4476,33 +4505,169 @@
     if (window.__kwcMobileKeyboardViewportGuardInstalled || !mobileKeyboardEnvironment()) return;
     window.__kwcMobileKeyboardViewportGuardInstalled = true;
     let editing = false;
-    let followedBottom = false;
+    let keyboardChatSession = null;
+    let keyboardUserScrollIntentUntil = 0;
+    let keyboardSessionRebaseTimer = null;
     let frameRestore = null;
     const frameProps = ["position","left","top","right","bottom","width","height","max-width","max-height","transform"];
 
-    const publicMessagesAtBottom = () => {
-      const box = document.getElementById("kwc-messages");
-      if (!box) return false;
-      return Math.max(0, box.scrollHeight - box.clientHeight - box.scrollTop) <= 48;
+    const keyboardChatContextFor = element => {
+      if (!element || !element.closest) return {type:"public", conversationId:"", box:document.getElementById("kwc-messages")};
+      if (element.closest('[data-kwc-live-conversation="group"]') || element.id === "kwc-group-input") {
+        return {type:"group", conversationId:String(state.groupActiveRoomId || ""), box:document.getElementById("kwc-group-messages")};
+      }
+      if (element.closest('[data-kwc-live-conversation="dm"]') || element.id === "kwc-dm-input") {
+        return {type:"dm", conversationId:String(state.dmActiveThreadId || ""), box:document.getElementById("kwc-dm-messages")};
+      }
+      return {type:"public", conversationId:"", box:document.getElementById("kwc-messages")};
     };
-    const restoreBottom = () => {
-      if (!followedBottom) return;
-      const box = document.getElementById("kwc-messages");
-      if (!box) return;
-      const apply = () => { if (followedBottom && box.isConnected) box.scrollTop = box.scrollHeight; };
-      apply(); setTimeout(apply, 80); setTimeout(apply, 260);
+
+    const captureKeyboardChatAnchor = context => {
+      let anchor = null;
+      try {
+        anchor = typeof captureChatViewAnchor === "function"
+          ? captureChatViewAnchor(context.type)
+          : null;
+      } catch (_) {}
+      if (!anchor) {
+        const box = context.box;
+        const gap = box ? Math.max(0, Number(box.scrollHeight || 0) - Number(box.clientHeight || 0) - Number(box.scrollTop || 0)) : 0;
+        anchor = {messageId:"", offset:0, atBottom:gap <= 48};
+      }
+      return Object.assign({}, anchor);
+    };
+
+    const captureKeyboardChatSession = element => {
+      const context = keyboardChatContextFor(element);
+      const anchor = captureKeyboardChatAnchor(context);
+      return {type:context.type, conversationId:context.conversationId, box:context.box, anchor, atBottom:anchor.atBottom === true};
+    };
+
+    const keyboardSessionContext = session => {
+      if (!session) return null;
+      const type = session.type === "group" || session.type === "dm" ? session.type : "public";
+      const box = document.getElementById(type === "group" ? "kwc-group-messages" : type === "dm" ? "kwc-dm-messages" : "kwc-messages");
+      return {type, conversationId:String(session.conversationId || ""), box};
+    };
+
+    // A keyboard session follows the bottom only while the user still intends to
+    // follow it. R7 captured atBottom once on focus and kept that value forever,
+    // so after an explicit latest jump any later viewport sync could drag a user
+    // back down even after they had manually scrolled up. Rebase the session on
+    // real user scrolling; programmatic layout/keyboard corrections do not call
+    // this path.
+    const rebaseKeyboardChatSession = (typeHint = "") => {
+      const session = keyboardChatSession;
+      if (!session) return false;
+      if (typeHint && String(typeHint) !== String(session.type)) return false;
+      const context = keyboardSessionContext(session);
+      if (!context || !context.box || !context.box.isConnected) return false;
+      const anchor = captureKeyboardChatAnchor(context);
+      session.box = context.box;
+      session.anchor = anchor;
+      session.atBottom = anchor.atBottom === true;
+      if (session.type === "public" && !session.atBottom) state.autoFollowLatest = false;
+      return true;
+    };
+
+    const scheduleKeyboardChatSessionRebase = () => {
+      if (!editing || !keyboardChatSession) return;
+      clearTimeout(keyboardSessionRebaseTimer);
+      const run = () => {
+        if (editing && keyboardChatSession) rebaseKeyboardChatSession();
+      };
+      requestAnimationFrame(run);
+      keyboardSessionRebaseTimer = setTimeout(run, 70);
+    };
+
+    // Explicit latest navigation is allowed to make bottom-follow the new
+    // keyboard-session baseline. A later manual scroll will rebase it again.
+    window.__kwcMobileKeyboardAdoptChatPosition = type => rebaseKeyboardChatSession(String(type || ""));
+
+    const markKeyboardUserScrollIntent = event => {
+      const session = keyboardChatSession;
+      if (!editing || !session) return;
+      const context = keyboardSessionContext(session);
+      const box = context && context.box;
+      const target = event && event.target;
+      if (!box || !target || !(target === box || (box.contains && box.contains(target)))) return;
+      keyboardUserScrollIntentUntil = Date.now() + 1200;
+      scheduleKeyboardChatSessionRebase();
+    };
+
+    const keyboardScrollCapture = event => {
+      if (!editing || !keyboardChatSession || Date.now() > keyboardUserScrollIntentUntil) return;
+      const context = keyboardSessionContext(keyboardChatSession);
+      if (context && context.box && event && event.target === context.box) scheduleKeyboardChatSessionRebase();
+    };
+
+    document.addEventListener("wheel", markKeyboardUserScrollIntent, {capture:true, passive:true});
+    document.addEventListener("touchmove", markKeyboardUserScrollIntent, {capture:true, passive:true});
+    document.addEventListener("scroll", keyboardScrollCapture, true);
+    document.addEventListener("keydown", event => {
+      if (["ArrowUp","ArrowDown","PageUp","PageDown","Home","End"," "].includes(event.key)) markKeyboardUserScrollIntent(event);
+    }, true);
+
+    const restoreKeyboardChatPosition = () => {
+      const session = keyboardChatSession;
+      if (!session) return;
+      const context = keyboardChatContextFor(document.activeElement);
+      const box = (context.type === session.type && context.box) || session.box;
+      if (!box || !box.isConnected) return;
+      const apply = () => {
+        if (!keyboardChatSession || !box.isConnected) return;
+        if (session.atBottom) {
+          if (session.type === "public" && typeof stickToBottomStable === "function") stickToBottomStable(box);
+          else box.scrollTop = box.scrollHeight;
+          try {
+            const editor = document.activeElement;
+            if (editing && mobileKeyboardEditable(editor) && editor.scrollIntoView) editor.scrollIntoView({block:"nearest", inline:"nearest"});
+          } catch (_) {}
+          return;
+        }
+        try {
+          if (typeof restoreChatViewAnchorNow === "function") restoreChatViewAnchorNow(session.type, session.anchor);
+        } catch (_) {}
+      };
+      apply();
+      requestAnimationFrame(apply);
+      setTimeout(apply, 80);
+      setTimeout(apply, 260);
     };
     const rememberFrame = frame => {
       if (frameRestore) return;
-      frameRestore = {};
-      for (const prop of frameProps) frameRestore[prop] = {value:frame.style.getPropertyValue(prop), priority:frame.style.getPropertyPriority(prop)};
+      const rect = frame && typeof frame.getBoundingClientRect === "function" ? frame.getBoundingClientRect() : null;
+      frameRestore = {
+        rect: rect ? {left:Number(rect.left)||0, top:Number(rect.top)||0, width:Math.max(1, Number(rect.width)||1), height:Math.max(1, Number(rect.height)||1)} : null,
+        styles: {}
+      };
+      for (const prop of frameProps) frameRestore.styles[prop] = {value:frame.style.getPropertyValue(prop), priority:frame.style.getPropertyPriority(prop)};
+    };
+    const fitRememberedFrameToVisibleViewport = visible => {
+      const base = frameRestore && frameRestore.rect;
+      if (!base) return {left:visible.left, top:visible.top, width:visible.width, height:visible.height};
+      // Keep the user's current resized window dimensions. The software keyboard
+      // may move the window upward or reduce only the dimension that no longer
+      // fits, but it must never expand a smaller chat window to the full viewport.
+      const width = Math.max(1, Math.min(Number(base.width) || 1, Number(visible.width) || 1));
+      const height = Math.max(1, Math.min(Number(base.height) || 1, Number(visible.height) || 1));
+      const minLeft = Number(visible.left) || 0;
+      const minTop = Number(visible.top) || 0;
+      const maxLeft = Math.max(minLeft, minLeft + (Number(visible.width) || width) - width);
+      const maxTop = Math.max(minTop, minTop + (Number(visible.height) || height) - height);
+      return {
+        left: Math.min(Math.max(Number(base.left) || 0, minLeft), maxLeft),
+        top: Math.min(Math.max(Number(base.top) || 0, minTop), maxTop),
+        width,
+        height
+      };
     };
     const restoreFrame = () => {
       if (!frameRestore) return;
       try {
         const frame = window.frameElement;
         if (frame && frame.style) for (const prop of frameProps) {
-          const saved = frameRestore[prop] || {value:"", priority:""};
+          const saved = frameRestore.styles[prop] || {value:"", priority:""};
           if (saved.value) frame.style.setProperty(prop, saved.value, saved.priority || "");
           else frame.style.removeProperty(prop);
         }
@@ -4510,49 +4675,78 @@
       frameRestore = null;
     };
     const sync = () => {
-      if (!editing || !mobileKeyboardEditable(document.activeElement)) { restoreFrame(); restoreBottom(); return; }
+      if (!editing || !mobileKeyboardEditable(document.activeElement)) { restoreFrame(); restoreKeyboardChatPosition(); return; }
       if (state.isStandalone) {
         const root = document.getElementById("kwc-root");
         if (root) forceStandaloneMobileMaximized(root);
-        restoreBottom();
+        restoreKeyboardChatPosition();
         return;
       }
-      if (state.isPip) { restoreFrame(); restoreBottom(); return; }
+      if (state.isPip) { restoreFrame(); restoreKeyboardChatPosition(); return; }
       try {
         const parentWindow = window.parent;
         const frame = window.frameElement;
-        const vv = parentWindow && parentWindow !== window ? parentWindow.visualViewport : null;
-        const layoutHeight = parentWindow && parentWindow !== window ? Number(parentWindow.innerHeight || 0) : 0;
-        const keyboardOpen = !!(vv && layoutHeight > 0 && (layoutHeight - Number(vv.height || 0)) >= 80);
-        if (!frame || !frame.style || !keyboardOpen) { restoreFrame(); restoreBottom(); return; }
+        if (!parentWindow || parentWindow === window || !frame || !frame.style) { restoreFrame(); restoreKeyboardChatPosition(); return; }
+        // While a mobile text editor is focused, keep the user's current embedded
+        // chat-window size and fit only the part that would be covered by the software
+        // keyboard into the parent's visible viewport. Do not infer keyboard state from
+        // innerHeight - VisualViewport.height: iOS/iPadOS and some Android browsers can
+        // shrink both values together, which makes that delta near zero.
+        const visible = mobileVisibleViewportRect(parentWindow);
         rememberFrame(frame);
+        const fitted = fitRememberedFrameToVisibleViewport(visible);
         frame.style.setProperty("position", "fixed", "important");
-        frame.style.setProperty("left", Math.round(Number(vv.offsetLeft || 0)) + "px", "important");
-        frame.style.setProperty("top", Math.round(Number(vv.offsetTop || 0)) + "px", "important");
+        frame.style.setProperty("left", fitted.left + "px", "important");
+        frame.style.setProperty("top", fitted.top + "px", "important");
         frame.style.setProperty("right", "auto", "important");
         frame.style.setProperty("bottom", "auto", "important");
-        frame.style.setProperty("width", Math.max(1, Math.round(Number(vv.width || 1))) + "px", "important");
-        frame.style.setProperty("height", Math.max(1, Math.round(Number(vv.height || 1))) + "px", "important");
+        frame.style.setProperty("width", fitted.width + "px", "important");
+        frame.style.setProperty("height", fitted.height + "px", "important");
         frame.style.setProperty("max-width", "none", "important");
         frame.style.setProperty("max-height", "none", "important");
         frame.style.setProperty("transform", "none", "important");
       } catch (_) {}
-      restoreBottom();
+      restoreKeyboardChatPosition();
     };
-    const syncSettled = () => { sync(); setTimeout(sync, 80); setTimeout(sync, 260); };
+    const syncPrivateMobileSurfaces = () => {
+      try {
+        document.querySelectorAll('.kwc-dm-modal-backdrop[data-kwc-private-list-window]').forEach(wrap => {
+          if (wrap && typeof wrap.__kwcMobileViewportSync === "function") wrap.__kwcMobileViewportSync();
+        });
+      } catch (_) {}
+    };
+    const syncSettled = () => {
+      sync();
+      syncPrivateMobileSurfaces();
+      setTimeout(() => { sync(); syncPrivateMobileSurfaces(); }, 80);
+      setTimeout(() => { sync(); syncPrivateMobileSurfaces(); }, 260);
+    };
 
     document.addEventListener("focusin", event => {
       if (!mobileKeyboardEditable(event.target)) return;
       editing = true;
-      followedBottom = publicMessagesAtBottom();
+      keyboardChatSession = captureKeyboardChatSession(event.target);
+      keyboardUserScrollIntentUntil = 0;
+      state.mobileKeyboardViewportActive = true;
       syncSettled();
     }, true);
     document.addEventListener("focusout", () => setTimeout(() => {
       if (mobileKeyboardEditable(document.activeElement)) { syncSettled(); return; }
       editing = false;
       restoreFrame();
-      restoreBottom();
-      followedBottom = false;
+      restoreKeyboardChatPosition();
+      const finishedSession = keyboardChatSession;
+      setTimeout(() => {
+        if (editing) return;
+        if (finishedSession && keyboardChatSession === finishedSession) {
+          restoreKeyboardChatPosition();
+          keyboardChatSession = null;
+          keyboardUserScrollIntentUntil = 0;
+          clearTimeout(keyboardSessionRebaseTimer);
+          keyboardSessionRebaseTimer = null;
+        }
+        state.mobileKeyboardViewportActive = false;
+      }, 300);
     }, 0), true);
     window.addEventListener("resize", syncSettled, {passive:true});
     if (window.visualViewport) {
@@ -5128,6 +5322,10 @@
       }
       if (eventType === "reaction-status") {
         handleReactionRequestStatus(JSON.parse(rawData || "{}"));
+        return;
+      }
+      if (eventType === "notification-inbox-state") {
+        applyNotificationInboxState(JSON.parse(rawData || "{}"));
         return;
       }
       if (eventType === "typing") {
@@ -5969,6 +6167,7 @@
     state.presencePreferenceLoaded = false;
     state.notificationAccountDmViews = new Map();
     state.notificationAccountGroupViews = new Map();
+    state.notificationAccountPublicViewExpiresAt = 0;
     state.groupNotificationSeen = new Set();
     state.notificationInboxUnread = 0;
     if (state.accountNotificationSyncTimer) {
@@ -7193,18 +7392,34 @@
       allowBottomStickDuringLock: true
     };
 
+    const adoptKeyboardLatestPosition = () => {
+      try {
+        if (typeof window.__kwcMobileKeyboardAdoptChatPosition === "function") window.__kwcMobileKeyboardAdoptChatPosition("public");
+      } catch (_) {}
+    };
+    const settleLatestAffordance = () => {
+      const latestBox = document.getElementById("kwc-messages");
+      if (!latestBox) return;
+      refreshScrollAffordances(latestBox);
+      adoptKeyboardLatestPosition();
+    };
+
     if (box) {
       renderVirtualMessages(options);
       // Latest button is an explicit jump. Render the current tail immediately,
       // then reload the real latest history page. This matters after reply-jump,
       // where state.messages may be a middle slice with unloaded newer records.
       stickToBottomStable(box);
-      refreshScrollAffordances(box);
+      settleLatestAffordance();
     } else {
       state.virtualPendingRenderOptions = options;
     }
 
     await loadHistory(false, {forceLatest: true, forceDuringScroll: true});
+    settleLatestAffordance();
+    requestAnimationFrame(settleLatestAffordance);
+    setTimeout(settleLatestAffordance, 80);
+    setTimeout(settleLatestAffordance, 260);
   }
 
   function assignMessageKey(msg) {
@@ -7283,6 +7498,10 @@
           if (index < 0) continue;
           const msg = state.messages[index];
           if (!msg) continue;
+          // display:none personal-block rows report zero geometry. Never overwrite a
+          // previously measured real height with the observer's synthetic 1px floor;
+          // that cached corruption makes unblock re-insertion collapse spacers/ranges.
+          if (el.classList.contains("kwc-personally-blocked") || isPersonallyBlockedMessage(msg)) continue;
           let marginBottom = 0;
           try { marginBottom = parseFloat(getComputedStyle(el).marginBottom || "0") || 0; } catch (_) {}
           let rect;
@@ -7322,7 +7541,10 @@
       });
     }
     state.virtualMessageResizeObserver.disconnect();
-    box.querySelectorAll(":scope > .kwc-msg").forEach(el => state.virtualMessageResizeObserver.observe(el));
+    box.querySelectorAll(":scope > .kwc-msg").forEach(el => {
+      if (el.classList.contains("kwc-personally-blocked")) return;
+      state.virtualMessageResizeObserver.observe(el);
+    });
   }
 
   function ensureVirtualSpacers(box) {
@@ -7723,6 +7945,7 @@
     for (const el of rendered) {
       const key = el.dataset.virtualKey;
       const msg = state.messages.find(m => m && m._kwcKey === key);
+      if (el.classList.contains("kwc-personally-blocked") || (msg && isPersonallyBlockedMessage(msg))) continue;
       const rect = el.getBoundingClientRect();
       const h = Math.max(1, Math.ceil(rect.height + parseFloat(getComputedStyle(el).marginBottom || "0")));
       if (msg) msg._kwcHeight = h;
@@ -7744,15 +7967,21 @@
     return Math.max(0, state.messages.length - 1);
   }
 
-  function captureScrollAnchor(box) {
+  function captureScrollAnchor(box, options = {}) {
     if (!box) return null;
     const viewport = box.getBoundingClientRect();
+    const excludedBlockId = normalizedPersonalBlockId(options.excludePersonalBlockId || "");
     const messages = Array.from(box.querySelectorAll(":scope > .kwc-msg"));
     for (const el of messages) {
+      if (el.classList.contains("kwc-personally-blocked")) continue;
+      const key = el.dataset && el.dataset.virtualKey;
+      if (!key) continue;
+      const index = messageIndexByVirtualKey(key);
+      const msg = index >= 0 ? state.messages[index] : null;
+      if (msg && isPersonallyBlockedMessage(msg)) continue;
+      if (excludedBlockId && msg && normalizedPersonalBlockId(messagePersonalBlockUuid(msg)) === excludedBlockId) continue;
       const rect = el.getBoundingClientRect();
       if (rect.bottom >= viewport.top + 1) {
-        const key = el.dataset && el.dataset.virtualKey;
-        if (!key) continue;
         return {
           key,
           offset: rect.top - viewport.top
@@ -7765,7 +7994,9 @@
   function restoreScrollAnchor(box, anchor, options = {}) {
     if (!box || !anchor || !anchor.key) return false;
     const el = box.querySelector(`:scope > .kwc-msg[data-virtual-key="${CSS.escape(anchor.key)}"]`);
-    if (!el) return false;
+    if (!el || el.classList.contains("kwc-personally-blocked")) return false;
+    const anchorIndex = messageIndexByVirtualKey(anchor.key);
+    if (anchorIndex >= 0 && isPersonallyBlockedMessage(state.messages[anchorIndex])) return false;
     const viewport = box.getBoundingClientRect();
     const rect = el.getBoundingClientRect();
     const desiredTop = viewport.top + Number(anchor.offset || 0);
@@ -7846,9 +8077,11 @@
     if (!box) return indices;
     const viewport = box.getBoundingClientRect();
     for (const el of box.querySelectorAll(":scope > .kwc-msg")) {
-      if (!el || !el.dataset) continue;
+      if (!el || !el.dataset || el.classList.contains("kwc-personally-blocked")) continue;
       const key = el.dataset.virtualKey;
       if (!key) continue;
+      const index = messageIndexByVirtualKey(key);
+      if (index >= 0 && isPersonallyBlockedMessage(state.messages[index])) continue;
       let rect;
       try {
         rect = el.getBoundingClientRect();
@@ -7859,7 +8092,6 @@
       // temporarily lag. Keep messages that are physically visible or close to
       // the viewport in the render range until the observer updates the height.
       if (!rectIntersectsViewport(rect, viewport, margin)) continue;
-      const index = messageIndexByVirtualKey(key);
       if (index >= 0) indices.add(index);
     }
     return indices;
@@ -7870,7 +8102,10 @@
     if (!box) return result;
     const viewport = box.getBoundingClientRect();
     for (const el of box.querySelectorAll(":scope > .kwc-msg")) {
-      if (!el || !el.dataset) continue;
+      if (!el || !el.dataset || el.classList.contains("kwc-personally-blocked")) continue;
+      const key = el.dataset.virtualKey;
+      const index = key ? messageIndexByVirtualKey(key) : -1;
+      if (index >= 0 && isPersonallyBlockedMessage(state.messages[index])) continue;
       let rect;
       try {
         rect = el.getBoundingClientRect();
@@ -7891,9 +8126,8 @@
       if (margin <= 0 && visibleHeight <= 0) continue;
       result.count++;
       result.totalHeight += Math.max(0, visibleHeight);
-      const key = el.dataset.virtualKey || "";
-      if (!result.firstKey) result.firstKey = key;
-      result.lastKey = key;
+      if (!result.firstKey) result.firstKey = key || "";
+      result.lastKey = key || "";
     }
     return result;
   }
@@ -8002,6 +8236,7 @@
       renderAllMessages(box);
       if (preserveBottomAfterRender) stickToBottomStable(box);
       else if (options.preserveScroll !== false) setScrollTopPreserved(box, prevScrollTop);
+      scheduleVisiblePublicNotificationRead();
       return;
     }
 
@@ -8175,6 +8410,7 @@
     // re-render a wider rescue range instead of waiting for another scroll.
     if (!options.latestJump) maybeScheduleBlankRescueRender(box, options);
     refreshScrollAffordances(box);
+    scheduleVisiblePublicNotificationRead();
   }
 
   function scheduleVirtualRender(options = {}) {
@@ -9363,6 +9599,7 @@
       const shouldLoadOlder = box.scrollTop <= preloadThreshold;
       const shouldLoadNewer = !!state.historyHasAfter && bottomGapPx(box) <= preloadThreshold;
       refreshScrollAffordances(box);
+      scheduleVisiblePublicNotificationRead();
       if (!programmaticScroll) {
         if (shouldLoadOlder) markHistoryEndTopUserIntent(box, "scroll-top");
         if (isAtHistoryBottomRequestZone(box)) {
@@ -9777,6 +10014,7 @@
       // the page recovers without requiring a manual browser refresh.
       await loadConfig();
       await loadEmojis({force: true, retryOnFailure: true});
+      if (authenticatedSession()) await loadNotificationInboxState();
       await loadHistory(false, {skipIfUnchanged: false});
     } catch (e) {
       console.warn("KOKOTO WebChat stream reconnect refresh failed", reason, e);
@@ -9856,6 +10094,11 @@
     es.addEventListener("notification-view-state", e => {
       markStreamActivity();
       try { applyAccountNotificationViewState(JSON.parse(e.data || "{}")); } catch (_) {}
+    });
+    es.addEventListener("notification-inbox-state", e => {
+      markStreamActivity();
+      try { applyNotificationInboxState(JSON.parse(e.data || "{}")); } catch (_) {}
+      publishStandalonePipStream("notification-inbox-state", e.data || "");
     });
     es.addEventListener("typing-config", () => {
       markStreamActivity();
@@ -14475,8 +14718,9 @@
       invalid_participant_count:"Enter at least 2 participants.",
       invalid_winner_count:"Winner count must be between 1 and the participant count.",
       invalid_auto_end_time:"Choose a future automatic end date/time.", invalid_auto_end_count:"Automatic-end response count must be between 1 and 500, or disabled.",
-      invalid_poll_options:"Add at least two unique poll options.", invalid_poll_option:"Choose a valid poll option.", invalid_poll_selection_limit:"Choose a valid maximum number of selections.", poll_selection_limit:"You have reached the maximum choices allowed for this poll.", poll_single_select_only:"This poll allows only one choice.", not_poll:"This event is not a poll.", vote_required:"Use a poll option to vote.",
+      invalid_poll_options:"Add at least two unique poll options.", invalid_poll_option:"Choose a valid poll option.", invalid_poll_selection_limit:"Choose a valid maximum number of selections.", poll_selection_limit:"You have reached the maximum choices allowed for this poll.", poll_single_select_only:"This poll allows only one choice.", not_poll:"This event is not a poll.", vote_required:"Use a poll option to vote.", not_voted:"You have not voted in this poll.", vote_cancel_unavailable:"Vote cancellation is disabled for this poll.",
       invalid_recruitment_roles:"Add at least one role as role:count.", invalid_recruitment_role:"Choose a valid recruitment role.", not_recruitment:"This event is not recruitment.", role_required:"Choose a recruitment role.", not_applied:"You have not applied to this recruitment event.",
+      not_joined:"You have not joined this event.", participation_cancel_unavailable:"Participation cancellation is not available for this event type.",
       remote_server_unavailable:"The origin server is unavailable.", game_relay_unavailable:"The origin server does not support event lookup.",
       remote_game_manage_not_allowed:"Remote events must be managed on their origin server.",
       permission_denied:"You do not have permission to manage this event."
@@ -14598,19 +14842,20 @@
       ${relayScopeField}
       <div class="kwc-game-number-row" id="kwc-game-number-fields"><label id="kwc-game-max-field"><span>${esc(t("game.maxParticipants", "Participants"))}</span><input class="kwc-input" id="kwc-game-max" type="number" min="2" value="2"></label><label id="kwc-game-winner-field"><span>${esc(t("game.winnerCountLabel", "Winners"))}</span><input class="kwc-input" id="kwc-game-winner-count" type="number" min="1" max="500" value="1"></label></div>
       <label id="kwc-game-special-field" hidden><span id="kwc-game-special-label"></span><textarea class="kwc-input" id="kwc-game-special" rows="4"></textarea><small id="kwc-game-special-help"></small></label>
-      <div class="kwc-game-number-row" id="kwc-game-poll-mode-field" hidden>
-        <label><span>${esc(t("game.pollAllowMultiple", "Allow multiple choices"))}</span><input type="checkbox" id="kwc-game-poll-multi"></label>
-        <label><span>${esc(t("game.pollMaxSelections", "Max choices per voter"))}</span><input class="kwc-input" id="kwc-game-poll-max" type="number" min="0" max="500" value="0" disabled></label>
+      <div class="kwc-game-option-stack kwc-game-poll-settings" id="kwc-game-poll-mode-field" hidden>
+        <label class="kwc-game-check-option"><input type="checkbox" id="kwc-game-poll-multi"><span>${esc(t("game.pollAllowMultiple", "Allow multiple choices"))}</span></label>
+        <label class="kwc-game-inline-option kwc-game-poll-max-field"><span>${esc(t("game.pollMaxSelections", "Max choices per voter"))}</span><input class="kwc-input" id="kwc-game-poll-max" type="number" min="0" max="500" value="0" disabled></label>
       </div>
-      <small id="kwc-game-poll-mode-help" hidden>${esc(t("game.pollMaxSelectionsHelp", "0 means unlimited. The same option cannot be counted twice for one voter."))}</small>
+      <label class="kwc-game-check-option kwc-game-poll-cancel-option" id="kwc-game-poll-cancel-field" hidden><input type="checkbox" id="kwc-game-poll-allow-cancel" checked><span>${esc(t("game.pollAllowCancel", "Allow vote cancellation"))}</span></label>
+      <small class="kwc-game-option-help" id="kwc-game-poll-mode-help" hidden>${esc(t("game.pollMaxSelectionsHelp", "0 means unlimited. The same option cannot be counted twice for one voter."))}</small>
       <label id="kwc-game-recruitment-duplicate-field" hidden><span>${esc(t("game.recruitmentDuplicatePolicy", "Application policy"))}</span><span class="kwc-row"><input type="checkbox" id="kwc-game-recruitment-block-multiple" checked><span>${esc(t("game.recruitmentBlockMultipleApplications", "Do not allow multiple role applications"))}</span></span><small>${esc(t("game.recruitmentBlockMultipleApplicationsHelp", "When enabled, applying to another role changes the user's existing application. Disable it to allow applications to several different roles."))}</small></label>
       <label id="kwc-game-recruitment-confirm-field" hidden><span>${esc(t("game.recruitmentConfirmPolicy", "Confirmation policy"))}</span><select class="kwc-input" id="kwc-game-recruitment-confirm-mode"><option value="single">${esc(t("game.recruitmentConfirmSingle", "Multiple applications allowed · one confirmed role per user"))}</option><option value="multi">${esc(t("game.recruitmentConfirmMulti", "Multiple applications allowed · multiple confirmed roles per user"))}</option></select><small>${esc(t("game.recruitmentConfirmHelp", "Applying to the same role twice is not allowed. This setting controls only how many roles can be confirmed at the same time."))}</small></label>
       <section class="kwc-admin-section-card kwc-game-auto-end-card">
         <div class="kwc-admin-section-title">${esc(t("game.autoEnd", "Automatic end"))}</div>
-        <label id="kwc-game-auto-capacity-field"><span id="kwc-game-auto-capacity-label">${esc(t("game.autoEndWhenFull", "When participant capacity is reached"))}</span><input type="checkbox" id="kwc-game-auto-capacity"></label>
-        <label id="kwc-game-auto-response-field" hidden><span>${esc(t("game.autoEndResponseCount", "End after this many responses"))}</span><div class="kwc-row"><input type="checkbox" id="kwc-game-auto-response-enabled"><input class="kwc-input" id="kwc-game-auto-response-count" type="number" min="1" max="500" value="2" disabled></div></label>
-        <label><span>${esc(t("game.autoEndDateTime", "End at date/time (optional)"))}</span><input class="kwc-input" id="kwc-game-auto-end-at" type="datetime-local"></label>
-        <small>${esc(t("game.autoEndFirstMatch", "If multiple conditions are enabled, the first one reached ends the event."))}</small>
+        <label class="kwc-game-check-option" id="kwc-game-auto-capacity-field"><input type="checkbox" id="kwc-game-auto-capacity"><span id="kwc-game-auto-capacity-label">${esc(t("game.autoEndWhenFull", "When participant capacity is reached"))}</span></label>
+        <div class="kwc-game-auto-response-line" id="kwc-game-auto-response-field" hidden><label class="kwc-game-check-option"><input type="checkbox" id="kwc-game-auto-response-enabled"><span>${esc(t("game.autoEndResponseCount", "End after this many responses"))}</span></label><input class="kwc-input" id="kwc-game-auto-response-count" type="number" min="1" max="500" value="2" disabled aria-label="${esc(t("game.autoEndResponseCount", "End after this many responses"))}"></div>
+        <label class="kwc-game-inline-option kwc-game-auto-date-field"><span>${esc(t("game.autoEndDateTime", "End at date/time (optional)"))}</span><input class="kwc-input" id="kwc-game-auto-end-at" type="datetime-local"></label>
+        <small class="kwc-game-option-help">${esc(t("game.autoEndFirstMatch", "If multiple conditions are enabled, the first one reached ends the event."))}</small>
       </section>
       <button class="kwc-button" id="kwc-game-create">${esc(t("game.create", "Create event"))}</button><div class="kwc-admin-result" id="kwc-game-result"></div>
     </div>`;
@@ -14728,6 +14973,7 @@
       const specialHelp = content.querySelector("#kwc-game-special-help");
       const pollModeField = content.querySelector("#kwc-game-poll-mode-field");
       const pollModeHelp = content.querySelector("#kwc-game-poll-mode-help");
+      const pollCancelField = content.querySelector("#kwc-game-poll-cancel-field");
       const pollMulti = content.querySelector("#kwc-game-poll-multi");
       const pollMax = content.querySelector("#kwc-game-poll-max");
       const recruitmentDuplicateField = content.querySelector("#kwc-game-recruitment-duplicate-field");
@@ -14773,6 +15019,7 @@
             : "";
         const isPoll = type === "poll";
         if (pollModeField) pollModeField.hidden = !isPoll;
+        if (pollCancelField) pollCancelField.hidden = !isPoll;
         if (pollModeHelp) pollModeHelp.hidden = !isPoll;
         const isRecruitment = type === "recruitment";
         if (recruitmentDuplicateField) recruitmentDuplicateField.hidden = !isRecruitment;
@@ -14812,6 +15059,7 @@
             pollOptions:selectedType === "poll" ? specialValue : "",
             pollMultiSelect:selectedType === "poll" && content.querySelector("#kwc-game-poll-multi")?.checked === true,
             pollMaxSelections:selectedType === "poll" && content.querySelector("#kwc-game-poll-multi")?.checked === true ? (content.querySelector("#kwc-game-poll-max")?.value || "0") : "1",
+            pollAllowCancel:selectedType === "poll" ? content.querySelector("#kwc-game-poll-allow-cancel")?.checked !== false : true,
             recruitmentRoles:selectedType === "recruitment" ? specialValue : "",
             recruitmentAllowMultipleApplications:selectedType === "recruitment" && content.querySelector("#kwc-game-recruitment-block-multiple")?.checked !== true,
             recruitmentConfirmMode:selectedType === "recruitment" && content.querySelector("#kwc-game-recruitment-block-multiple")?.checked !== true ? (content.querySelector("#kwc-game-recruitment-confirm-mode")?.value || "single") : "single",
@@ -14835,6 +15083,8 @@
     const isPoll = type === "poll";
     const isRecruitment = type === "recruitment";
     const canJoin = !isPoll && !isRecruitment && game.status === "open" && game.joined !== true && participants.length < Number(game.maxParticipants || 0);
+    const canCancelParticipation = !isPoll && !isRecruitment && game.joined === true
+      && (game.status === "open" || (type === "lottery" && game.status === "ready"));
     const canFinish = canManage && (game.status === "open" || game.status === "ready");
     const canClose = canManage && game.status === "completed" && game.type !== "firstcome";
     const summaryMetric = isPoll
@@ -14847,11 +15097,12 @@
     const selectedPollOptions = new Set((Array.isArray(game.pollSelectedOptions) ? game.pollSelectedOptions : [game.pollSelectedOption]).map(value => Number(value || 0)).filter(value => value > 0));
     const pollMultiSelect = game.pollMultiSelect === true;
     const pollMaxSelections = Math.max(0, Number(game.pollMaxSelections || 0));
-    const pollModeSummary = pollMultiSelect
+    const pollAllowCancel = game.pollAllowCancel !== false;
+    const pollModeSummary = (pollMultiSelect
       ? (pollMaxSelections > 0
         ? fmt("game.pollMultiMaxSummary", "Multiple choices · up to {count} per voter", {count:pollMaxSelections})
         : t("game.pollMultiUnlimitedSummary", "Multiple choices · no per-voter limit"))
-      : t("game.pollSingleSummary", "Single choice");
+      : t("game.pollSingleSummary", "Single choice")) + " · " + (pollAllowCancel ? t("game.pollCancelAllowed", "Vote cancellation allowed") : t("game.pollCancelBlocked", "Vote cancellation disabled"));
     const pollSection = isPoll ? `<section class="kwc-game-participants"><h4>${esc(t("game.pollOptions", "Poll options"))}</h4><small>${esc(pollModeSummary)}</small><div class="kwc-game-participant-list">${pollOptions.map(option => {
       const index = Number(option && option.index || 0);
       const selected = selectedPollOptions.has(index);
@@ -14859,7 +15110,7 @@
         return `<label class="kwc-game-participant kwc-game-poll-choice"><span class="kwc-game-participant-number">${index}</span><input type="checkbox" data-game-vote-toggle="${index}" ${selected ? "checked" : ""}><span>${esc(option && option.label || "")}</span><span>${esc(fmt("game.voteCount", "{count} votes", {count:Number(option && option.count || 0)}))}</span></label>`;
       }
       return `<div class="kwc-game-participant"><span class="kwc-game-participant-number">${index}</span><span>${esc(option && option.label || "")}</span><span>${esc(fmt("game.voteCount", "{count} votes", {count:Number(option && option.count || 0)}))}</span>${game.status === "open" ? `<button type="button" class="kwc-button kwc-game-vote" data-game-vote="${index}" ${selected ? "disabled" : ""}>${esc(selected ? t("game.voted", "Voted") : t("game.vote", "Vote"))}</button>` : ""}</div>`;
-    }).join("")}</div>${pollMultiSelect && game.status === "open" ? `<div class="kwc-game-actions"><button type="button" class="kwc-button" id="kwc-game-submit-vote">${esc(t("game.pollSubmitVote", "Submit vote"))}</button></div>` : ""}</section>` : "";
+    }).join("")}</div>${game.status === "open" ? `<div class="kwc-game-actions">${pollMultiSelect ? `<button type="button" class="kwc-button" id="kwc-game-submit-vote">${esc(t("game.pollSubmitVote", "Submit vote"))}</button>` : ""}${pollAllowCancel && selectedPollOptions.size > 0 ? `<button type="button" class="kwc-button" id="kwc-game-cancel-vote">${esc(t("game.cancelVote", "Cancel vote"))}</button>` : ""}</div>` : ""}</section>` : "";
 
     const recruitmentRoles = Array.isArray(game.recruitmentRoles) ? game.recruitmentRoles : [];
     const recruitmentApplications = Array.isArray(game.recruitmentApplications) ? game.recruitmentApplications : [];
@@ -14894,7 +15145,7 @@
     content.innerHTML = `
       <div class="kwc-game-actions"><button class="kwc-button" id="kwc-game-back-list">${esc(t("game.backToList", "Back to event list"))}</button><button class="kwc-button" id="kwc-game-refresh">${esc(t("game.refresh", "Refresh"))}</button></div>
       <div class="kwc-game-summary"><strong>${esc(game.title || "")}</strong><span>${esc(chatGameTypeLabel(game.type))} · ${esc(summaryMetric)} · ${esc(chatGameStatusLabel(game.status))} · ${esc(t("game.server", "Server"))}: ${esc(serverName || serverId)}</span><small>${esc(chatGameAutoEndText(game))}</small></div>
-      <div class="kwc-game-actions">${canJoin ? `<button class="kwc-button" id="kwc-game-join">${esc(t("game.join", "Join"))}</button>` : ""}${(!isPoll && !isRecruitment && game.joined) ? `<span>${esc(t("game.joined", "Joined"))}</span>` : ""}${canFinish ? `<button class="kwc-button" id="kwc-game-finish">${esc(t(game.type === "lottery" ? "game.finishLottery" : "game.finish", game.type === "lottery" ? "Close and draw" : "Close registration"))}</button>` : ""}${canClose ? `<button class="kwc-button" id="kwc-game-end">${esc(t("game.close", "Close event"))}</button>` : ""}</div>
+      <div class="kwc-game-actions">${canJoin ? `<button class="kwc-button" id="kwc-game-join">${esc(t("game.join", "Join"))}</button>` : ""}${(!isPoll && !isRecruitment && game.joined) ? `<span>${esc(t("game.joined", "Joined"))}</span>` : ""}${canCancelParticipation ? `<button class="kwc-button" id="kwc-game-cancel-participation">${esc(t("game.cancelParticipation", "Cancel participation"))}</button>` : ""}${canFinish ? `<button class="kwc-button" id="kwc-game-finish">${esc(t(game.type === "lottery" ? "game.finishLottery" : "game.finish", game.type === "lottery" ? "Close and draw" : "Close registration"))}</button>` : ""}${canClose ? `<button class="kwc-button" id="kwc-game-end">${esc(t("game.close", "Close event"))}</button>` : ""}</div>
       ${remote ? `<small>${esc(t("game.remoteReadOnly", "Management is available only on the event origin server."))}</small>` : ""}
       ${pollSection}
       ${recruitmentSection}
@@ -14914,6 +15165,8 @@
       wrap.__kwcGameId = ""; wrap.__kwcGameFallback = null; refreshChatGameModal(wrap);
     });
     content.querySelector("#kwc-game-join")?.addEventListener("click", () => act("join"));
+    content.querySelector("#kwc-game-cancel-participation")?.addEventListener("click", () => act("cancel"));
+    content.querySelector("#kwc-game-cancel-vote")?.addEventListener("click", () => act("unvote"));
     content.querySelectorAll("[data-game-vote]").forEach(button => button.addEventListener("click", () => act("vote", {option:Number(button.dataset.gameVote || 0)})));
     if (isPoll && pollMultiSelect && game.status === "open") {
       const selectedPollDraft = new Set(selectedPollOptions);
@@ -14947,8 +15200,8 @@
     content.querySelector("#kwc-game-refresh")?.addEventListener("click", () => refreshChatGameModal(wrap));
   }
 // [KWC 유지보수 주석 / KWC maintenance notes]
-// 브라우저 Notification API, 로컬 알림함, Web Push eligibility, 계정 전체 active-private-view 억제 규칙을 담당한다.
-// This fragment handles Browser Notification API output, the local notification inbox, Web Push eligibility, and account-wide active-private-view suppression.
+// 브라우저 Notification API, 계정 공통 알림함, Web Push eligibility, 계정 전체 active-private-view 억제 규칙을 담당한다.
+// This fragment handles Browser Notification API output, the account-wide notification inbox, Web Push eligibility, and account-wide active-private-view suppression.
 // DM/그룹 알림은 같은 계정의 어느 활성 KWC 화면이 정확한 대화를 보고 있으면 억제되어야 하며, 단순히 현재 탭의 modal 상태만 보면 안 된다.
 // DM/group alerts must be suppressed when any active KWC client on the account is viewing that exact conversation; checking only the current tab modal is insufficient.
 // 알림 설정 체크박스는 브라우저 알림과 Push의 공통 카테고리 정책이고, 실제 전송 가능 여부는 브라우저 지원/권한/subscription 상태에서 추가로 결정된다.
@@ -14961,22 +15214,155 @@
     return authenticatedSession() && state.userUuid ? String(state.userUuid).trim().toLowerCase() : "";
   }
 
-  function ensureNotificationInboxOwner() {
+  function legacyLocalNotificationInboxSnapshot() {
     const current = currentNotificationInboxOwner();
-    if (!current) return false;
+    if (!current) return null;
     try {
-      const stored = String(localStorage.getItem(NOTIFICATION_INBOX_OWNER_KEY) || "").trim().toLowerCase();
-      if (stored && stored !== current) {
-        localStorage.removeItem(NOTIFICATION_INBOX_KEY);
-        localStorage.removeItem(NOTIFICATION_INBOX_READ_AT_KEY);
-      }
-      if (stored !== current) localStorage.setItem(NOTIFICATION_INBOX_OWNER_KEY, current);
+      const owner = String(localStorage.getItem(NOTIFICATION_INBOX_OWNER_KEY) || "").trim().toLowerCase();
+      // The legacy inbox key was account-associated through this owner marker. Never
+      // import another account's browser-local notifications into the current account.
+      if (!owner || owner !== current) return null;
+      const parsed = JSON.parse(localStorage.getItem(NOTIFICATION_INBOX_KEY) || "[]");
+      const items = Array.isArray(parsed) ? parsed.filter(Boolean).slice(0, 100).map(normalizeNotificationInboxItem) : [];
+      const rawReadAt = Number(localStorage.getItem(NOTIFICATION_INBOX_READ_AT_KEY) || "0");
+      const readAt = Number.isFinite(rawReadAt) ? Math.max(0, rawReadAt) : 0;
+      return {items, readAt};
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function clearLegacyLocalNotificationInbox() {
+    try {
+      localStorage.removeItem(NOTIFICATION_INBOX_KEY);
+      localStorage.removeItem(NOTIFICATION_INBOX_READ_AT_KEY);
+      localStorage.removeItem(NOTIFICATION_INBOX_OWNER_KEY);
     } catch (_) {}
+  }
+
+  async function migrateLegacyLocalNotificationInbox(snapshot) {
+    if (!snapshot || (!snapshot.items?.length && !snapshot.readAt)) return true;
+    try {
+      // Legacy localStorage kept newest-first. Import oldest-first so the canonical
+      // server list finishes in the same newest-first order. The server preserves the
+      // original timestamp and de-duplicates retries, making an interrupted migration safe.
+      const items = Array.isArray(snapshot.items) ? snapshot.items.slice(0, 100).reverse() : [];
+      let latest = null;
+      for (const item of items) {
+        const entry = normalizeNotificationInboxItem(item);
+        const res = await api("/preferences/notification-inbox", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "add",
+            time: String(Math.max(0, Number(entry.time || 0) || 0)),
+            type: entry.type,
+            title: entry.title,
+            body: entry.body,
+            messageId: entry.messageId,
+            dmThreadId: entry.dmThreadId,
+            dmMessageId: entry.dmMessageId,
+            groupRoomId: entry.groupRoomId,
+            groupMessageId: entry.groupMessageId,
+            url: entry.url,
+            tag: entry.tag
+          }),
+          timeoutMs: 8000
+        });
+        latest = res && res.inbox ? res.inbox : latest;
+      }
+      if (snapshot.readAt > 0) {
+        const res = await api("/preferences/notification-inbox", {
+          method: "POST",
+          body: JSON.stringify({action: "merge-read", readAt: String(snapshot.readAt)}),
+          timeoutMs: 8000
+        });
+        latest = res && res.inbox ? res.inbox : latest;
+      }
+      if (latest) applyNotificationInboxState(latest);
+      clearLegacyLocalNotificationInbox();
+      return true;
+    } catch (_) {
+      // Keep legacy data for a later retry. Server-side de-duplication prevents a
+      // partially completed migration from duplicating already imported entries.
+      return false;
+    }
+  }
+
+  function normalizeNotificationInboxItem(item) {
+    item = item && typeof item === "object" ? item : {};
+    const now = Date.now();
+    return {
+      id: String(item.id || ("n" + now + "-" + Math.random().toString(36).slice(2, 8))),
+      time: Number(item.time || now),
+      type: String(item.type || "notification"),
+      title: plainNotificationText(item.title || configuredNotificationTitle(), 120),
+      body: plainNotificationText(item.body || "", 240),
+      messageId: String(item.messageId || ""),
+      dmThreadId: String(item.dmThreadId || ""),
+      dmMessageId: String(item.dmMessageId || ""),
+      groupRoomId: String(item.groupRoomId || ""),
+      groupMessageId: String(item.groupMessageId || ""),
+      url: String(item.url || ""),
+      tag: String(item.tag || ""),
+      read: item.read === true || String(item.read || "").toLowerCase() === "true"
+    };
+  }
+
+  function applyNotificationInboxState(payload) {
+    const inbox = payload && payload.inbox && typeof payload.inbox === "object" ? payload.inbox : payload;
+    if (!inbox || typeof inbox !== "object") return false;
+    const revision = Number(inbox.revision || 0);
+    if (state.notificationInboxLoaded && revision > 0 && revision < Number(state.notificationInboxRevision || 0)) return false;
+    state.notificationInboxItems = Array.isArray(inbox.items) ? inbox.items.filter(Boolean).slice(0, 100).map(normalizeNotificationInboxItem) : [];
+    state.notificationInboxReadAt = Math.max(0, Number(inbox.readAt || 0) || 0);
+    state.notificationInboxRevision = Math.max(0, revision || 0);
+    state.notificationInboxLoaded = true;
+    updateNotificationInboxButton();
+    const open = document.querySelector(".kwc-notification-inbox-backdrop");
+    if (open && typeof refreshOpenNotificationInboxModal === "function") refreshOpenNotificationInboxModal(open);
     return true;
+  }
+
+  async function loadNotificationInboxState() {
+    if (!authenticatedSession() || !state.userUuid) return false;
+    if (state.notificationInboxSyncInFlight) return false;
+    state.notificationInboxSyncInFlight = true;
+    try {
+      const legacy = legacyLocalNotificationInboxSnapshot();
+      const res = await api("/preferences/notification-inbox", {timeoutMs: 8000});
+      const applied = applyNotificationInboxState(res && res.inbox ? res.inbox : res);
+      if (legacy && (legacy.items.length || legacy.readAt > 0)) {
+        await migrateLegacyLocalNotificationInbox(legacy);
+      } else if (legacy) {
+        clearLegacyLocalNotificationInbox();
+      }
+      return applied;
+    } catch (_) {
+      return false;
+    } finally {
+      state.notificationInboxSyncInFlight = false;
+    }
+  }
+
+  async function mutateNotificationInbox(action, fields = {}) {
+    if (!authenticatedSession() || !state.userUuid) return false;
+    try {
+      const body = Object.assign({action: String(action || "")}, fields || {});
+      const res = await api("/preferences/notification-inbox", {method: "POST", body: JSON.stringify(body), timeoutMs: 8000});
+      return applyNotificationInboxState(res && res.inbox ? res.inbox : res);
+    } catch (_) {
+      setTimeout(() => { loadNotificationInboxState().catch(() => {}); }, 800);
+      return false;
+    }
   }
 
   function clearAccountNotificationUiState() {
     state.notificationInboxUnread = 0;
+    state.notificationInboxItems = [];
+    state.notificationInboxReadAt = 0;
+    state.notificationInboxRevision = 0;
+    state.notificationInboxLoaded = false;
+    state.notificationInboxSyncInFlight = false;
     try { document.querySelectorAll(".kwc-notification-inbox-backdrop").forEach(el => el.remove()); } catch (_) {}
     const button = document.getElementById("kwc-notifications");
     if (button) {
@@ -14990,45 +15376,195 @@
   }
 
   function readNotificationInbox() {
-    if (!ensureNotificationInboxOwner()) return [];
-    try {
-      const parsed = JSON.parse(localStorage.getItem(NOTIFICATION_INBOX_KEY) || "[]");
-      return Array.isArray(parsed) ? parsed.filter(Boolean).slice(0, 100) : [];
-    } catch (_) { return []; }
-  }
-
-  function writeNotificationInbox(items) {
-    if (!ensureNotificationInboxOwner()) return;
-    try { localStorage.setItem(NOTIFICATION_INBOX_KEY, JSON.stringify((items || []).slice(0, 100))); } catch (_) {}
+    if (!authenticatedSession() || !state.userUuid) return [];
+    return Array.isArray(state.notificationInboxItems) ? state.notificationInboxItems.filter(Boolean).slice(0, 100) : [];
   }
 
   function notificationInboxReadAt() {
-    const n = Number(localStorage.getItem(NOTIFICATION_INBOX_READ_AT_KEY) || "0");
-    return Number.isFinite(n) ? n : 0;
+    return Math.max(0, Number(state.notificationInboxReadAt || 0) || 0);
+  }
+
+  function notificationInboxItemUnread(item) {
+    if (!item) return false;
+    if (item.read === true) return false;
+    return Number(item.time || 0) > notificationInboxReadAt();
+  }
+
+  function notificationInboxMatchingIds(target = {}) {
+    const messageId = String(target.messageId || "").trim();
+    const dmThreadId = String(target.dmThreadId || "").trim();
+    const dmMessageId = String(target.dmMessageId || "").trim();
+    const groupRoomId = String(target.groupRoomId || "").trim();
+    const groupMessageId = String(target.groupMessageId || "").trim();
+    const ids = [];
+    readNotificationInbox().forEach(item => {
+      // With auto-remove enabled, an item may already be marked Read (for example
+      // through Mark all read) but still needs to disappear when its exact target
+      // is actually viewed. Only read-only mode may skip acknowledged rows here.
+      if (!notificationInboxRemoveReadItemsEnabled() && !notificationInboxItemUnread(item)) return;
+      let match = false;
+      if (messageId && String(item.messageId || "") === messageId) match = true;
+      if (dmThreadId && dmMessageId && String(item.dmThreadId || "") === dmThreadId
+          && String(item.dmMessageId || "") === dmMessageId) match = true;
+      if (groupRoomId && groupMessageId && String(item.groupRoomId || "") === groupRoomId
+          && String(item.groupMessageId || "") === groupMessageId) match = true;
+      if (match && item.id) ids.push(String(item.id));
+    });
+    return Array.from(new Set(ids)).slice(0, 100);
+  }
+
+  async function markNotificationInboxItemIdsRead(ids) {
+    const wanted = new Set((Array.isArray(ids) ? ids : []).map(v => String(v || "").trim()).filter(Boolean));
+    if (!wanted.size) return false;
+    let changed = false;
+    state.notificationInboxItems = readNotificationInbox().map(item => {
+      if (!item || !wanted.has(String(item.id || "")) || !notificationInboxItemUnread(item)) return item;
+      changed = true;
+      return Object.assign({}, item, {read: true});
+    });
+    if (!changed) return false;
+    updateNotificationInboxButton();
+    const open = document.querySelector(".kwc-notification-inbox-backdrop");
+    if (open) refreshOpenNotificationInboxModal(open);
+    return mutateNotificationInbox("read-items", {ids: Array.from(wanted).join(",")});
+  }
+
+  function markNotificationInboxTargetsRead(target = {}) {
+    return markNotificationInboxItemIdsRead(notificationInboxMatchingIds(target));
+  }
+
+  async function deleteNotificationInboxItemIds(ids) {
+    const wanted = new Set((Array.isArray(ids) ? ids : []).map(v => String(v || "").trim()).filter(Boolean));
+    if (!wanted.size) return false;
+    const before = readNotificationInbox();
+    const next = before.filter(item => !item || !wanted.has(String(item.id || "")));
+    if (next.length === before.length) return false;
+    state.notificationInboxItems = next;
+    updateNotificationInboxButton();
+    const open = document.querySelector(".kwc-notification-inbox-backdrop");
+    if (open) refreshOpenNotificationInboxModal(open);
+    return mutateNotificationInbox("delete-items", {ids: Array.from(wanted).join(",")});
+  }
+
+  function notificationInboxRemoveReadItemsEnabled() {
+    return notificationOption("removeReadInboxItems");
+  }
+
+  function consumeNotificationInboxItemIds(ids) {
+    return notificationInboxRemoveReadItemsEnabled()
+      ? deleteNotificationInboxItemIds(ids)
+      : markNotificationInboxItemIdsRead(ids);
+  }
+
+  function consumeNotificationInboxTargets(target = {}) {
+    return consumeNotificationInboxItemIds(notificationInboxMatchingIds(target));
+  }
+
+  var visiblePublicNotificationReadTimer = null;
+  function scheduleVisiblePublicNotificationRead() {
+    if (visiblePublicNotificationReadTimer) clearTimeout(visiblePublicNotificationReadTimer);
+    visiblePublicNotificationReadTimer = setTimeout(() => {
+      visiblePublicNotificationReadTimer = null;
+      if (!authenticatedSession() || guestChatHidden() || state.minimized) return;
+      if (!notificationTargetCurrentlyVisible({publicChat: true})) return;
+      // A modal covering public chat means the target was not actually seen.
+      if (document.querySelector(".kwc-modal-backdrop")) return;
+      const box = document.getElementById("kwc-messages");
+      if (!box || box.clientHeight <= 0) return;
+      const boxRect = box.getBoundingClientRect();
+      const ids = [];
+      readNotificationInbox().forEach(item => {
+        const messageId = String(item && item.messageId || "").trim();
+        if (!messageId) return;
+        // With auto-remove enabled, an item previously marked Read (for example via
+        // "Mark all read") is still removed once its actual target message becomes visible.
+        if (!notificationInboxRemoveReadItemsEnabled() && !notificationInboxItemUnread(item)) return;
+        const el = box.querySelector(`.kwc-msg[data-id="${cssEscapeValue(messageId)}"]`);
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        const overlap = Math.min(rect.bottom, boxRect.bottom) - Math.max(rect.top, boxRect.top);
+        const threshold = Math.min(24, Math.max(1, rect.height * 0.5));
+        if (overlap >= threshold && item.id) ids.push(String(item.id));
+      });
+      if (ids.length) consumeNotificationInboxItemIds(ids).catch(() => {});
+    }, 120);
+  }
+
+  const visiblePrivateNotificationTimers = {dm:null, group:null};
+  function scheduleVisiblePrivateNotificationRead(type) {
+    type = type === "group" ? "group" : "dm";
+    if (visiblePrivateNotificationTimers[type]) clearTimeout(visiblePrivateNotificationTimers[type]);
+    visiblePrivateNotificationTimers[type] = setTimeout(() => {
+      visiblePrivateNotificationTimers[type] = null;
+      if (!authenticatedSession()) return;
+      if ((type === "dm" && state.dmAuditMode) || (type === "group" && state.groupAuditMode)) return;
+      const conversationId = String(type === "group" ? state.groupActiveRoomId : state.dmActiveThreadId || "").trim();
+      if (!conversationId) return;
+      const visibleTarget = type === "group" ? {groupRoomId: conversationId} : {dmThreadId: conversationId};
+      if (!notificationTargetCurrentlyVisible(visibleTarget)) return;
+      const box = document.getElementById(type === "group" ? "kwc-group-messages" : "kwc-dm-messages");
+      if (!box || box.clientHeight <= 0) return;
+      const boxRect = box.getBoundingClientRect();
+      const ids = [];
+      readNotificationInbox().forEach(item => {
+        if (!item) return;
+        const itemConversation = String(type === "group" ? item.groupRoomId : item.dmThreadId || "").trim();
+        const messageId = String(type === "group" ? item.groupMessageId : item.dmMessageId || "").trim();
+        if (itemConversation !== conversationId) return;
+        // Older/fallback thread-list notifications may carry only the conversation
+        // id. They cannot be matched to one DOM message, so retire only that summary
+        // row once the exact conversation is visibly at its latest edge. Exact
+        // message notifications below still require their own target to be visible.
+        if (!messageId) {
+          if (privateMessageNearBottom(box) && !privateMessagesHaveAfter(type) && item.id) ids.push(String(item.id));
+          return;
+        }
+        // When auto-remove is disabled, already-read rows need no further action.
+        if (!notificationInboxRemoveReadItemsEnabled() && !notificationInboxItemUnread(item)) return;
+        const attr = type === "group" ? "data-group-message-id" : "data-dm-message-id";
+        const el = box.querySelector(`[${attr}="${cssEscapeValue(messageId)}"]`);
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        const overlap = Math.min(rect.bottom, boxRect.bottom) - Math.max(rect.top, boxRect.top);
+        const threshold = Math.min(24, Math.max(1, rect.height * 0.5));
+        if (overlap >= threshold && item.id) ids.push(String(item.id));
+      });
+      if (ids.length) consumeNotificationInboxItemIds(Array.from(new Set(ids))).catch(() => {});
+    }, 120);
   }
 
   function addNotificationInboxItem(item) {
     if (!authenticatedSession() || !state.userUuid) return;
-    item = item || {};
-    const now = Date.now();
-    const entry = {
-      id: String(item.id || ("n" + now + "-" + Math.random().toString(36).slice(2, 8))),
-      time: Number(item.time || now),
-      type: String(item.type || "notification"),
-      title: plainNotificationText(item.title || configuredNotificationTitle(), 120),
-      body: plainNotificationText(item.body || "", 240),
-      messageId: String(item.messageId || ""),
-      dmThreadId: String(item.dmThreadId || ""),
-      dmMessageId: String(item.dmMessageId || ""),
-      groupRoomId: String(item.groupRoomId || ""),
-      groupMessageId: String(item.groupMessageId || ""),
-      url: String(item.url || ""),
-      tag: String(item.tag || "")
+    const entry = normalizeNotificationInboxItem(item);
+    const sameStableTarget = x => {
+      if (!x) return false;
+      if (entry.messageId) return String(x.messageId || "") === String(entry.messageId);
+      if (entry.dmMessageId) return String(x.dmThreadId || "") === String(entry.dmThreadId) && String(x.dmMessageId || "") === String(entry.dmMessageId);
+      if (entry.groupMessageId) return String(x.groupRoomId || "") === String(entry.groupRoomId) && String(x.groupMessageId || "") === String(entry.groupMessageId);
+      return false;
     };
-    const items = readNotificationInbox().filter(x => !(entry.tag && x && x.tag === entry.tag && Math.abs(Number(x.time || 0) - entry.time) < 1500));
+    const items = readNotificationInbox().filter(x => {
+      if (sameStableTarget(x)) return false;
+      if (entry.messageId || entry.dmMessageId || entry.groupMessageId) return true;
+      return !(entry.tag && x && x.tag === entry.tag && Math.abs(Number(x.time || 0) - entry.time) < 1500);
+    });
     items.unshift(entry);
-    writeNotificationInbox(items);
+    state.notificationInboxItems = items.slice(0, 100);
+    state.notificationInboxLoaded = true;
     updateNotificationInboxButton();
+    mutateNotificationInbox("add", {
+      time: String(Math.max(0, Number(entry.time || 0) || 0)),
+      type: entry.type,
+      title: entry.title,
+      body: entry.body,
+      messageId: entry.messageId,
+      dmThreadId: entry.dmThreadId,
+      dmMessageId: entry.dmMessageId,
+      groupRoomId: entry.groupRoomId,
+      groupMessageId: entry.groupMessageId,
+      url: entry.url,
+      tag: entry.tag
+    }).catch(() => {});
   }
 
   function updateNotificationInboxButton() {
@@ -15049,49 +15585,31 @@
       badge.classList.add("kwc-hidden");
       return;
     }
-    const readAt = notificationInboxReadAt();
-    const unread = readNotificationInbox().filter(item => Number(item.time || 0) > readAt).length;
+    const unread = readNotificationInbox().filter(notificationInboxItemUnread).length;
     state.notificationInboxUnread = unread;
     badge.textContent = unread > 99 ? "99+" : String(unread);
     badge.classList.toggle("kwc-hidden", unread <= 0);
   }
 
-  function openNotificationInboxModal() {
-    if (!authenticatedSession() || !state.userUuid || guestChatHidden()) return;
-    const existing = document.querySelector(".kwc-notification-inbox-backdrop");
-    if (existing) existing.remove();
-    localStorage.setItem(NOTIFICATION_INBOX_READ_AT_KEY, String(Date.now()));
-    updateNotificationInboxButton();
+  function notificationInboxRowsHtml() {
     const items = readNotificationInbox();
-    const wrap = document.createElement("div");
-    wrap.className = "kwc-modal-backdrop kwc-user-prefs-backdrop kwc-notification-inbox-backdrop";
-    applyDetachedModalTheme(wrap);
-    const rows = items.length ? items.map(item => `
-      <button type="button" class="kwc-notification-row" data-message-id="${esc(item.messageId || "")}" data-dm-thread-id="${esc(item.dmThreadId || "")}" data-dm-message-id="${esc(item.dmMessageId || "")}" data-group-room-id="${esc(item.groupRoomId || "")}" data-group-message-id="${esc(item.groupMessageId || "")}" data-url="${esc(item.url || "")}">
+    return items.length ? items.map(item => `
+      <button type="button" class="kwc-notification-row${notificationInboxItemUnread(item) ? " kwc-notification-unread" : " kwc-notification-read"}" data-notification-id="${esc(item.id || "")}" data-message-id="${esc(item.messageId || "")}" data-dm-thread-id="${esc(item.dmThreadId || "")}" data-dm-message-id="${esc(item.dmMessageId || "")}" data-group-room-id="${esc(item.groupRoomId || "")}" data-group-message-id="${esc(item.groupMessageId || "")}" data-url="${esc(item.url || "")}" aria-label="${esc((notificationInboxItemUnread(item) ? t("notifications.unread", "Unread") + ": " : "") + (item.title || configuredNotificationTitle()))}">
         <span class="kwc-notification-row-title">${renderCustomEmojiTokens(item.title || configuredNotificationTitle(), false, true)}</span>
         ${item.body ? `<span class="kwc-notification-row-body">${renderCustomEmojiTokens(item.body, false, true)}</span>` : ""}
-        <span class="kwc-notification-row-time">${esc(formatMessageTime(Number(item.time || Date.now())))}</span>
+        <span class="kwc-notification-row-meta"><span class="kwc-notification-row-state">${esc(notificationInboxItemUnread(item) ? t("notifications.unread", "Unread") : t("notifications.read", "Read"))}</span><span class="kwc-notification-row-time">${esc(formatMessageTime(Number(item.time || Date.now())))}</span></span>
       </button>
     `).join("") : `<div class="kwc-dm-empty">${esc(t("notifications.empty", "No missed notifications."))}</div>`;
-    wrap.innerHTML = `
-      <div class="kwc-modal kwc-notification-inbox-modal">
-        <div class="kwc-modal-head"><h3>${esc(t("notifications.inbox", "Notification inbox"))}</h3><button class="kwc-button" id="kwc-notification-close">${esc(t("button.close", "Close"))}</button></div>
-        <div class="kwc-notification-list">${rows}</div>
-        <div class="kwc-notification-actions"><button class="kwc-button" id="kwc-notification-clear">${esc(t("notifications.clear", "Clear notifications"))}</button></div>
-      </div>
-    `;
-    document.body.appendChild(wrap);
+  }
+
+  function bindNotificationInboxRows(wrap) {
+    if (!wrap) return;
     installCustomEmojiImageRecovery(wrap);
     wrap.querySelectorAll(".kwc-notification-row-title, .kwc-notification-row-body").forEach(updateCustomEmojiOnlyClass);
-    wrap.querySelector("#kwc-notification-close").addEventListener("click", () => wrap.remove());
-    wrap.querySelector("#kwc-notification-clear").addEventListener("click", () => {
-      writeNotificationInbox([]);
-      updateNotificationInboxButton();
-      wrap.remove();
-    });
     wrap.querySelectorAll("[data-message-id]").forEach(btn => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         const nav = {
+          notificationId: btn.dataset.notificationId || "",
           messageId: btn.dataset.messageId || "",
           dmThreadId: btn.dataset.dmThreadId || "",
           dmMessageId: btn.dataset.dmMessageId || "",
@@ -15100,8 +15618,63 @@
           url: btn.dataset.url || ""
         };
         wrap.remove();
-        navigateFromNotification(nav);
+        const viewed = await navigateFromNotification(nav);
+        if (viewed && nav.notificationId) consumeNotificationInboxItemIds([nav.notificationId]).catch(() => {});
       });
+    });
+  }
+
+  function refreshOpenNotificationInboxModal(wrap) {
+    if (!wrap || !wrap.isConnected) return;
+    const list = wrap.querySelector(".kwc-notification-list");
+    if (!list) return;
+    list.innerHTML = notificationInboxRowsHtml();
+    bindNotificationInboxRows(wrap);
+  }
+
+  async function openNotificationInboxModal() {
+    if (!authenticatedSession() || !state.userUuid || guestChatHidden()) return;
+    await loadNotificationInboxState();
+    const existing = document.querySelector(".kwc-notification-inbox-backdrop");
+    if (existing) existing.remove();
+    const wrap = document.createElement("div");
+    wrap.className = "kwc-modal-backdrop kwc-user-prefs-backdrop kwc-notification-inbox-backdrop";
+    applyDetachedModalTheme(wrap);
+    wrap.innerHTML = `
+      <div class="kwc-modal kwc-notification-inbox-modal">
+        <div class="kwc-modal-head"><h3>${esc(t("notifications.inbox", "Notification inbox"))}</h3><button class="kwc-button" id="kwc-notification-close">${esc(t("button.close", "Close"))}</button></div>
+        <div class="kwc-notification-list">${notificationInboxRowsHtml()}</div>
+        <label class="kwc-notification-inbox-option">
+          <input id="kwc-notification-remove-after-view" type="checkbox" ${notificationInboxRemoveReadItemsEnabled() ? "checked" : ""}>
+          <span>${esc(t("preferences.notifyRemoveReadInboxItems", "Remove inbox notification after viewing its message"))}</span>
+        </label>
+        <div class="kwc-notification-actions">
+          <button class="kwc-button" id="kwc-notification-read-all">${esc(t("notifications.markAllRead", "Mark all read"))}</button>
+          <button class="kwc-button" id="kwc-notification-clear">${esc(t("notifications.clear", "Clear notifications"))}</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(wrap);
+    bindNotificationInboxRows(wrap);
+    wrap.querySelector("#kwc-notification-close").addEventListener("click", () => wrap.remove());
+    const removeAfterView = wrap.querySelector("#kwc-notification-remove-after-view");
+    if (removeAfterView) removeAfterView.addEventListener("change", () => {
+      setNotificationOption("removeReadInboxItems", removeAfterView.checked);
+    });
+    wrap.querySelector("#kwc-notification-read-all").addEventListener("click", () => {
+      const latest = readNotificationInbox().reduce((max, item) => Math.max(max, Number(item && item.time || 0) || 0), Date.now());
+      state.notificationInboxReadAt = latest;
+      state.notificationInboxItems = readNotificationInbox().map(item => item ? Object.assign({}, item, {read: true}) : item);
+      updateNotificationInboxButton();
+      refreshOpenNotificationInboxModal(wrap);
+      mutateNotificationInbox("read").catch(() => {});
+    });
+    wrap.querySelector("#kwc-notification-clear").addEventListener("click", () => {
+      state.notificationInboxItems = [];
+      state.notificationInboxReadAt = Date.now();
+      updateNotificationInboxButton();
+      wrap.remove();
+      mutateNotificationInbox("clear").catch(() => {});
     });
   }
 
@@ -15200,9 +15773,25 @@
 
   async function navigateFromNotification(value) {
     const nav = parseNotificationNavigation(value);
-    if (nav.dmThreadId) { await openDirectMessageNavigation(nav.dmThreadId, nav.dmMessageId); clearNotificationNavigationParams(); return; }
-    if (nav.groupRoomId) { await openGroupMessageNavigation(nav.groupRoomId, nav.groupMessageId); clearNotificationNavigationParams(); return; }
-    if (nav.messageId) { jumpToReplyTarget(nav.messageId); clearNotificationNavigationParams(); return; }
+    if (nav.dmThreadId) {
+      const viewed = await openDirectMessageNavigation(nav.dmThreadId, nav.dmMessageId);
+      clearNotificationNavigationParams();
+      if (viewed) await consumeNotificationInboxTargets({dmThreadId: nav.dmThreadId, dmMessageId: nav.dmMessageId});
+      return viewed;
+    }
+    if (nav.groupRoomId) {
+      const viewed = await openGroupMessageNavigation(nav.groupRoomId, nav.groupMessageId);
+      clearNotificationNavigationParams();
+      if (viewed) await consumeNotificationInboxTargets({groupRoomId: nav.groupRoomId, groupMessageId: nav.groupMessageId});
+      return viewed;
+    }
+    if (nav.messageId) {
+      const viewed = await jumpToReplyTarget(nav.messageId);
+      clearNotificationNavigationParams();
+      if (viewed) await consumeNotificationInboxTargets({messageId: nav.messageId});
+      return viewed;
+    }
+    return false;
   }
 
   function notificationNavigationUrl(options = {}) {
@@ -15323,7 +15912,10 @@
     // If this new key is absent, inherit the browser's previous Reply choice once.
     {name: "reactions", key: "kwc.notify.reactions", label: "notifyReactions", fallback: () => readStoredBool("kwc.notify.replies", notificationServerDefault("reactions"))},
     {name: "system", key: "kwc.notify.system", label: "notifySystem", fallback: () => notificationServerDefault("system")},
-    {name: "keywords", key: "kwc.notify.keywords", label: "notifyKeywords", fallback: () => notificationServerDefault("keywords")}
+    {name: "keywords", key: "kwc.notify.keywords", label: "notifyKeywords", fallback: () => notificationServerDefault("keywords")},
+    // Inbox lifecycle policy is account-wide and defaults ON. Unlike delivery
+    // categories it is not gated by server notification-type allowlists.
+    {name: "removeReadInboxItems", key: "kwc.notify.removeReadInboxItems", label: "notifyRemoveReadInboxItems", fallback: () => true}
   ];
 
   function browserNotificationServerAllows(name) {
@@ -15379,10 +15971,15 @@
     return NOTIFICATION_OPTION_DEFS.find(def => def.name === name) || null;
   }
 
+  function notificationOptionServerAllowed(name) {
+    if (name === "removeReadInboxItems") return true;
+    return notificationServerAllows(name);
+  }
+
   function notificationOption(name) {
     const def = notificationOptionDef(name);
     if (!def) return false;
-    if (!notificationServerAllows(name)) return false;
+    if (!notificationOptionServerAllowed(name)) return false;
     return readStoredBool(def.key, def.fallback());
   }
 
@@ -15430,7 +16027,7 @@
     if (name === "system") { setNotificationSystemMode(value ? "all" : "off"); return; }
     const def = notificationOptionDef(name);
     if (!def) return;
-    if (!notificationServerAllows(name)) {
+    if (!notificationOptionServerAllowed(name)) {
       writeStoredBool(def.key, false);
       return;
     }
@@ -15442,12 +16039,13 @@
     const out = {};
     NOTIFICATION_OPTION_DEFS.forEach(def => { out[def.name] = def.name === "system" ? notificationSystemMode() !== "off" : notificationOption(def.name); });
     out.systemMode = notificationSystemMode();
+    out.normalChatIdleMinutes = normalChatIdleMinutes();
     return out;
   }
 
   function currentNotificationOptionsAllowed() {
     const out = {};
-    NOTIFICATION_OPTION_DEFS.forEach(def => { out[def.name] = notificationServerAllows(def.name); });
+    NOTIFICATION_OPTION_DEFS.forEach(def => { out[def.name] = notificationOptionServerAllowed(def.name); });
     return out;
   }
 
@@ -15562,7 +16160,7 @@
   function notificationOptionsHtml(prefix, labels = {}) {
     const row = (name, fallback) => {
       const def = notificationOptionDef(name);
-      const allowed = notificationServerAllows(name);
+      const allowed = notificationOptionServerAllowed(name);
       const checked = notificationOption(name) ? " checked" : "";
       const disabled = allowed ? "" : " disabled";
       const title = allowed ? "" : ` title="${esc(labels.notifyDisabledByServer || "Disabled by server configuration.")}"`;
@@ -15583,6 +16181,7 @@
       : "";
     return `<div class="kwc-notify-options">
       ${row("normalChat", "Normal chat")}
+      ${normalChatIdleOptionsHtml(prefix)}
       ${row("dm", "DM")}
       ${row("groupChat", "Group chat")}
       ${typingRow}
@@ -15596,6 +16195,12 @@
 
   function bindNotificationOptionInputs(container, onChange) {
     if (!container) return;
+    container.querySelectorAll("[data-kwc-normal-chat-idle]").forEach(select => {
+      select.addEventListener("change", () => {
+        setNormalChatIdleMinutes(select.value);
+        if (typeof onChange === "function") onChange(currentNotificationOptions());
+      });
+    });
     container.querySelectorAll("[data-kwc-notify-system-mode]").forEach(select => {
       if (select.disabled) { select.value = "off"; return; }
       select.addEventListener("change", () => {
@@ -15761,20 +16366,23 @@
   }
 
   function notificationViewStatePayload() {
-    return {
-      active: notificationHostActivelyViewed(),
-      dmThreadId: state.dmModalOpen && !state.dmAuditMode ? String(state.dmActiveThreadId || "") : "",
-      groupRoomId: state.groupModalOpen && !state.groupAuditMode ? String(state.groupActiveRoomId || "") : ""
-    };
+    const active = notificationHostActivelyViewed();
+    const dmThreadId = active && state.dmModalOpen && !state.dmAuditMode ? String(state.dmActiveThreadId || "") : "";
+    const groupRoomId = active && state.groupModalOpen && !state.groupAuditMode ? String(state.groupActiveRoomId || "") : "";
+    const publicChat = active && !dmThreadId && !groupRoomId && publicChatActuallyViewed();
+    if (publicChat) noteNormalChatViewed();
+    if (groupRoomId) resetGroupChatNotificationBurst(groupRoomId);
+    return {active, publicChat, dmThreadId, groupRoomId};
   }
 
   function activePrivateNotificationView() {
     const view = notificationViewStatePayload();
-    if (!view.active) return {active:false, dmThreadId:"", groupRoomId:""};
+    if (!view.active) return {active:false, publicChat:false, dmThreadId:"", groupRoomId:""};
     const dmThreadId = String(view.dmThreadId || "").trim();
     const groupRoomId = String(view.groupRoomId || "").trim();
-    if (!dmThreadId && !groupRoomId) return {active:false, dmThreadId:"", groupRoomId:""};
-    return {active:true, dmThreadId, groupRoomId};
+    const publicChat = view.publicChat === true && !dmThreadId && !groupRoomId;
+    if (!dmThreadId && !groupRoomId && !publicChat) return {active:false, publicChat:false, dmThreadId:"", groupRoomId:""};
+    return {active:true, publicChat, dmThreadId, groupRoomId};
   }
 
   // 현재 탭의 private-view attention 상태를 서버 heartbeat로 보낸다. 이 정보는 같은 계정의 다른 기기 Push까지 억제할 수 있으므로 짧은 TTL의 일시 상태로만 취급한다.
@@ -15789,10 +16397,11 @@
     const view = activePrivateNotificationView();
     if (overrideActive === false) {
       view.active = false;
+      view.publicChat = false;
       view.dmThreadId = "";
       view.groupRoomId = "";
     }
-    const signature = [view.active ? "1" : "0", view.dmThreadId || "", view.groupRoomId || ""].join("|");
+    const signature = [view.active ? "1" : "0", view.publicChat ? "1" : "0", view.dmThreadId || "", view.groupRoomId || ""].join("|");
     const now = Date.now();
     if (!force && signature === webPushViewLastSignature && now - webPushViewLastSentAt < WEB_PUSH_VIEW_HEARTBEAT_MS - 250) {
       return Promise.resolve(true);
@@ -15805,6 +16414,7 @@
         deviceId: webPushDeviceId(),
         clientId: webPushViewClientId,
         active: view.active === true,
+        publicChat: view.publicChat === true,
         dmThreadId: view.dmThreadId || "",
         groupRoomId: view.groupRoomId || ""
       }),
@@ -15879,14 +16489,21 @@
     addEntries(group, data && data.groupRooms);
     state.notificationAccountDmViews = dm;
     state.notificationAccountGroupViews = group;
+    const serverPublicExpiresAt = Number(data && data.publicChatExpiresAt || 0);
+    state.notificationAccountPublicViewExpiresAt = Number.isFinite(serverPublicExpiresAt) && serverPublicExpiresAt > 0
+      ? (hasServerClock ? now + Math.max(0, serverPublicExpiresAt - serverTime) : serverPublicExpiresAt)
+      : 0;
   }
 
   function accountNotificationTargetActivelyViewed(options = {}) {
     if (notificationTargetCurrentlyVisible(options)) return true;
-    // Public-chat visibility is intentionally local to this browser. The server
-    // account-wide active-view cache remains private-conversation-only.
-    if (options.publicChat === true) return false;
     const now = Date.now();
+    if (options.publicChat === true) {
+      const expiresAt = Number(state.notificationAccountPublicViewExpiresAt || 0);
+      if (Number.isFinite(expiresAt) && expiresAt > now) return true;
+      state.notificationAccountPublicViewExpiresAt = 0;
+      return false;
+    }
     const lookup = (map, id) => {
       if (!map || !id) return false;
       const expiresAt = Number(map.get(id) || 0);
@@ -15903,6 +16520,83 @@
     return false;
   }
 
+  const NORMAL_CHAT_IDLE_MINUTES_KEY = "kwc.notify.normalChatIdleMinutes";
+  const NORMAL_CHAT_IDLE_CHOICES = [15, 30, 60, 120];
+  const GROUP_CHAT_BURST_LIMIT = 3;
+  const groupChatExternalBurstCounts = new Map();
+  let normalChatLastViewedAt = Date.now();
+  let normalChatIdleAlertSent = false;
+
+  function normalizeNormalChatIdleMinutes(value) {
+    const n = Number(value);
+    return NORMAL_CHAT_IDLE_CHOICES.includes(n) ? n : 30;
+  }
+
+  function normalChatIdleMinutes() {
+    try {
+      const stored = localStorage.getItem(NORMAL_CHAT_IDLE_MINUTES_KEY);
+      return normalizeNormalChatIdleMinutes(stored == null ? 30 : stored);
+    } catch (_) {
+      return 30;
+    }
+  }
+
+  function setNormalChatIdleMinutes(value) {
+    const minutes = normalizeNormalChatIdleMinutes(value);
+    try { localStorage.setItem(NORMAL_CHAT_IDLE_MINUTES_KEY, String(minutes)); } catch (_) {}
+    scheduleAccountNotificationPreferencesSave();
+    return minutes;
+  }
+
+  function publicChatActuallyViewed() {
+    if (!notificationHostActivelyViewed() || state.minimized || guestChatHidden()) return false;
+    if (state.dmModalOpen || state.groupModalOpen) return false;
+    if (document.querySelector(".kwc-modal-backdrop")) return false;
+    const box = document.getElementById("kwc-messages");
+    return !!box && box.clientHeight > 0;
+  }
+
+  function noteNormalChatViewed() {
+    if (!publicChatActuallyViewed()) return false;
+    normalChatLastViewedAt = Date.now();
+    normalChatIdleAlertSent = false;
+    return true;
+  }
+
+  function normalChatIdleNotificationAllowed() {
+    if (publicChatActuallyViewed()) {
+      noteNormalChatViewed();
+      return false;
+    }
+    if (normalChatIdleAlertSent) return false;
+    const idleMs = normalChatIdleMinutes() * 60_000;
+    if (Date.now() - Number(normalChatLastViewedAt || 0) < idleMs) return false;
+    normalChatIdleAlertSent = true;
+    return true;
+  }
+
+  function resetGroupChatNotificationBurst(roomId) {
+    const id = String(roomId || "").trim();
+    if (id) groupChatExternalBurstCounts.delete(id);
+  }
+
+  function groupChatExternalBurstAllowed(roomId) {
+    const id = String(roomId || "").trim();
+    if (!id) return true;
+    const current = Math.max(0, Number(groupChatExternalBurstCounts.get(id) || 0));
+    if (current >= GROUP_CHAT_BURST_LIMIT) return false;
+    groupChatExternalBurstCounts.set(id, current + 1);
+    return true;
+  }
+
+  function normalChatIdleOptionsHtml(prefix = "kwc-notify") {
+    const current = normalChatIdleMinutes();
+    const optionLabel = value => value < 60
+      ? fmt("preferences.notifyNormalChatIdleMinutesOption", "{minutes} min", {minutes:value})
+      : fmt("preferences.notifyNormalChatIdleHoursOption", "{hours} hr", {hours:value / 60});
+    return `<label class="kwc-notify-option kwc-notify-sub-option"><span>${esc(t("preferences.notifyNormalChatIdleAfter", "Normal chat alert after not viewing for"))}</span><select id="${prefix}-normal-chat-idle" data-kwc-normal-chat-idle>${NORMAL_CHAT_IDLE_CHOICES.map(value => `<option value="${value}"${value === current ? " selected" : ""}>${esc(optionLabel(value))}</option>`).join("")}</select></label>`;
+  }
+
   function attentionNeededForNotification(force = false) {
     if (force) return true;
     if (!state.browserNotificationsOnlyWhenHidden) return true;
@@ -15912,12 +16606,16 @@
   }
 
   function showBrowserNotification(title, body, options = {}) {
-    if (!state.browserNotificationsEnabled || !notificationsEnabledLocal()) return false;
     if (options.force !== true && accountNotificationTargetActivelyViewed(options)) return false;
     const finalTitle = title || configuredNotificationTitle();
     const finalBody = String(body || "");
     const navUrl = options.url || notificationNavigationUrl(options);
-    if (options.store !== false) addNotificationInboxItem({title: finalTitle, body: finalBody, type: options.type || "notification", tag: options.tag || "", messageId: options.messageId || "", dmThreadId: options.dmThreadId || "", dmMessageId: options.dmMessageId || "", groupRoomId: options.groupRoomId || "", groupMessageId: options.groupMessageId || "", url: navUrl || ""});
+    // The in-chat inbox is account state, not a browser-permission side effect.
+    // Every connected client may observe the same eligible event; the server
+    // deduplicates it and broadcasts one canonical inbox/read state to all devices.
+    if (options.store !== false) addNotificationInboxItem({title: finalTitle, body: finalBody, time: options.time || Date.now(), type: options.type || "notification", tag: options.tag || "", messageId: options.messageId || "", dmThreadId: options.dmThreadId || "", dmMessageId: options.dmMessageId || "", groupRoomId: options.groupRoomId || "", groupMessageId: options.groupMessageId || "", url: navUrl || ""});
+    if (options.external === false) return false;
+    if (!state.browserNotificationsEnabled || !notificationsEnabledLocal()) return false;
     // When this browser has an active Web Push subscription, the push service is
     // the single OS-notification path. Keep the in-chat inbox entry but suppress
     // the page Notification API copy so the same keyword/message cannot ring twice.
@@ -15990,7 +16688,7 @@
     // complete real username. Never treat an unprefixed name as a mention.
     const name = plainMinecraftName(String(state.username || "")).trim();
     if (!name) return false;
-    return String(msg.message || "").toLowerCase().includes("@" + name.toLowerCase());
+    return String(msg.message || msg.body || "").toLowerCase().includes("@" + name.toLowerCase());
   }
 
   function messageRepliesToCurrentUser(msg) {
@@ -16021,7 +16719,7 @@
     // controls the browser/in-chat notification path, while the same preference
     // is synchronized to background Web Push subscriptions server-side.
     if (!browserNotificationOption("reactions")) return;
-    showBrowserNotification(title, body, {type:"reaction", tag, messageId});
+    showBrowserNotification(title, body, {type:"reaction", tag, messageId, time: data.time || data.createdAt || Date.now()});
   }
 
   function maybeNotifyChatMessage(msg) {
@@ -16036,12 +16734,12 @@
     const systemAllowed = !system || systemNotificationAllowedForMessage(msg);
     const keyword = systemAllowed ? notificationKeywordMatch(sender + " " + body) : "";
     if (keyword && browserNotificationOption("keywords")) {
-      showBrowserNotification(keywordNotificationTitle(keyword), (system ? configuredNotificationTitle() : sender) + (body ? ": " + body : ""), {tag: "kwc-keyword-" + keyword, type: "keyword", messageId: msg.id || ""});
+      showBrowserNotification(keywordNotificationTitle(keyword), (system ? configuredNotificationTitle() : sender) + (body ? ": " + body : ""), {tag: "kwc-keyword-" + keyword, type: "keyword", messageId: msg.id || "", time: msg.time || msg.timestamp || msg.createdAt || Date.now()});
       return;
     }
     const replyToMe = messageRepliesToCurrentUser(msg);
     if (!system && replyToMe && browserNotificationOption("replies")) {
-      showBrowserNotification(replyNotificationTitle(sender), body, {tag: "kwc-reply-" + String(msg.replyToId || msg.id || ""), type: "reply", messageId: msg.id || ""});
+      showBrowserNotification(replyNotificationTitle(sender), body, {tag: "kwc-reply-" + String(msg.replyToId || msg.id || ""), type: "reply", messageId: msg.id || "", time: msg.time || msg.timestamp || msg.createdAt || Date.now()});
       return;
     }
     const mention = messageMentionsCurrentUser(msg);
@@ -16051,8 +16749,9 @@
       if (!browserNotificationOption("mentions")) return;
     } else {
       if (!browserNotificationOption("normalChat")) return;
+      if (!normalChatIdleNotificationAllowed()) return;
     }
-    showBrowserNotification(system ? configuredNotificationTitle() : sender, body, {tag: system ? "kwc-system" : "kwc-chat", type: system ? "system" : (mention ? "mention" : "chat"), messageId: msg.id || ""});
+    showBrowserNotification(system ? configuredNotificationTitle() : sender, body, {tag: system ? "kwc-system" : "kwc-chat", type: system ? "system" : (mention ? "mention" : "chat"), messageId: msg.id || "", publicChat: !system, time: msg.time || msg.timestamp || msg.createdAt || Date.now()});
   }
 
   function maybeNotifyDirectMessage(message, threadId) {
@@ -16066,11 +16765,11 @@
     const body = plainNotificationText(message.body || "", 180);
     const keyword = notificationKeywordMatch(sender + " " + body);
     if (keyword && browserNotificationOption("keywords")) {
-      showBrowserNotification(keywordNotificationTitle(keyword), t("dm.title", "Messages") + ": " + sender + (body ? " · " + body : ""), {tag: "kwc-keyword-" + keyword, type: "keyword", dmThreadId: threadId || message.threadId || "", dmMessageId: message.id || ""});
+      showBrowserNotification(keywordNotificationTitle(keyword), t("dm.title", "Messages") + ": " + sender + (body ? " · " + body : ""), {tag: "kwc-keyword-" + keyword, type: "keyword", dmThreadId: threadId || message.threadId || "", dmMessageId: message.id || "", time: message.time || message.createdAt || Date.now()});
       return;
     }
     if (!browserNotificationOption("dm")) return;
-    showBrowserNotification(t("dm.title", "Messages") + ": " + sender, body, {tag: "kwc-dm-" + String(threadId || message.threadId || ""), dmThreadId: threadId || message.threadId || "", dmMessageId: message.id || ""});
+    showBrowserNotification(t("dm.title", "Messages") + ": " + sender, body, {tag: "kwc-dm-" + String(threadId || message.threadId || ""), dmThreadId: threadId || message.threadId || "", dmMessageId: message.id || "", time: message.time || message.createdAt || Date.now()});
   }
 
   function maybeNotifyDirectThread(thread) {
@@ -16081,11 +16780,11 @@
     const body = plainNotificationText(thread.lastMessage || "", 180);
     const keyword = notificationKeywordMatch(sender + " " + body);
     if (keyword && browserNotificationOption("keywords")) {
-      showBrowserNotification(keywordNotificationTitle(keyword), t("dm.title", "Messages") + ": " + sender + (body ? " · " + body : ""), {tag: "kwc-keyword-" + keyword, type: "keyword", dmThreadId: thread.id || ""});
+      showBrowserNotification(keywordNotificationTitle(keyword), t("dm.title", "Messages") + ": " + sender + (body ? " · " + body : ""), {tag: "kwc-keyword-" + keyword, type: "keyword", dmThreadId: thread.id || "", dmMessageId: thread.lastMessageId || "", time: thread.updatedAt || Date.now()});
       return;
     }
     if (!browserNotificationOption("dm")) return;
-    showBrowserNotification(t("dm.title", "Messages") + ": " + sender, body, {tag: "kwc-dm-" + String(thread.id || ""), dmThreadId: thread.id || ""});
+    showBrowserNotification(t("dm.title", "Messages") + ": " + sender, body, {tag: "kwc-dm-" + String(thread.id || ""), dmThreadId: thread.id || "", dmMessageId: thread.lastMessageId || "", time: thread.updatedAt || Date.now()});
   }
 
   function maybeNotifyGroupRoom(room) {
@@ -16095,18 +16794,22 @@
     const body = plainNotificationText(room.lastMessage || "", 180);
     const keyword = notificationKeywordMatch(roomName + " " + body);
     if (keyword && browserNotificationOption("keywords")) {
-      showBrowserNotification(keywordNotificationTitle(keyword), roomName + (body ? " · " + body : ""), {tag: "kwc-keyword-" + keyword, type: "keyword", groupRoomId: room.id || ""});
+      showBrowserNotification(keywordNotificationTitle(keyword), roomName + (body ? " · " + body : ""), {tag: "kwc-keyword-" + keyword, type: "keyword", groupRoomId: room.id || "", groupMessageId: room.lastMessageId || "", time: room.updatedAt || Date.now()});
       return;
     }
     if (!browserNotificationOption("groupChat")) return;
-    showBrowserNotification(roomName, body, {tag: "kwc-group-" + String(room.id || ""), groupRoomId: room.id || ""});
+    const external = groupChatExternalBurstAllowed(String(room.id || ""));
+    showBrowserNotification(roomName, body, {tag: "kwc-group-" + String(room.id || ""), groupRoomId: room.id || "", groupMessageId: room.lastMessageId || "", time: room.updatedAt || Date.now(), external});
   }
 
   function maybeNotifyGroupMessage(message, room) {
     if (!message) return;
     if (isPersonallyBlockedMessage(message)) return;
     const roomId = String(room && room.id || message.roomId || "").trim();
-    if (accountNotificationTargetActivelyViewed({groupRoomId: roomId})) return;
+    if (accountNotificationTargetActivelyViewed({groupRoomId: roomId})) {
+      resetGroupChatNotificationBurst(roomId);
+      return;
+    }
     const messageId = String(message.id || "").trim();
     const notificationKey = roomId && messageId ? roomId + ":" + messageId : "";
     if (notificationKey) {
@@ -16126,11 +16829,22 @@
     const body = plainNotificationText(membershipEvent ? groupMembershipEventText(message) : (message.body || ""), 180);
     const keyword = notificationKeywordMatch(roomName + " " + sender + " " + body);
     if (keyword && browserNotificationOption("keywords")) {
-      showBrowserNotification(keywordNotificationTitle(keyword), membershipEvent ? (roomName + (body ? " · " + body : "")) : (roomName + (sender ? " · " + sender : "") + (body ? " · " + body : "")), {tag: "kwc-keyword-" + keyword, type: "keyword", groupRoomId: roomId, groupMessageId: message.id || ""});
+      showBrowserNotification(keywordNotificationTitle(keyword), membershipEvent ? (roomName + (body ? " · " + body : "")) : (roomName + (sender ? " · " + sender : "") + (body ? " · " + body : "")), {tag: "kwc-keyword-" + keyword, type: "keyword", groupRoomId: roomId, groupMessageId: message.id || "", time: message.time || message.createdAt || Date.now()});
+      return;
+    }
+    const replyToMe = message.replyToMe === true || messageRepliesToCurrentUser(message);
+    if (!membershipEvent && replyToMe && browserNotificationOption("replies")) {
+      showBrowserNotification(replyNotificationTitle(sender || roomName), body, {tag: "kwc-group-reply-" + roomId + "-" + String(message.id || ""), type: "reply", groupRoomId: roomId, groupMessageId: message.id || "", time: message.time || message.createdAt || Date.now()});
+      return;
+    }
+    const mention = !membershipEvent && messageMentionsCurrentUser(message);
+    if (mention && browserNotificationOption("mentions")) {
+      showBrowserNotification(roomName + (sender ? " · " + sender : ""), body, {tag: "kwc-group-mention-" + roomId + "-" + String(message.id || ""), type: "mention", groupRoomId: roomId, groupMessageId: message.id || "", time: message.time || message.createdAt || Date.now()});
       return;
     }
     if (!browserNotificationOption("groupChat")) return;
-    showBrowserNotification(membershipEvent ? roomName : (roomName + (sender ? " · " + sender : "")), body, {tag: "kwc-group-" + roomId, groupRoomId: roomId, groupMessageId: message.id || ""});
+    const external = groupChatExternalBurstAllowed(roomId);
+    showBrowserNotification(membershipEvent ? roomName : (roomName + (sender ? " · " + sender : "")), body, {tag: "kwc-group-" + roomId, groupRoomId: roomId, groupMessageId: message.id || "", time: message.time || message.createdAt || Date.now(), external});
   }
 
   function base64UrlToUint8Array(value) {
@@ -16412,6 +17126,7 @@
         p256dh: json.keys && json.keys.p256dh || "",
         auth: json.keys && json.keys.auth || "",
         notifyNormalChat: opts.normalChat === true,
+        normalChatIdleMinutes: normalChatIdleMinutes(),
         notifyDm: opts.dm === true,
         notifyGroupChat: opts.groupChat === true,
         notifyMentions: opts.mentions === true,
@@ -16480,6 +17195,7 @@
     const opts = currentNotificationOptions();
     return {
             normalChat: opts.normalChat === true,
+      normalChatIdleMinutes: normalChatIdleMinutes(),
       dm: opts.dm === true,
       groupChat: opts.groupChat === true,
       mentions: opts.mentions === true,
@@ -16487,6 +17203,7 @@
       reactions: opts.reactions === true,
       systemMode: opts.systemMode || (opts.system === true ? "all" : "off"),
       keywords: opts.keywords === true,
+      removeReadInboxItems: opts.removeReadInboxItems !== false,
       keywordText: notificationKeywordsText()
     };
   }
@@ -16523,7 +17240,8 @@
       state.applyingAccountNotificationPreferences = true;
       try {
         setNotificationSystemMode(prefs.systemMode || (prefs.system === false ? "off" : "all"));
-        ["normalChat", "dm", "groupChat", "mentions", "replies", "reactions", "keywords"].forEach(name => {
+        if (Object.prototype.hasOwnProperty.call(prefs, "normalChatIdleMinutes")) setNormalChatIdleMinutes(prefs.normalChatIdleMinutes);
+        ["normalChat", "dm", "groupChat", "mentions", "replies", "reactions", "keywords", "removeReadInboxItems"].forEach(name => {
           if (Object.prototype.hasOwnProperty.call(prefs, name)) setNotificationOption(name, prefs[name] === true);
         });
         if (Object.prototype.hasOwnProperty.call(prefs, "keywordText")) setNotificationKeywordsText(prefs.keywordText || "");
@@ -16748,6 +17466,7 @@
         notifySystemJoinLeave: t("preferences.notifySystemJoinLeave", "Join/leave only"),
         notifySystemOff: t("preferences.notifySystemOff", "Off"),
         notifyKeywords: t("preferences.notifyKeywords", "Keyword alerts"),
+        notifyRemoveReadInboxItems: t("preferences.notifyRemoveReadInboxItems", "Remove inbox notification after viewing its message"),
         notifyKeywordsList: t("preferences.notifyKeywordsList", "Keyword alert words"),
         notifyKeywordsHelp: t("preferences.notifyKeywordsHelp", "Comma or line separated. Signed-in users share this keyword list across their KWC account and all registered Web Push devices."),
         notifyKeywordsApply: t("preferences.notifyKeywordsApply", "Apply keywords"),
@@ -17951,6 +18670,7 @@
         if (!page.some(msg => Number(msg && msg.id || 0) === id)) throw new Error("target_not_found");
         state.groupMessages = page;
         state.groupMessagesHasMore = page.length >= limit;
+        state.groupMessagesHasAfter = true;
         renderGroupChatMessages(page, {stickToBottom: false});
       } else {
         const res = await api(`/dm/messages?threadId=${encodeURIComponent(contextId)}&before=${encodeURIComponent(String(before))}&limit=${encodeURIComponent(String(limit))}`, {timeoutMs: 15000});
@@ -17959,6 +18679,7 @@
         if (!page.some(msg => Number(msg && msg.id || 0) === id)) throw new Error("target_not_found");
         state.dmMessages = page;
         state.dmMessagesHasMore = page.length >= limit;
+        state.dmMessagesHasAfter = true;
         renderDirectMessageMessages(page, {stickToBottom: false});
         state.dmUnread = Number(res && res.unread || state.dmUnread || 0);
         updateDirectMessageButton();
@@ -18441,7 +19162,31 @@
 
   function messagePersonalBlockUuid(message) {
     if (!message || typeof message !== "object") return "";
-    return String(message.senderUuid || message.playerUuid || message.uuid || message.actorUuid || "").trim();
+    const raw = String(message.senderUuid || message.playerUuid || message.uuid || message.actorUuid || "").trim();
+    if (!raw) return "";
+    const normalized = normalizedPersonalBlockId(raw);
+    // Relay DM/group payloads already use the server-scoped remote~server~uuid key.
+    if (normalized.startsWith("remote~")) return normalized;
+
+    // Public Relay messages intentionally keep the player's real UUID in playerUuid and
+    // carry the owning server separately in originServerId. Profile/block management,
+    // however, stores remote users under RemotePlayerRef.key(server, uuid). Reconstruct
+    // that same canonical key here so a block made from a remote profile also hides
+    // current/history public messages from that remote server.
+    const originServerId = String(message.originServerId || "").trim();
+    const source = String(message.source || "").trim().toLowerCase();
+    const playerUuid = String(message.playerUuid || "").trim().toLowerCase();
+    if (originServerId && playerUuid && (source === "game" || source === "web") && !playerUuid.includes("~") && !playerUuid.includes(":")) {
+      const localServerId = String(state.config && state.config.serverRelayServerId || "").trim();
+      const remoteOrigin = Number(message.relayHop || 0) > 0 || !localServerId || originServerId.toLowerCase() !== localServerId.toLowerCase();
+      if (remoteOrigin) {
+        let serverId = originServerId.toLowerCase().replace(/[^a-z0-9._-]/g, "-");
+        while (serverId.includes("--")) serverId = serverId.replace(/--/g, "-");
+        serverId = serverId.replace(/^-+|-+$/g, "").slice(0, 64);
+        if (serverId) return normalizedPersonalBlockId(`remote~${serverId}~${playerUuid}`);
+      }
+    }
+    return normalized;
   }
 
   function isPersonallyBlockedMessage(message) {
@@ -18457,8 +19202,16 @@
     try {
       const res = await api("/preferences/blocked-users", {timeoutMs: 8000});
       const items = Array.isArray(res && res.blockedUsers) ? res.blockedUsers : [];
-      state.blockedUsers = items;
-      state.blockedUserUuids = Array.from(new Set(items.map(item => normalizedPersonalBlockId(item && item.uuid)).filter(Boolean)));
+      // Block-management labels are plain UI text, not chat sender rendering. Normalize
+      // escaped/entity Minecraft legacy sequences as a client-side safety net for old
+      // servers, cached responses, or previously persisted decorated nicknames.
+      state.blockedUsers = items.map(item => ({
+        ...(item || {}),
+        username: plainLegacyText(item && item.username),
+        displayName: plainLegacyText(item && item.displayName),
+        label: plainLegacyText(item && (item.label || item.displayName || item.username))
+      }));
+      state.blockedUserUuids = Array.from(new Set(state.blockedUsers.map(item => normalizedPersonalBlockId(item && item.uuid)).filter(Boolean)));
       purgePersonallyBlockedTypingEntries();
       return items;
     } catch (_) { return state.blockedUsers || []; }
@@ -18471,6 +19224,15 @@
     try {
       const res = await api("/preferences/blocked-users", {method:"POST", body:JSON.stringify({uuid:id, blocked:blocked === true})});
       if (!res || res.ok === false) throw new Error(res && res.error || "block_failed");
+
+      // Capture the public viewport before changing the personal-block state. Capturing
+      // afterwards can select a row that is about to disappear (block) or a still-hidden
+      // row whose state has already changed (unblock), which destabilizes virtual scroll.
+      const publicBox = document.getElementById("kwc-messages");
+      const keepBottom = !!(publicBox && isAutoFollowBottom(publicBox) && !state.historyHasAfter);
+      const publicAnchor = keepBottom ? null : captureScrollAnchor(publicBox, {
+        excludePersonalBlockId: blocked === true ? normalized : ""
+      });
 
       // Apply the successful server write to every currently rendered surface immediately.
       // A verification GET still follows, but the user must not need a page reload to see the block.
@@ -18486,9 +19248,6 @@
       }
 
       purgePersonallyBlockedTypingEntries();
-      const publicBox = document.getElementById("kwc-messages");
-      const keepBottom = !!(publicBox && isAutoFollowBottom(publicBox) && !state.historyHasAfter);
-      const publicAnchor = keepBottom ? null : captureScrollAnchor(publicBox);
       renderVirtualMessages({
         stickToBottom: keepBottom,
         preserveScroll: !keepBottom,
@@ -18534,7 +19293,7 @@
     }
     box.innerHTML = items.map(item => {
       const uuid = String(item && item.uuid || "");
-      const label = String(item && (item.label || item.displayName || item.username) || uuid);
+      const label = plainLegacyText(String(item && (item.label || item.displayName || item.username) || uuid)).trim() || uuid;
       return `<div class="kwc-pref-blocked-user"><span>${esc(label)}</span><button type="button" class="kwc-button" data-kwc-unblock-user="${esc(uuid)}">${esc(t("presence.unblockUser", "Unblock"))}</button></div>`;
     }).join("");
     box.querySelectorAll("[data-kwc-unblock-user]").forEach(button => {
@@ -19862,6 +20621,11 @@
     // when the iframe/page happens to have enough viewport space.
     const presentation = presentationCapabilities();
     return presentation.privateMultiWindowBase
+      // Smartphones and tablets must stay on the mobile single-pane path even
+      // when a large tablet viewport exceeds the desktop width/height gates.
+      // Their software keyboard changes visualViewport geometry, and detached
+      // private windows are intentionally a desktop-only presentation feature.
+      && !mobileKeyboardEnvironment()
       && window.innerWidth >= Number(state.privateMultiWindowMinWidth || 900)
       && window.innerHeight >= Number(state.privateMultiWindowMinHeight || 480);
   }
@@ -19970,14 +20734,14 @@
         policyOverride:state.groupPolicyOverride ? Object.assign({}, state.groupPolicyOverride) : null,
         pins:privateCloneMessages(state.groupPins), pinsCanPin:state.groupPinsCanPin === true,
         messages:privateCloneMessages(state.groupMessages), replyTarget:state.groupReplyTarget ? Object.assign({}, state.groupReplyTarget) : null,
-        messagesHasMore:state.groupMessagesHasMore === true
+        messagesHasMore:state.groupMessagesHasMore === true, messagesHasAfter:state.groupMessagesHasAfter === true
       };
     }
     return {
       threadId:String(state.dmActiveThreadId || ""), draftTarget:state.dmDraftTarget ? Object.assign({}, state.dmDraftTarget) : null,
       auditMode:state.dmAuditMode === true, auditThread:state.dmAuditThread ? Object.assign({}, state.dmAuditThread) : null,
       messages:privateCloneMessages(state.dmMessages), replyTarget:state.dmReplyTarget ? Object.assign({}, state.dmReplyTarget) : null,
-      messagesHasMore:state.dmMessagesHasMore === true
+      messagesHasMore:state.dmMessagesHasMore === true, messagesHasAfter:state.dmMessagesHasAfter === true
     };
   }
 
@@ -19994,6 +20758,7 @@
       state.groupMessages = privateCloneMessages(c.messages);
       state.groupReplyTarget = c.replyTarget ? Object.assign({}, c.replyTarget) : null;
       state.groupMessagesHasMore = c.messagesHasMore === true;
+      state.groupMessagesHasAfter = c.messagesHasAfter === true;
       return;
     }
     state.dmActiveThreadId = String(c.threadId || "");
@@ -20003,6 +20768,7 @@
     state.dmMessages = privateCloneMessages(c.messages);
     state.dmReplyTarget = c.replyTarget ? Object.assign({}, c.replyTarget) : null;
     state.dmMessagesHasMore = c.messagesHasMore === true;
+    state.dmMessagesHasAfter = c.messagesHasAfter === true;
   }
 
   function preparePrivateConversationSnapshot(section) {
@@ -20299,10 +21065,29 @@
     if (window.visualViewport) window.visualViewport.addEventListener("resize", syncSettled, {passive:true});
   }
 
-  // Mobile viewport guard. DM/group backdrops live on document.body, so a
-  // plain 100vh/100% can extend below the actually visible mobile viewport when
-  // browser chrome or the virtual keyboard changes height. Follow visualViewport
-  // directly and keep the composer inside the visible region.
+  // Mobile/single-pane DM/group surfaces must share the exact same final clipping
+  // surface as public chat, not merely the same outer #kwc-root. The public composer
+  // lives inside .kwc-panel, whose height/overflow contract is already physically
+  // verified to stay above the mobile software keyboard. Mounting private chat as a
+  // panel overlay makes DM/Group consume that identical live box. Desktop private
+  // multi-window stays detached under document.body.
+  function mountPrivateListSurface(wrap) {
+    if (!wrap) return document.body;
+    const root = document.getElementById("kwc-root");
+    const panel = root && (root.querySelector(":scope > .kwc-panel") || root.querySelector(".kwc-panel"));
+    if (panel && mobileKeyboardEnvironment() && !privateMultiWindowSupported()) {
+      wrap.classList.add("kwc-private-panel-mounted");
+      panel.appendChild(wrap);
+      return panel;
+    }
+    document.body.appendChild(wrap);
+    return document.body;
+  }
+
+  // The panel-mounted mobile path is authoritative. It deliberately avoids a second
+  // viewport calculation: public chat and private chat are bounded by the same
+  // .kwc-panel pixels. The remaining embedded/local branches are compatibility
+  // fallbacks for surfaces that cannot be panel-mounted.
   function installPrivateMobileViewportFit(wrap) {
     if (!wrap || wrap.dataset.kwcPrivateMobileViewportFit === "1") return;
     wrap.dataset.kwcPrivateMobileViewportFit = "1";
@@ -20325,6 +21110,23 @@
       if (modal.__kwcResizeZoneUpdate) modal.__kwcResizeZoneUpdate();
     };
 
+    const embeddedFrameOwnsVisibleGeometry = () => {
+      if (state.isStandalone || state.isPip) return false;
+      try { return !!(window.parent && window.parent !== window && window.frameElement); }
+      catch (_) { return false; }
+    };
+
+    const applyModalFill = () => {
+      modal.style.setProperty("position", "relative", "important");
+      modal.style.setProperty("left", "0", "important");
+      modal.style.setProperty("top", "0", "important");
+      modal.style.setProperty("width", "100%", "important");
+      modal.style.setProperty("height", "100%", "important");
+      modal.style.setProperty("max-width", "100%", "important");
+      modal.style.setProperty("max-height", "100%", "important");
+      modal.style.setProperty("margin", "0", "important");
+    };
+
     const sync = () => {
       if (!document.body.contains(wrap)) return;
       if (privateMultiWindowSupported()) {
@@ -20336,48 +21138,116 @@
         savedModalStyle = modal.getAttribute("style") || "";
         mobileActive = true;
       }
-      const viewport = window.visualViewport;
-      const width = Math.max(1, Math.round(Number(viewport && viewport.width) || Number(window.innerWidth) || document.documentElement.clientWidth || 1));
-      const height = Math.max(1, Math.round(Number(viewport && viewport.height) || Number(window.innerHeight) || document.documentElement.clientHeight || 1));
-      const left = Math.max(0, Math.round(Number(viewport && viewport.offsetLeft) || 0));
-      const top = Math.max(0, Math.round(Number(viewport && viewport.offsetTop) || 0));
       wrap.classList.add("kwc-private-mobile-viewport");
+
+      if (wrap.classList.contains("kwc-private-panel-mounted")) {
+        // Mobile DM/Group now lives inside the same .kwc-panel that contains the
+        // physically working public composer. The panel's own height + overflow
+        // clipping is therefore the sole authority while the keyboard is open.
+        wrap.style.setProperty("position", "absolute", "important");
+        wrap.style.setProperty("inset", "0", "important");
+        wrap.style.setProperty("left", "0", "important");
+        wrap.style.setProperty("top", "0", "important");
+        wrap.style.setProperty("right", "0", "important");
+        wrap.style.setProperty("bottom", "0", "important");
+        wrap.style.setProperty("width", "auto", "important");
+        wrap.style.setProperty("height", "auto", "important");
+        wrap.style.setProperty("max-width", "none", "important");
+        wrap.style.setProperty("max-height", "none", "important");
+        applyModalFill();
+        return;
+      }
+
+      if (embeddedFrameOwnsVisibleGeometry()) {
+        // The outer keyboard guard resizes/repositions the iframe to the parent
+        // visible viewport. Fill that live iframe box instead of copying a child
+        // VisualViewport pixel height that may still be stale during keyboard
+        // animation. Using top/bottom + left/right also avoids 100vh/100vw.
+        wrap.style.setProperty("position", "fixed", "important");
+        wrap.style.setProperty("inset", "0", "important");
+        wrap.style.setProperty("left", "0", "important");
+        wrap.style.setProperty("top", "0", "important");
+        wrap.style.setProperty("right", "0", "important");
+        wrap.style.setProperty("bottom", "0", "important");
+        wrap.style.setProperty("width", "auto", "important");
+        wrap.style.setProperty("height", "auto", "important");
+        wrap.style.setProperty("max-width", "none", "important");
+        wrap.style.setProperty("max-height", "none", "important");
+        applyModalFill();
+        return;
+      }
+
+      const visible = mobileVisibleViewportRect(window);
+      wrap.style.setProperty("position", "fixed", "important");
       wrap.style.setProperty("inset", "auto", "important");
-      wrap.style.setProperty("left", left + "px", "important");
-      wrap.style.setProperty("top", top + "px", "important");
+      wrap.style.setProperty("left", visible.left + "px", "important");
+      wrap.style.setProperty("top", visible.top + "px", "important");
       wrap.style.setProperty("right", "auto", "important");
       wrap.style.setProperty("bottom", "auto", "important");
-      wrap.style.setProperty("width", width + "px", "important");
-      wrap.style.setProperty("height", height + "px", "important");
-      wrap.style.setProperty("max-width", width + "px", "important");
-      wrap.style.setProperty("max-height", height + "px", "important");
-      modal.style.setProperty("position", "relative", "important");
-      modal.style.setProperty("left", "0", "important");
-      modal.style.setProperty("top", "0", "important");
-      modal.style.setProperty("width", "100%", "important");
-      modal.style.setProperty("height", "100%", "important");
-      modal.style.setProperty("max-width", "100%", "important");
-      modal.style.setProperty("max-height", "100%", "important");
-      modal.style.setProperty("margin", "0", "important");
+      wrap.style.setProperty("width", visible.width + "px", "important");
+      wrap.style.setProperty("height", visible.height + "px", "important");
+      wrap.style.setProperty("max-width", visible.width + "px", "important");
+      wrap.style.setProperty("max-height", visible.height + "px", "important");
+      applyModalFill();
     };
 
-    window.addEventListener("resize", sync, {passive:true});
-    window.addEventListener("orientationchange", sync, {passive:true});
+    const syncSettled = () => {
+      sync();
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(sync);
+      setTimeout(sync, 80);
+      setTimeout(sync, 260);
+    };
+
+    window.addEventListener("resize", syncSettled, {passive:true});
+    window.addEventListener("orientationchange", syncSettled, {passive:true});
     if (window.visualViewport) {
-      window.visualViewport.addEventListener("resize", sync, {passive:true});
+      window.visualViewport.addEventListener("resize", syncSettled, {passive:true});
       window.visualViewport.addEventListener("scroll", sync, {passive:true});
     }
+
+    const focusSync = event => {
+      if (!mobileKeyboardEnvironment()) return;
+      if (event && event.type === "focusin" && !mobileKeyboardEditable(event.target)) return;
+      syncSettled();
+    };
+    document.addEventListener("focusin", focusSync, true);
+    document.addEventListener("focusout", focusSync, true);
+
+    let parentViewportWindow = null;
+    try {
+      const parentWindow = window.parent;
+      if (embeddedFrameOwnsVisibleGeometry() && mobileKeyboardEnvironment() && parentWindow && parentWindow !== window) {
+        parentViewportWindow = parentWindow;
+        parentWindow.addEventListener("resize", syncSettled, {passive:true});
+        if (parentWindow.visualViewport) {
+          parentWindow.visualViewport.addEventListener("resize", syncSettled, {passive:true});
+          parentWindow.visualViewport.addEventListener("scroll", syncSettled, {passive:true});
+        }
+      }
+    } catch (_) {}
+
+    wrap.__kwcMobileViewportSync = syncSettled;
     wrap.__kwcMobileViewportCleanup = () => {
-      window.removeEventListener("resize", sync, {passive:true});
-      window.removeEventListener("orientationchange", sync, {passive:true});
+      window.removeEventListener("resize", syncSettled, {passive:true});
+      window.removeEventListener("orientationchange", syncSettled, {passive:true});
       if (window.visualViewport) {
-        window.visualViewport.removeEventListener("resize", sync, {passive:true});
+        window.visualViewport.removeEventListener("resize", syncSettled, {passive:true});
         window.visualViewport.removeEventListener("scroll", sync, {passive:true});
       }
+      document.removeEventListener("focusin", focusSync, true);
+      document.removeEventListener("focusout", focusSync, true);
+      if (parentViewportWindow) {
+        try {
+          parentViewportWindow.removeEventListener("resize", syncSettled, {passive:true});
+          if (parentViewportWindow.visualViewport) {
+            parentViewportWindow.visualViewport.removeEventListener("resize", syncSettled, {passive:true});
+            parentViewportWindow.visualViewport.removeEventListener("scroll", syncSettled, {passive:true});
+          }
+        } catch (_) {}
+      }
+      delete wrap.__kwcMobileViewportSync;
     };
-    sync();
-    setTimeout(sync, 80);
-    setTimeout(sync, 260);
+    syncSettled();
   }
 
   function syncPrivateConversationWindowTitle(type) {
@@ -20616,7 +21486,7 @@
   }
 
   function saveConversationView(type, conversationId = "") {
-    if (state.chatViewRestoreInProgress) return false;
+    if (state.chatViewRestoreInProgress || state.mobileKeyboardViewportActive === true) return false;
     // A minimized public viewport has no meaningful geometry. Persisting an anchor
     // from that hidden state causes cumulative upward drift after each restore.
     if (type === "public" && state.minimized) return false;
@@ -20678,6 +21548,7 @@
     box.addEventListener("scroll", () => {
       const provider = type === "group" ? () => state.groupActiveRoomId : type === "dm" ? () => state.dmActiveThreadId : () => "";
       scheduleChatViewSave(type, provider);
+      if (type === "dm" || type === "group") scheduleVisiblePrivateNotificationRead(type);
     }, {passive:true});
   }
 
@@ -20931,12 +21802,14 @@
     if (!state.dmActiveThreadId && !state.dmDraftTarget) {
       state.dmMessages = [];
       state.dmMessagesHasMore = false;
+      state.dmMessagesHasAfter = false;
       discardPrivateMessageDom(box);
       const empty = document.createElement("div");
       empty.className = "kwc-dm-empty";
       empty.textContent = t("dm.selectThread", "Select a thread");
       box.appendChild(empty);
       renderDirectMessageHeader("");
+      updatePrivateJumpLatestButton("dm", box);
       return;
     }
     const conversationKey = "dm:" + String(state.dmActiveThreadId || (state.dmDraftTarget && state.dmDraftTarget.uuid) || "");
@@ -20950,6 +21823,8 @@
     } else if ((!options || options.stickToBottom !== false) && (!result.sameConversation || result.wasNearBottom)) {
       box.scrollTop = box.scrollHeight;
     }
+    updatePrivateJumpLatestButton("dm", box);
+    scheduleVisiblePrivateNotificationRead("dm");
   }
 
   function directMessageMessagesUrl(threadId, beforeId = 0, limit = 100) {
@@ -20972,11 +21847,15 @@
       state.dmMessages = messages;
       clearTypingIndicatorsFromMessages("dm", messages);
       state.dmMessagesHasMore = messages.length >= limit;
+      state.dmMessagesHasAfter = false;
       renderDirectMessageHeader(thread ? directMessageLabel(thread) : "");
       renderDirectMessageMessages(state.dmMessages, {stickToBottom: true});
       if (!state.dmAuditMode) {
         state.dmUnread = Number(res.unread || 0);
         updateDirectMessageButton();
+        // Inbox acknowledgement is message-scoped. Merely opening/loading a DM
+        // thread must not consume every alert in that conversation.
+        scheduleVisiblePrivateNotificationRead("dm");
         await loadDirectMessageThreads(true);
       }
     } catch (e) {
@@ -21030,6 +21909,7 @@
       const afterNewest = privateMessageNewestId(messages);
       state.dmMessages = messages;
       state.dmMessagesHasMore = messages.length >= limit;
+      state.dmMessagesHasAfter = false;
       renderDirectMessageMessages(state.dmMessages, {stickToBottom: true});
       if (!state.dmAuditMode && Number(res.unread || 0) >= 0) {
         state.dmUnread = Number(res.unread || 0);
@@ -21231,6 +22111,81 @@
     document.addEventListener("touchend", end, {passive: false});
     document.addEventListener("touchcancel", end, {passive: false});
     updateDirectMessageEmojiResizeHandleVisibility();
+  }
+
+  function privateJumpLatestIds(type = "dm") {
+    return type === "group"
+      ? {button: "kwc-group-jump-latest", box: "kwc-group-messages"}
+      : {button: "kwc-dm-jump-latest", box: "kwc-dm-messages"};
+  }
+
+  function privateMessagesHaveAfter(type = "dm") {
+    return type === "group" ? state.groupMessagesHasAfter === true : state.dmMessagesHasAfter === true;
+  }
+
+  function privateConversationHasMessages(type = "dm") {
+    const arr = type === "group" ? state.groupMessages : state.dmMessages;
+    return Array.isArray(arr) && arr.length > 0;
+  }
+
+  function updatePrivateJumpLatestButton(type = "dm", box = null) {
+    const ids = privateJumpLatestIds(type);
+    const button = document.getElementById(ids.button);
+    if (!button) return;
+    if (!box) box = document.getElementById(ids.box);
+    const active = type === "group" ? hasGroupChatConversationOpen() : hasDirectMessageConversationOpen();
+    const atBottom = !!box && privateMessageNearBottom(box);
+    const show = !!box && active && privateConversationHasMessages(type) && (!atBottom || privateMessagesHaveAfter(type));
+    button.classList.toggle("kwc-hidden", !show);
+  }
+
+  async function forceLatestPrivateView(type = "dm") {
+    const settleLatest = (chatType, box) => {
+      if (!box || !box.isConnected) return;
+      box.scrollTop = box.scrollHeight;
+      updatePrivateJumpLatestButton(chatType, box);
+      try {
+        if (typeof window.__kwcMobileKeyboardAdoptChatPosition === "function") window.__kwcMobileKeyboardAdoptChatPosition(chatType);
+      } catch (_) {}
+    };
+    const settleLatestLater = (chatType, box) => {
+      settleLatest(chatType, box);
+      requestAnimationFrame(() => settleLatest(chatType, box));
+      setTimeout(() => settleLatest(chatType, box), 80);
+      setTimeout(() => settleLatest(chatType, box), 260);
+    };
+    if (type === "group") {
+      if (!state.groupActiveRoomId || state.groupMessagesLoading) return;
+      hideGroupChatEdgeToast(true);
+      let box = document.getElementById("kwc-group-messages");
+      if (state.groupMessagesHasAfter === true) {
+        await loadGroupChatMessages(state.groupActiveRoomId);
+        box = document.getElementById("kwc-group-messages");
+      }
+      settleLatestLater("group", box);
+      return;
+    }
+    if (!state.dmActiveThreadId || state.dmMessagesLoading) return;
+    hideDirectMessageEdgeToast(true);
+    let box = document.getElementById("kwc-dm-messages");
+    if (state.dmMessagesHasAfter === true) {
+      await loadDirectMessageMessages(state.dmActiveThreadId);
+      box = document.getElementById("kwc-dm-messages");
+    }
+    settleLatestLater("dm", box);
+  }
+
+  function installPrivateJumpLatestButton(type = "dm", wrap = null) {
+    const ids = privateJumpLatestIds(type);
+    const button = (wrap && wrap.querySelector ? wrap.querySelector("#" + ids.button) : null) || document.getElementById(ids.button);
+    if (!button || button.dataset.kwcPrivateJumpLatestInstalled === "1") return;
+    button.dataset.kwcPrivateJumpLatestInstalled = "1";
+    button.addEventListener("click", event => {
+      event.preventDefault();
+      event.stopPropagation();
+      forceLatestPrivateView(type).catch(() => {});
+    });
+    updatePrivateJumpLatestButton(type);
   }
 
   function directMessageEdgeToastThresholdPx(box) {
@@ -21457,6 +22412,7 @@
       if (!state.dmModalOpen || !hasDirectMessageConversationOpen()) return;
       if (!directMessageEdgeAtTop(box) && !directMessageEdgeAtBottom(box)) hideDirectMessageEdgeToast(false);
       maybeShowDirectMessageEdgeToastFromUserScroll(box, "scroll");
+      updatePrivateJumpLatestButton("dm", box);
     }, {passive: true});
   }
 
@@ -21687,6 +22643,7 @@
       if (!state.groupModalOpen || !hasGroupChatConversationOpen()) return;
       if (!groupChatEdgeAtTop(box) && !groupChatEdgeAtBottom(box)) hideGroupChatEdgeToast(false);
       maybeShowGroupChatEdgeToastFromUserScroll(box, "scroll");
+      updatePrivateJumpLatestButton("group", box);
     }, {passive: true});
   }
 
@@ -23773,6 +24730,7 @@
     if (!state.groupActiveRoomId) {
       state.groupMessages = [];
       state.groupMessagesHasMore = false;
+      state.groupMessagesHasAfter = false;
       discardPrivateMessageDom(box);
       const empty = document.createElement("div");
       empty.className = "kwc-dm-empty";
@@ -23792,7 +24750,9 @@
     } else if ((!options || options.stickToBottom !== false) && (!result.sameConversation || result.wasNearBottom)) {
       box.scrollTop = box.scrollHeight;
     }
+    updatePrivateJumpLatestButton("group", box);
     updateGroupChatComposeControls();
+    scheduleVisiblePrivateNotificationRead("group");
   }
 
   async function loadGroupChatMessages(roomId) {
@@ -23808,11 +24768,15 @@
       state.groupMessages = Array.isArray(res.messages) ? res.messages : [];
       clearTypingIndicatorsFromMessages("group", state.groupMessages, roomId);
       state.groupMessagesHasMore = state.groupMessages.length >= limit;
+      state.groupMessagesHasAfter = false;
       renderGroupChatMessages(state.groupMessages, {stickToBottom: true});
       if (!state.groupAuditMode) {
         state.groupUnread = Number(res.unread || 0);
         updateGroupChatButton();
-        await api("/group/read", {method: "POST", body: JSON.stringify({roomId})}).catch(() => {});
+        await api("/group/read", {method: "POST", body: JSON.stringify({roomId})}).catch(() => null);
+        // Group unread counters and notification inbox lifecycle are separate:
+        // only notifications whose exact message is actually visible are consumed.
+        scheduleVisiblePrivateNotificationRead("group");
         await loadGroupChatRooms(true);
         const refreshed = (state.groupRooms || []).find(r => r.id === roomId);
         if (refreshed) state.groupActiveRoom = refreshed;
@@ -23872,6 +24836,7 @@
       const afterNewest = privateMessageNewestId(messages);
       state.groupMessages = messages;
       state.groupMessagesHasMore = messages.length >= limit;
+      state.groupMessagesHasAfter = false;
       renderGroupChatMessages(state.groupMessages, {stickToBottom: true});
       if (!state.groupAuditMode && Number(res.unread || 0) >= 0) {
         state.groupUnread = Number(res.unread || 0);
@@ -24184,8 +25149,8 @@
     wrap.style.setProperty("--kwc-emoji-picker-size", emojiPickerSizePx() + "px");
     wrap.style.setProperty("--kwc-emoji-panel-height", emojiPanelHeightPx() + "px");
     wrap.style.setProperty("--kwc-emoji-panel-min-height", emojiPanelMinHeightPx() + "px");
-    wrap.innerHTML = `<div class="kwc-modal kwc-dm-modal kwc-group-modal"><div class="kwc-dm-head"><h3 class="kwc-dm-main-title"><span>${esc(t("group.title", "Group chats"))}</span><span class="kwc-dm-retention" title="${esc(groupRoomRetentionText())}">${esc(groupRoomRetentionText())}</span></h3><button class="kwc-button" id="kwc-group-close">${esc(t("button.closeAllGroups", "Close all group chats"))}</button></div><div class="kwc-dm-layout"><aside class="kwc-dm-sidebar"><button type="button" class="kwc-button kwc-dm-new" id="kwc-group-create">${esc(t("group.newRoom", "New room"))}</button><div class="kwc-group-invites" id="kwc-group-invites"></div><div class="kwc-dm-thread-list" id="kwc-group-room-list"></div></aside><section class="kwc-dm-conversation" data-kwc-live-conversation="group"><div class="kwc-dm-title kwc-group-title" id="kwc-group-title">${esc(t("group.selectRoom", "Select a room"))}</div><div class="kwc-pinned-bar kwc-group-pinned-bar kwc-hidden" id="kwc-group-pinned-bar"><button class="kwc-pinned-open" id="kwc-group-pinned-open" type="button"><span class="kwc-pinned-icon">${kwcFaIcon("thumbtack")}</span><span id="kwc-group-pinned-label"></span></button></div><div class="kwc-private-search-float-row"><button class="kwc-button kwc-private-window-tool kwc-private-search-float kwc-hidden" id="kwc-group-message-search-open" type="button" title="${esc(t("button.search", "Search"))}" aria-label="${esc(t("button.search", "Search"))}">${kwcFaIcon("magnifying-glass")}</button></div><div class="kwc-dm-messages" id="kwc-group-messages"></div><div class="kwc-emoji-resize-handle kwc-dm-emoji-resize kwc-hidden" id="kwc-group-emoji-resize" title="${esc(t("button.resizeEmojiPanel", "Drag to resize emoji picker"))}" aria-label="${esc(t("button.resizeEmojiPanel", "Drag to resize emoji picker"))}"></div><div class="kwc-reply-compose kwc-private-reply-compose kwc-hidden" id="kwc-group-reply-compose"><button type="button" class="kwc-reply-compose-main" id="kwc-group-reply-compose-main" title="${esc(t("reply.jump", "Jump to replied message"))}"><span class="kwc-reply-compose-label" id="kwc-group-reply-compose-label"></span><span class="kwc-reply-compose-preview" id="kwc-group-reply-compose-preview"></span></button><button type="button" class="kwc-mini-action kwc-reply-cancel kwc-icon-button" id="kwc-group-reply-cancel" title="${esc(t("button.cancel", "Cancel"))}" aria-label="${esc(t("button.cancel", "Cancel"))}">${kwcFaIcon("xmark")}</button></div><div class="kwc-dm-compose kwc-row kwc-typing-anchor"><div class="kwc-typing-indicator kwc-hidden" id="kwc-group-typing" aria-live="polite"></div><textarea class="kwc-input kwc-chat-composer" id="kwc-group-input" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(t("placeholder.message", "message"))}" ${state.groupChatMaxMessageLength > 0 ? `maxlength="${state.groupChatMaxMessageLength}"` : ""}></textarea><button class="kwc-button kwc-dm-emoji-button kwc-icon-button kwc-hidden" id="kwc-group-emoji" title="${esc(t("button.emoji", "Emoji"))}" aria-label="${esc(t("button.emoji", "Emoji"))}">${kwcFaIcon("face-smile")}</button><button class="kwc-button kwc-dm-upload kwc-icon-button kwc-hidden" id="kwc-group-upload" title="${esc(t("button.upload", "Attach"))}" aria-label="${esc(t("button.upload", "Attach"))}">${kwcFaIcon("paperclip")}</button><button class="kwc-button kwc-dm-send" id="kwc-group-send">${esc(t("button.send", "Send"))}</button><input type="file" id="kwc-group-file" class="kwc-file-input" multiple hidden style="display:none !important;"></div><div class="kwc-emoji-panel kwc-dm-emoji-panel kwc-group-emoji-panel kwc-hidden" id="kwc-group-emoji-panel" aria-live="polite"></div>${uploadProgressHtml("kwc-group-upload-progress")}</section></div><div class="kwc-dm-search-panel kwc-hidden" id="kwc-group-search-panel"><div class="kwc-dm-search-head"><strong>${esc(t("group.searchPlayer", "Search player to invite"))}</strong><button class="kwc-button" id="kwc-group-search-close" type="button">${esc(t("button.close", "Close"))}</button></div><input class="kwc-input" id="kwc-group-search" placeholder="${esc(t("group.searchPlayer", "Search player to invite"))}"><div class="kwc-dm-player-results" id="kwc-group-player-results"></div></div></div>`;
-    document.body.appendChild(wrap);
+    wrap.innerHTML = `<div class="kwc-modal kwc-dm-modal kwc-group-modal"><div class="kwc-dm-head"><h3 class="kwc-dm-main-title"><span>${esc(t("group.title", "Group chats"))}</span><span class="kwc-dm-retention" title="${esc(groupRoomRetentionText())}">${esc(groupRoomRetentionText())}</span></h3><button class="kwc-button" id="kwc-group-close">${esc(t("button.closeAllGroups", "Close all group chats"))}</button></div><div class="kwc-dm-layout"><aside class="kwc-dm-sidebar"><button type="button" class="kwc-button kwc-dm-new" id="kwc-group-create">${esc(t("group.newRoom", "New room"))}</button><div class="kwc-group-invites" id="kwc-group-invites"></div><div class="kwc-dm-thread-list" id="kwc-group-room-list"></div></aside><section class="kwc-dm-conversation" data-kwc-live-conversation="group"><div class="kwc-dm-title kwc-group-title" id="kwc-group-title">${esc(t("group.selectRoom", "Select a room"))}</div><div class="kwc-pinned-bar kwc-group-pinned-bar kwc-hidden" id="kwc-group-pinned-bar"><button class="kwc-pinned-open" id="kwc-group-pinned-open" type="button"><span class="kwc-pinned-icon">${kwcFaIcon("thumbtack")}</span><span id="kwc-group-pinned-label"></span></button></div><div class="kwc-private-search-float-row"><button class="kwc-button kwc-private-window-tool kwc-private-search-float kwc-hidden" id="kwc-group-message-search-open" type="button" title="${esc(t("button.search", "Search"))}" aria-label="${esc(t("button.search", "Search"))}">${kwcFaIcon("magnifying-glass")}</button></div><div class="kwc-dm-messages" id="kwc-group-messages"></div><button class="kwc-jump-latest kwc-private-jump-latest kwc-hidden" id="kwc-group-jump-latest" type="button" title="${esc(t("button.jumpLatest", "Jump to latest"))}"><span class="kwc-jump-latest-icon">${kwcFaIcon("arrow-down")}</span><span>${esc(t("button.jumpLatest", "Jump to latest"))}</span></button><div class="kwc-emoji-resize-handle kwc-dm-emoji-resize kwc-hidden" id="kwc-group-emoji-resize" title="${esc(t("button.resizeEmojiPanel", "Drag to resize emoji picker"))}" aria-label="${esc(t("button.resizeEmojiPanel", "Drag to resize emoji picker"))}"></div><div class="kwc-reply-compose kwc-private-reply-compose kwc-hidden" id="kwc-group-reply-compose"><button type="button" class="kwc-reply-compose-main" id="kwc-group-reply-compose-main" title="${esc(t("reply.jump", "Jump to replied message"))}"><span class="kwc-reply-compose-label" id="kwc-group-reply-compose-label"></span><span class="kwc-reply-compose-preview" id="kwc-group-reply-compose-preview"></span></button><button type="button" class="kwc-mini-action kwc-reply-cancel kwc-icon-button" id="kwc-group-reply-cancel" title="${esc(t("button.cancel", "Cancel"))}" aria-label="${esc(t("button.cancel", "Cancel"))}">${kwcFaIcon("xmark")}</button></div><div class="kwc-dm-compose kwc-row kwc-typing-anchor"><div class="kwc-typing-indicator kwc-hidden" id="kwc-group-typing" aria-live="polite"></div><textarea class="kwc-input kwc-chat-composer" id="kwc-group-input" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(t("placeholder.message", "message"))}" ${state.groupChatMaxMessageLength > 0 ? `maxlength="${state.groupChatMaxMessageLength}"` : ""}></textarea><button class="kwc-button kwc-dm-emoji-button kwc-icon-button kwc-hidden" id="kwc-group-emoji" title="${esc(t("button.emoji", "Emoji"))}" aria-label="${esc(t("button.emoji", "Emoji"))}">${kwcFaIcon("face-smile")}</button><button class="kwc-button kwc-dm-upload kwc-icon-button kwc-hidden" id="kwc-group-upload" title="${esc(t("button.upload", "Attach"))}" aria-label="${esc(t("button.upload", "Attach"))}">${kwcFaIcon("paperclip")}</button><button class="kwc-button kwc-dm-send" id="kwc-group-send">${esc(t("button.send", "Send"))}</button><input type="file" id="kwc-group-file" class="kwc-file-input" multiple hidden style="display:none !important;"></div><div class="kwc-emoji-panel kwc-dm-emoji-panel kwc-group-emoji-panel kwc-hidden" id="kwc-group-emoji-panel" aria-live="polite"></div>${uploadProgressHtml("kwc-group-upload-progress")}</section></div><div class="kwc-dm-search-panel kwc-hidden" id="kwc-group-search-panel"><div class="kwc-dm-search-head"><strong>${esc(t("group.searchPlayer", "Search player to invite"))}</strong><button class="kwc-button" id="kwc-group-search-close" type="button">${esc(t("button.close", "Close"))}</button></div><input class="kwc-input" id="kwc-group-search" placeholder="${esc(t("group.searchPlayer", "Search player to invite"))}"><div class="kwc-dm-player-results" id="kwc-group-player-results"></div></div></div>`;
+    mountPrivateListSurface(wrap);
     // On desktop multi-window layouts the parent inbox/group list uses the same
     // movable/resizable/maximizable chrome as child conversations. Narrow layouts
     // keep the existing single-pane behavior because installIndependentChatWindow
@@ -24300,6 +25265,7 @@
     installGroupChatDragAndDropUpload(wrap);
     installGroupChatEmojiPanelResize(wrap);
     installGroupChatEdgeToasts(wrap);
+    installPrivateJumpLatestButton("group", wrap);
     updateGroupChatComposeControls();
     await loadGroupChatRooms(true);
     renderGroupChatRooms();
@@ -24354,6 +25320,7 @@
             <div class="kwc-private-title-row"><div class="kwc-dm-title" id="kwc-dm-title">${t("dm.selectThread", "Select a thread")}</div><div class="kwc-private-title-actions"><button type="button" class="kwc-button kwc-private-back-to-list kwc-hidden" id="kwc-dm-back-to-list">${t("dm.backToList", "Back to conversation list")}</button>${state.conversationArchiveEnabled ? `<button class="kwc-button kwc-hidden" id="kwc-dm-settings">${t("group.settings", "Settings")}</button>` : ""}</div></div>
             <div class="kwc-private-search-float-row"><button class="kwc-button kwc-private-window-tool kwc-private-search-float kwc-hidden" id="kwc-dm-message-search-open" type="button" title="${t("button.search", "Search")}" aria-label="${t("button.search", "Search")}">${kwcFaIcon("magnifying-glass")}</button></div>
             <div class="kwc-dm-messages" id="kwc-dm-messages"></div>
+            <button class="kwc-jump-latest kwc-private-jump-latest kwc-hidden" id="kwc-dm-jump-latest" type="button" title="${t("button.jumpLatest", "Jump to latest")}"><span class="kwc-jump-latest-icon">${kwcFaIcon("arrow-down")}</span><span>${t("button.jumpLatest", "Jump to latest")}</span></button>
             <div class="kwc-emoji-resize-handle kwc-dm-emoji-resize kwc-hidden" id="kwc-dm-emoji-resize" title="${t("button.resizeEmojiPanel", "Drag to resize emoji picker")}" aria-label="${t("button.resizeEmojiPanel", "Drag to resize emoji picker")}"></div>
             <div class="kwc-reply-compose kwc-private-reply-compose kwc-hidden" id="kwc-dm-reply-compose"><button type="button" class="kwc-reply-compose-main" id="kwc-dm-reply-compose-main" title="${t("reply.jump", "Jump to replied message")}"><span class="kwc-reply-compose-label" id="kwc-dm-reply-compose-label"></span><span class="kwc-reply-compose-preview" id="kwc-dm-reply-compose-preview"></span></button><button type="button" class="kwc-mini-action kwc-reply-cancel kwc-icon-button" id="kwc-dm-reply-cancel" title="${t("button.cancel", "Cancel")}" aria-label="${t("button.cancel", "Cancel")}">${kwcFaIcon("xmark")}</button></div>
             <div class="kwc-dm-compose kwc-row kwc-typing-anchor">
@@ -24377,7 +25344,7 @@
           <div class="kwc-dm-player-results" id="kwc-dm-player-results"></div>
         </div>
       </div>`;
-    document.body.appendChild(wrap);
+    mountPrivateListSurface(wrap);
     // On desktop multi-window layouts the parent inbox/group list uses the same
     // movable/resizable/maximizable chrome as child conversations. Narrow layouts
     // keep the existing single-pane behavior because installIndependentChatWindow
@@ -24471,6 +25438,7 @@
     installDirectMessageDragAndDropUpload(wrap);
     installDirectMessageEmojiPanelResize(wrap);
     installDirectMessageEdgeToasts(wrap);
+    installPrivateJumpLatestButton("dm", wrap);
     updateDirectMessageComposeControls();
     await loadDirectMessageThreads(true);
     renderDirectMessageThreads();
@@ -24505,6 +25473,34 @@
     wrap.querySelector("#kwc-skip-pw").onclick = () => wrap.remove();
   }
 
+  function documentationLanguageFolderForUi() {
+    const raw = String(state.selectedLanguage || localStorage.getItem("kwc.language") || (state.config && state.config.language) || navigator.language || "en-US").trim().toLowerCase().replace(/_/g, "-");
+    if (raw === "ko" || raw.startsWith("ko-")) return "ko";
+    if (raw === "ja" || raw.startsWith("ja-")) return "ja";
+    if (raw === "zh" || raw.startsWith("zh-")) return "zh-CN";
+    return "en";
+  }
+
+  function localizedDocumentationUrl() {
+    return "https://github.com/KOKOTO-DEV/KOKOTO-WebChat/blob/main/docs/" + documentationLanguageFolderForUi() + "/README.md";
+  }
+
+  function openLocalizedDocumentation() {
+    const url = localizedDocumentationUrl();
+    try {
+      const link = document.createElement("a");
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.style.display = "none";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (_) {
+      window.location.href = url;
+    }
+  }
+
   function openAccountModal() {
     const wrap = document.createElement("div");
     wrap.className = "kwc-modal-backdrop kwc-user-prefs-backdrop";
@@ -24515,6 +25511,7 @@
           <div class="kwc-account-profile-entry">
             <button type="button" class="kwc-account-profile-name" id="kwc-account-profile-name" title="${esc(t("preferences.profileButton", "Profile"))}">${esc(state.username)}</button>
             <button type="button" class="kwc-button" id="kwc-account-profile-open">${esc(t("preferences.profileButton", "Profile"))}</button>
+            <button type="button" class="kwc-button" id="kwc-account-help-open">${esc(t("preferences.helpButton", "Help"))}</button>
           </div>
           <button class="kwc-button" id="kwc-close">${t("button.close", "Close")}</button>
         </div>
@@ -24540,6 +25537,8 @@
     const profileOpen = wrap.querySelector("#kwc-account-profile-open");
     if (profileName) profileName.onclick = openSelfProfile;
     if (profileOpen) profileOpen.onclick = openSelfProfile;
+    const helpOpen = wrap.querySelector("#kwc-account-help-open");
+    if (helpOpen) helpOpen.onclick = openLocalizedDocumentation;
     const prefsBtn = wrap.querySelector("#kwc-user-prefs");
     if (prefsBtn) prefsBtn.onclick = () => {
       wrap.remove();
@@ -24581,6 +25580,7 @@
     loadDirectMessageThreads(true);
     loadGroupChatRooms(true);
     loadAccountNotificationPreferences().then(() => { if (!state.isPip) ensurePreferredWebPush().catch(() => {}); }).catch(() => {});
+    loadNotificationInboxState().catch(() => {});
     loadAccountTypingPreferences().catch(() => {});
     loadAccountPresencePreferences().catch(() => {});
     loadBlockedUsers().catch(() => {});
@@ -24702,6 +25702,7 @@
     await refreshCaptcha();
     if (verified) {
       await loadAccountNotificationPreferences();
+      await loadNotificationInboxState();
       await loadAccountTypingPreferences();
       await loadAccountPresencePreferences();
       await loadBlockedUsers();

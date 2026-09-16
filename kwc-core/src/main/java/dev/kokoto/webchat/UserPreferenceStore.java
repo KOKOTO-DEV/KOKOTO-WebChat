@@ -33,13 +33,13 @@ import java.util.regex.Pattern;
  *
  * Device-local state (window geometry, minimized state, Push endpoint, etc.) is
  * intentionally never stored here. Visual profiles are portable across KWC
- * servers through a strict flat JSON export/import format, while notification choices, typing-indicator visibility, emoji Favorites,
+ * servers through a strict flat JSON export/import format, while notification choices, the notification inbox/read marker, typing-indicator visibility, emoji Favorites,
  * and keyword alerts are account-global on each server.
  */
 /**
- * KWC 유지보수 안내: 계정에 귀속되는 사용자 preference를 서버 데이터 디렉터리에 저장한다. 테마 profile, 알림 category, typing visibility, presence Invisible, emoji Favorites가 대상이며 window geometry·minimized·Push endpoint 같은 기기 로컬 상태는 의도적으로 저장하지 않는다.
+ * KWC 유지보수 안내: 계정에 귀속되는 사용자 preference를 서버 데이터 디렉터리에 저장한다. 테마 profile, 알림 category/알림함, typing visibility, presence Invisible, emoji Favorites가 대상이며 window geometry·minimized·Push endpoint 같은 기기 로컬 상태는 의도적으로 저장하지 않는다.
  *
- * KWC maintenance note: Stores account-scoped user preferences in the server data directory: visual profiles, notification categories, typing visibility, Invisible presence, and emoji favorites. Device-local state such as window geometry, minimized state, and Push endpoints is intentionally excluded.
+ * KWC maintenance note: Stores account-scoped user preferences in the server data directory: visual profiles, notification categories/inbox, typing visibility, Invisible presence, and emoji favorites. Device-local state such as window geometry, minimized state, and Push endpoints is intentionally excluded.
  */
 public final class UserPreferenceStore {
     public static final int PROFILE_FORMAT_VERSION = 1;
@@ -51,6 +51,12 @@ public final class UserPreferenceStore {
     private static final int MAX_PROFILE_ABOUT = 280;
     private static final Set<String> PROFILE_AVATAR_MODES = Set.of("none", "custom", "minecraft");
     private static final int MAX_BLOCKED_USERS = 500;
+    private static final int MAX_NOTIFICATION_INBOX_ITEMS = 100;
+    private static final int MAX_NOTIFICATION_INBOX_TITLE = 120;
+    private static final int MAX_NOTIFICATION_INBOX_BODY = 240;
+    private static final int MAX_NOTIFICATION_INBOX_REF = 180;
+    private static final int MAX_NOTIFICATION_INBOX_URL = 1024;
+    private static final long NOTIFICATION_INBOX_DUPLICATE_WINDOW_MS = 2500L;
     private static final Set<String> PROFILE_AVATAR_EXTENSIONS = Set.of("png", "jpg", "jpeg", "webp");
 
     private static final List<String> PROFILE_FIELDS = List.of(
@@ -434,6 +440,7 @@ public final class UserPreferenceStore {
         LinkedHashMap<String,Object> out = new LinkedHashMap<>();
         out.put("configured", Boolean.parseBoolean(p.getProperty("notify.configured", "false")));
         out.put("normalChat", bool(p, "notify.normalChat", c == null || c.browserNotificationsNotifyNormalChat));
+        out.put("normalChatIdleMinutes", intChoice(p.getProperty("notify.normalChatIdleMinutes", "30"), 30, 15, 30, 60, 120));
         out.put("dm", bool(p, "notify.dm", c == null || c.browserNotificationsNotifyDm));
         out.put("groupChat", bool(p, "notify.groupChat", c == null || c.browserNotificationsNotifyGroupChat));
         out.put("mentions", bool(p, "notify.mentions", c == null || c.browserNotificationsNotifyMentions));
@@ -445,6 +452,7 @@ public final class UserPreferenceStore {
         out.put("systemMode", systemMode);
         out.put("system", !"off".equals(systemMode));
         out.put("keywords", bool(p, "notify.keywords", c == null || c.browserNotificationsNotifyKeywords));
+        out.put("removeReadInboxItems", bool(p, "notify.removeReadInboxItems", true));
         out.put("keywordText", normalizeKeywordText(p.getProperty("notify.keywordText", "")));
         return out;
     }
@@ -461,6 +469,13 @@ public final class UserPreferenceStore {
         p.remove("notify.preview");
         try {
             setBool(p, "notify.normalChat", raw, "normalChat", c == null || c.browserNotificationsNotifyNormalChat);
+            if (raw.containsKey("normalChatIdleMinutes")) {
+                int idle = intChoice(raw.get("normalChatIdleMinutes"), -1, 15, 30, 60, 120);
+                if (idle < 0) throw new IllegalArgumentException("invalid_normal_chat_idle_minutes");
+                p.setProperty("notify.normalChatIdleMinutes", Integer.toString(idle));
+            } else if (p.getProperty("notify.normalChatIdleMinutes") == null) {
+                p.setProperty("notify.normalChatIdleMinutes", "30");
+            }
             setBool(p, "notify.dm", raw, "dm", c == null || c.browserNotificationsNotifyDm);
             setBool(p, "notify.groupChat", raw, "groupChat", c == null || c.browserNotificationsNotifyGroupChat);
             setBool(p, "notify.mentions", raw, "mentions", c == null || c.browserNotificationsNotifyMentions);
@@ -472,6 +487,7 @@ public final class UserPreferenceStore {
             if (c != null && !c.browserNotificationsNotifySystem) mode = "off";
             p.setProperty("notify.systemMode", mode);
             setBool(p, "notify.keywords", raw, "keywords", c == null || c.browserNotificationsNotifyKeywords);
+            setBool(p, "notify.removeReadInboxItems", raw, "removeReadInboxItems", true);
             if (raw.containsKey("keywordText")) p.setProperty("notify.keywordText", normalizeKeywordText(raw.get("keywordText")));
             p.setProperty("notify.configured", "true");
         } catch (IllegalArgumentException ex) {
@@ -479,6 +495,236 @@ public final class UserPreferenceStore {
         }
         if (!save(account, p)) return SaveResult.error("notification_preferences_save_failed");
         return new SaveResult(true, "", notificationPreferences(account, c));
+    }
+
+    /**
+     * Account-wide notification inbox shared by every authenticated browser for the account.
+     * Browser Notification permission and Push subscriptions remain device-local; only the
+     * inbox contents/read marker live here.
+     */
+    public synchronized Map<String,Object> notificationInbox(Account account) {
+        Properties p = load(account);
+        return notificationInboxFromProperties(p);
+    }
+
+    public synchronized SaveResult addNotificationInboxItem(Account account, Map<String,String> raw) {
+        Properties p = load(account);
+        long wallNow = System.currentTimeMillis();
+        long readAt = parseLong(p.getProperty("inbox.readAt"), 0L);
+        long requestedTime = parseLong(raw == null ? null : raw.get("time"), 0L);
+        // A client may supply the target/event occurrence time so the inbox displays
+        // when the message actually happened instead of when a reconnect/thread refresh
+        // happened to discover it. Clamp future values to the server clock. If no source
+        // time is supplied, keep the live-arrival path monotonic after the read marker.
+        // Legacy-browser migration uses the same bounded source-time path.
+        long itemTime = requestedTime > 0L
+                ? Math.max(1L, Math.min(wallNow, requestedTime))
+                : Math.max(wallNow, readAt + 1L);
+        String type = clean(raw == null ? "" : raw.get("type"), 40);
+        if (type.isBlank()) type = "notification";
+        String title = clean(raw == null ? "" : raw.get("title"), MAX_NOTIFICATION_INBOX_TITLE);
+        String body = clean(raw == null ? "" : raw.get("body"), MAX_NOTIFICATION_INBOX_BODY);
+        String messageId = clean(raw == null ? "" : raw.get("messageId"), MAX_NOTIFICATION_INBOX_REF);
+        String dmThreadId = clean(raw == null ? "" : raw.get("dmThreadId"), MAX_NOTIFICATION_INBOX_REF);
+        String dmMessageId = clean(raw == null ? "" : raw.get("dmMessageId"), MAX_NOTIFICATION_INBOX_REF);
+        String groupRoomId = clean(raw == null ? "" : raw.get("groupRoomId"), MAX_NOTIFICATION_INBOX_REF);
+        String groupMessageId = clean(raw == null ? "" : raw.get("groupMessageId"), MAX_NOTIFICATION_INBOX_REF);
+        String url = clean(raw == null ? "" : raw.get("url"), MAX_NOTIFICATION_INBOX_URL);
+        String tag = clean(raw == null ? "" : raw.get("tag"), MAX_NOTIFICATION_INBOX_REF);
+
+        String dedupeMaterial = String.join("\n", type, title, body, messageId, dmThreadId, dmMessageId, groupRoomId, groupMessageId, tag);
+        String dedupeHash = sha256(dedupeMaterial);
+        boolean stableTarget = !messageId.isBlank() || !dmMessageId.isBlank() || !groupMessageId.isBlank();
+        ArrayList<String> ids = notificationInboxIds(p);
+        for (String existingId : ids) {
+            String base = "inbox." + existingId + ".";
+            if (!dedupeHash.equals(p.getProperty(base + "dedupe", ""))) continue;
+            long existingTime = parseLong(p.getProperty(base + "time"), 0L);
+            if (stableTarget || Math.abs(itemTime - existingTime) <= NOTIFICATION_INBOX_DUPLICATE_WINDOW_MS) {
+                return new SaveResult(true, "", notificationInboxFromProperties(p));
+            }
+        }
+
+        String id = UUID.randomUUID().toString();
+        String base = "inbox." + id + ".";
+        p.setProperty(base + "time", Long.toString(itemTime));
+        p.setProperty(base + "type", type);
+        p.setProperty(base + "title", title);
+        p.setProperty(base + "body", body);
+        p.setProperty(base + "messageId", messageId);
+        p.setProperty(base + "dmThreadId", dmThreadId);
+        p.setProperty(base + "dmMessageId", dmMessageId);
+        p.setProperty(base + "groupRoomId", groupRoomId);
+        p.setProperty(base + "groupMessageId", groupMessageId);
+        p.setProperty(base + "url", url);
+        p.setProperty(base + "tag", tag);
+        // Per-item read state is intentionally separate from inbox.readAt.
+        // inbox.readAt remains the monotonic compatibility / "mark all read" marker,
+        // while targeted message views may acknowledge individual notifications.
+        p.setProperty(base + "read", "false");
+        p.setProperty(base + "dedupe", dedupeHash);
+        int insertAt = 0;
+        while (insertAt < ids.size()) {
+            long existingTime = parseLong(p.getProperty("inbox." + ids.get(insertAt) + ".time"), 0L);
+            if (existingTime < itemTime) break;
+            insertAt++;
+        }
+        ids.add(insertAt, id);
+        while (ids.size() > MAX_NOTIFICATION_INBOX_ITEMS) {
+            String removed = ids.remove(ids.size() - 1);
+            clearPrefix(p, "inbox." + removed + ".");
+        }
+        p.setProperty("inbox.ids", String.join(",", ids));
+        bumpNotificationInboxRevision(p, wallNow);
+        if (!save(account, p)) return SaveResult.error("notification_inbox_save_failed");
+        return new SaveResult(true, "", notificationInboxFromProperties(p));
+    }
+
+    public synchronized SaveResult mergeNotificationInboxReadAt(Account account, long requestedReadAt) {
+        Properties p = load(account);
+        long existing = Math.max(0L, parseLong(p.getProperty("inbox.readAt"), 0L));
+        long candidate = Math.max(0L, Math.min(System.currentTimeMillis(), requestedReadAt));
+        long merged = Math.max(existing, candidate);
+        if (merged == existing) return new SaveResult(true, "", notificationInboxFromProperties(p));
+        p.setProperty("inbox.readAt", Long.toString(merged));
+        bumpNotificationInboxRevision(p, System.currentTimeMillis());
+        if (!save(account, p)) return SaveResult.error("notification_inbox_save_failed");
+        return new SaveResult(true, "", notificationInboxFromProperties(p));
+    }
+
+    public synchronized SaveResult markNotificationInboxItemsRead(Account account, String rawIds) {
+        Properties p = load(account);
+        ArrayList<String> existingIds = notificationInboxIds(p);
+        if (existingIds.isEmpty()) return new SaveResult(true, "", notificationInboxFromProperties(p));
+
+        LinkedHashSet<String> requested = new LinkedHashSet<>();
+        for (String part : String.valueOf(rawIds == null ? "" : rawIds).split(",")) {
+            String id = normalizeProfileId(part);
+            if (!id.isBlank()) requested.add(id);
+            if (requested.size() >= MAX_NOTIFICATION_INBOX_ITEMS) break;
+        }
+        if (requested.isEmpty()) return new SaveResult(true, "", notificationInboxFromProperties(p));
+
+        boolean changed = false;
+        for (String id : existingIds) {
+            if (!requested.contains(id)) continue;
+            String key = "inbox." + id + ".read";
+            if ("true".equalsIgnoreCase(p.getProperty(key, "false"))) continue;
+            p.setProperty(key, "true");
+            changed = true;
+        }
+        if (!changed) return new SaveResult(true, "", notificationInboxFromProperties(p));
+
+        long now = System.currentTimeMillis();
+        bumpNotificationInboxRevision(p, now);
+        if (!save(account, p)) return SaveResult.error("notification_inbox_save_failed");
+        return new SaveResult(true, "", notificationInboxFromProperties(p));
+    }
+
+    public synchronized SaveResult deleteNotificationInboxItems(Account account, String rawIds) {
+        Properties p = load(account);
+        ArrayList<String> existingIds = notificationInboxIds(p);
+        if (existingIds.isEmpty()) return new SaveResult(true, "", notificationInboxFromProperties(p));
+
+        LinkedHashSet<String> requested = new LinkedHashSet<>();
+        for (String part : String.valueOf(rawIds == null ? "" : rawIds).split(",")) {
+            String id = normalizeProfileId(part);
+            if (!id.isBlank()) requested.add(id);
+            if (requested.size() >= MAX_NOTIFICATION_INBOX_ITEMS) break;
+        }
+        if (requested.isEmpty()) return new SaveResult(true, "", notificationInboxFromProperties(p));
+
+        boolean changed = false;
+        ArrayList<String> kept = new ArrayList<>();
+        for (String id : existingIds) {
+            if (requested.contains(id)) {
+                clearPrefix(p, "inbox." + id + ".");
+                changed = true;
+            } else kept.add(id);
+        }
+        if (!changed) return new SaveResult(true, "", notificationInboxFromProperties(p));
+        p.setProperty("inbox.ids", String.join(",", kept));
+        long now = System.currentTimeMillis();
+        bumpNotificationInboxRevision(p, now);
+        if (!save(account, p)) return SaveResult.error("notification_inbox_save_failed");
+        return new SaveResult(true, "", notificationInboxFromProperties(p));
+    }
+
+    public synchronized SaveResult markNotificationInboxRead(Account account) {
+        Properties p = load(account);
+        long now = Math.max(System.currentTimeMillis(), latestNotificationInboxTime(p));
+        p.setProperty("inbox.readAt", Long.toString(now));
+        bumpNotificationInboxRevision(p, now);
+        if (!save(account, p)) return SaveResult.error("notification_inbox_save_failed");
+        return new SaveResult(true, "", notificationInboxFromProperties(p));
+    }
+
+    public synchronized SaveResult clearNotificationInbox(Account account) {
+        Properties p = load(account);
+        for (String id : notificationInboxIds(p)) clearPrefix(p, "inbox." + id + ".");
+        long latest = latestNotificationInboxTime(p);
+        p.setProperty("inbox.ids", "");
+        long now = Math.max(System.currentTimeMillis(), latest);
+        p.setProperty("inbox.readAt", Long.toString(now));
+        bumpNotificationInboxRevision(p, now);
+        if (!save(account, p)) return SaveResult.error("notification_inbox_save_failed");
+        return new SaveResult(true, "", notificationInboxFromProperties(p));
+    }
+
+    private Map<String,Object> notificationInboxFromProperties(Properties p) {
+        ArrayList<Map<String,Object>> items = new ArrayList<>();
+        for (String id : notificationInboxIds(p)) {
+            String base = "inbox." + id + ".";
+            long time = parseLong(p.getProperty(base + "time"), 0L);
+            if (time <= 0L) continue;
+            LinkedHashMap<String,Object> item = new LinkedHashMap<>();
+            item.put("id", id);
+            item.put("time", time);
+            item.put("type", p.getProperty(base + "type", "notification"));
+            item.put("title", p.getProperty(base + "title", ""));
+            item.put("body", p.getProperty(base + "body", ""));
+            item.put("messageId", p.getProperty(base + "messageId", ""));
+            item.put("dmThreadId", p.getProperty(base + "dmThreadId", ""));
+            item.put("dmMessageId", p.getProperty(base + "dmMessageId", ""));
+            item.put("groupRoomId", p.getProperty(base + "groupRoomId", ""));
+            item.put("groupMessageId", p.getProperty(base + "groupMessageId", ""));
+            item.put("url", p.getProperty(base + "url", ""));
+            item.put("tag", p.getProperty(base + "tag", ""));
+            long readAt = Math.max(0L, parseLong(p.getProperty("inbox.readAt"), 0L));
+            boolean itemRead = "true".equalsIgnoreCase(p.getProperty(base + "read", "false")) || time <= readAt;
+            item.put("read", itemRead);
+            items.add(item);
+            if (items.size() >= MAX_NOTIFICATION_INBOX_ITEMS) break;
+        }
+        LinkedHashMap<String,Object> out = new LinkedHashMap<>();
+        out.put("items", items);
+        out.put("readAt", Math.max(0L, parseLong(p.getProperty("inbox.readAt"), 0L)));
+        out.put("revision", Math.max(0L, parseLong(p.getProperty("inbox.revision"), 0L)));
+        out.put("serverTime", System.currentTimeMillis());
+        return out;
+    }
+
+    private ArrayList<String> notificationInboxIds(Properties p) {
+        ArrayList<String> out = new ArrayList<>();
+        for (String part : p.getProperty("inbox.ids", "").split(",")) {
+            String id = normalizeProfileId(part);
+            if (!id.isBlank() && !out.contains(id)) out.add(id);
+            if (out.size() >= MAX_NOTIFICATION_INBOX_ITEMS) break;
+        }
+        return out;
+    }
+
+    private long latestNotificationInboxTime(Properties p) {
+        long latest = 0L;
+        for (String id : notificationInboxIds(p)) {
+            latest = Math.max(latest, parseLong(p.getProperty("inbox." + id + ".time"), 0L));
+        }
+        return latest;
+    }
+
+    private void bumpNotificationInboxRevision(Properties p, long now) {
+        long previous = parseLong(p.getProperty("inbox.revision"), 0L);
+        p.setProperty("inbox.revision", Long.toString(Math.max(now, previous + 1L)));
     }
 
     private Map<String,Object> profileFromProperties(Properties p, String id) {
@@ -558,6 +804,14 @@ public final class UserPreferenceStore {
         if (!raw.containsKey(field)) return;
         boolean value = parseBoolean(raw.get(field));
         p.setProperty(prop, Boolean.toString(allowed && value));
+    }
+
+    private int intChoice(String raw, int fallback, int... allowed) {
+        int value;
+        try { value = Integer.parseInt(String.valueOf(raw == null ? "" : raw).trim()); }
+        catch (Exception ignored) { return fallback; }
+        for (int candidate : allowed) if (value == candidate) return value;
+        return fallback;
     }
 
     private boolean bool(Properties p, String key, boolean fallback) {

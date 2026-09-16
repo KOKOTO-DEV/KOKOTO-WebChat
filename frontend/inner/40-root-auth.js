@@ -500,6 +500,7 @@
     state.presencePreferenceLoaded = false;
     state.notificationAccountDmViews = new Map();
     state.notificationAccountGroupViews = new Map();
+    state.notificationAccountPublicViewExpiresAt = 0;
     state.groupNotificationSeen = new Set();
     state.notificationInboxUnread = 0;
     if (state.accountNotificationSyncTimer) {

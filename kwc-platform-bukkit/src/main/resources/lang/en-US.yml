@@ -581,6 +581,7 @@ web:
     showTypingIndicatorHelp: 'Show other users'' typing activity on this screen. This setting is saved to your KWC account and does not stop your own typing activity from being sent.'
     presenceSettings: 'Privacy & presence'
     profileButton: 'Profile'
+    helpButton: 'Help'
     presenceStatus: 'Online status'
     presenceStatusHelp: 'Offline hides your actual Game/Web presence from other users. Busy keeps you visible but marks you as busy.'
     blockedUsers: 'Blocked users'
@@ -608,6 +609,9 @@ web:
     notifyTypes: 'Notification types'
     notifyTypesHelp: 'These notification types are account-wide when signed in and apply to both browser notifications and Web Push.'
     notifyNormalChat: 'Normal chat'
+    notifyNormalChatIdleAfter: 'Normal chat alert after not viewing for'
+    notifyNormalChatIdleMinutesOption: '{minutes} min'
+    notifyNormalChatIdleHoursOption: '{hours} hr'
     notifyDm: 'DM'
     notifyGroupChat: 'Group chat'
     notifyReplies: 'Replies'
@@ -617,6 +621,7 @@ web:
     notifySystemAll: 'All'
     notifySystemJoinLeave: 'Join/leave only'
     notifySystemOff: 'Off'
+    notifyRemoveReadInboxItems: 'Remove inbox notification after viewing its message'
     notifyKeywords: 'Keyword alerts'
     notifyKeywordsList: 'Keyword alert words'
     notifyKeywordsHelp: 'Comma or line separated. Signed-in users sync keywords across browsers on this KWC server; guest keywords stay in this browser.'
@@ -823,6 +828,7 @@ web:
   receipt:
     read: 'Read by recipient'
     readAll: 'Read by all recipients'
+    read: 'Read'
     unread: 'Unread'
     unreadCount: 'Unread recipients: {count}'
   group:
@@ -915,6 +921,8 @@ web:
     inbox: 'Notification inbox'
     empty: 'No missed notifications.'
     clear: 'Clear notifications.'
+    markAllRead: 'Mark all read'
+    unread: 'Unread'
     replyTitle: 'Reply from {sender}'
 
   notification:
@@ -968,6 +976,10 @@ web:
     helpAuth: Link web account
     helpPassword: Set web login password
     helpStatus: Show runtime status
+    helpDocs: 'Open documentation'
+    helpWiki: 'Open English Wiki'
+    docsLink: 'Documentation ({language}): {url}'
+    wikiLink: 'Wiki / documentation ({language}): {url}'
     helpReload: Reload configuration
     helpAdmin: Manage admin accounts and roles
     helpGuest: Manage guest/IP mutes
@@ -979,6 +991,9 @@ web:
     gameUnavailable: 'The event service is unavailable.'
     gameAlreadyJoined: 'You already joined this event.'
     gameJoined: 'You joined the event.'
+    gameParticipationCancelled: 'Event participation cancelled.'
+    gameNotJoined: 'You have not joined this event.'
+    gameParticipationCancelUnavailable: 'Participation cancellation is not available for this event type.'
     gameClosed: 'The event was closed.'
     gameDeleted: 'Event deleted: {title}'
     gameNone: 'There are no events.'
@@ -998,6 +1013,9 @@ web:
     gameTypeFirstCome: 'First come'
     gameTypeLottery: 'Lottery'
     gameAlreadyVoted: 'That option is already your vote.'
+    gameVoteCancelled: 'Your vote was cancelled.'
+    gameNotVoted: 'You have not voted in this poll.'
+    gameVoteCancelUnavailable: 'Vote cancellation is disabled for this poll.'
     gameVoted: 'Your vote was recorded.'
     gameRecruitmentWaiting: 'Role is full. Added to the wait queue at #{position}.'
     gameRecruitmentAccepted: 'Recruitment application accepted.'
@@ -1194,6 +1212,7 @@ web:
     create: Create event
     join: Join
     joined: Joined
+    cancelParticipation: 'Cancel participation'
     finish: Close registration and finalize
     finishLottery: Close registration and draw
     refresh: Refresh
@@ -1214,6 +1233,10 @@ web:
     pollOptions: Poll options
     pollOptionsHelp: One option per line. At least two options.
     pollOptionsPlaceholder: "Option A\nOption B"
+    pollAllowCancel: Allow vote cancellation
+    pollCancelAllowed: Vote cancellation allowed
+    pollCancelBlocked: Vote cancellation disabled
+    cancelVote: Cancel vote
     pollAllowMultiple: Allow multiple choices
     pollMaxSelections: Max choices per voter
     pollMaxSelectionsHelp: '0 means unlimited. The same option cannot be counted twice for one voter.'
@@ -1253,8 +1276,12 @@ web:
     chat.recruitmentCreated: 'Recruitment opened: {title} ({participants} slots, {roles} roles)'
     chat.pollResults: 'Poll result: {title} - {results}'
     chat.recruitmentResults: 'Recruitment finalized: {title} - {accepted} accepted, {waiting} waiting'
+    error.not_joined: 'You have not joined this event.'
+    error.participation_cancel_unavailable: 'Participation cancellation is not available for this event type.'
     error.not_poll: 'This event is not a poll.'
     error.not_recruitment: 'This event is not recruitment.'
+    error.not_voted: 'You have not voted in this poll.'
+    error.vote_cancel_unavailable: 'Vote cancellation is disabled for this poll.'
     error.vote_required: 'Choose a poll option to vote.'
     error.role_required: 'Choose a recruitment role.'
     error.invalid_poll_options: 'Add at least two unique poll options.'

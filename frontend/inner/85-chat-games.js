@@ -95,8 +95,9 @@
       invalid_participant_count:"Enter at least 2 participants.",
       invalid_winner_count:"Winner count must be between 1 and the participant count.",
       invalid_auto_end_time:"Choose a future automatic end date/time.", invalid_auto_end_count:"Automatic-end response count must be between 1 and 500, or disabled.",
-      invalid_poll_options:"Add at least two unique poll options.", invalid_poll_option:"Choose a valid poll option.", invalid_poll_selection_limit:"Choose a valid maximum number of selections.", poll_selection_limit:"You have reached the maximum choices allowed for this poll.", poll_single_select_only:"This poll allows only one choice.", not_poll:"This event is not a poll.", vote_required:"Use a poll option to vote.",
+      invalid_poll_options:"Add at least two unique poll options.", invalid_poll_option:"Choose a valid poll option.", invalid_poll_selection_limit:"Choose a valid maximum number of selections.", poll_selection_limit:"You have reached the maximum choices allowed for this poll.", poll_single_select_only:"This poll allows only one choice.", not_poll:"This event is not a poll.", vote_required:"Use a poll option to vote.", not_voted:"You have not voted in this poll.", vote_cancel_unavailable:"Vote cancellation is disabled for this poll.",
       invalid_recruitment_roles:"Add at least one role as role:count.", invalid_recruitment_role:"Choose a valid recruitment role.", not_recruitment:"This event is not recruitment.", role_required:"Choose a recruitment role.", not_applied:"You have not applied to this recruitment event.",
+      not_joined:"You have not joined this event.", participation_cancel_unavailable:"Participation cancellation is not available for this event type.",
       remote_server_unavailable:"The origin server is unavailable.", game_relay_unavailable:"The origin server does not support event lookup.",
       remote_game_manage_not_allowed:"Remote events must be managed on their origin server.",
       permission_denied:"You do not have permission to manage this event."
@@ -218,19 +219,20 @@
       ${relayScopeField}
       <div class="kwc-game-number-row" id="kwc-game-number-fields"><label id="kwc-game-max-field"><span>${esc(t("game.maxParticipants", "Participants"))}</span><input class="kwc-input" id="kwc-game-max" type="number" min="2" value="2"></label><label id="kwc-game-winner-field"><span>${esc(t("game.winnerCountLabel", "Winners"))}</span><input class="kwc-input" id="kwc-game-winner-count" type="number" min="1" max="500" value="1"></label></div>
       <label id="kwc-game-special-field" hidden><span id="kwc-game-special-label"></span><textarea class="kwc-input" id="kwc-game-special" rows="4"></textarea><small id="kwc-game-special-help"></small></label>
-      <div class="kwc-game-number-row" id="kwc-game-poll-mode-field" hidden>
-        <label><span>${esc(t("game.pollAllowMultiple", "Allow multiple choices"))}</span><input type="checkbox" id="kwc-game-poll-multi"></label>
-        <label><span>${esc(t("game.pollMaxSelections", "Max choices per voter"))}</span><input class="kwc-input" id="kwc-game-poll-max" type="number" min="0" max="500" value="0" disabled></label>
+      <div class="kwc-game-option-stack kwc-game-poll-settings" id="kwc-game-poll-mode-field" hidden>
+        <label class="kwc-game-check-option"><input type="checkbox" id="kwc-game-poll-multi"><span>${esc(t("game.pollAllowMultiple", "Allow multiple choices"))}</span></label>
+        <label class="kwc-game-inline-option kwc-game-poll-max-field"><span>${esc(t("game.pollMaxSelections", "Max choices per voter"))}</span><input class="kwc-input" id="kwc-game-poll-max" type="number" min="0" max="500" value="0" disabled></label>
       </div>
-      <small id="kwc-game-poll-mode-help" hidden>${esc(t("game.pollMaxSelectionsHelp", "0 means unlimited. The same option cannot be counted twice for one voter."))}</small>
+      <label class="kwc-game-check-option kwc-game-poll-cancel-option" id="kwc-game-poll-cancel-field" hidden><input type="checkbox" id="kwc-game-poll-allow-cancel" checked><span>${esc(t("game.pollAllowCancel", "Allow vote cancellation"))}</span></label>
+      <small class="kwc-game-option-help" id="kwc-game-poll-mode-help" hidden>${esc(t("game.pollMaxSelectionsHelp", "0 means unlimited. The same option cannot be counted twice for one voter."))}</small>
       <label id="kwc-game-recruitment-duplicate-field" hidden><span>${esc(t("game.recruitmentDuplicatePolicy", "Application policy"))}</span><span class="kwc-row"><input type="checkbox" id="kwc-game-recruitment-block-multiple" checked><span>${esc(t("game.recruitmentBlockMultipleApplications", "Do not allow multiple role applications"))}</span></span><small>${esc(t("game.recruitmentBlockMultipleApplicationsHelp", "When enabled, applying to another role changes the user's existing application. Disable it to allow applications to several different roles."))}</small></label>
       <label id="kwc-game-recruitment-confirm-field" hidden><span>${esc(t("game.recruitmentConfirmPolicy", "Confirmation policy"))}</span><select class="kwc-input" id="kwc-game-recruitment-confirm-mode"><option value="single">${esc(t("game.recruitmentConfirmSingle", "Multiple applications allowed · one confirmed role per user"))}</option><option value="multi">${esc(t("game.recruitmentConfirmMulti", "Multiple applications allowed · multiple confirmed roles per user"))}</option></select><small>${esc(t("game.recruitmentConfirmHelp", "Applying to the same role twice is not allowed. This setting controls only how many roles can be confirmed at the same time."))}</small></label>
       <section class="kwc-admin-section-card kwc-game-auto-end-card">
         <div class="kwc-admin-section-title">${esc(t("game.autoEnd", "Automatic end"))}</div>
-        <label id="kwc-game-auto-capacity-field"><span id="kwc-game-auto-capacity-label">${esc(t("game.autoEndWhenFull", "When participant capacity is reached"))}</span><input type="checkbox" id="kwc-game-auto-capacity"></label>
-        <label id="kwc-game-auto-response-field" hidden><span>${esc(t("game.autoEndResponseCount", "End after this many responses"))}</span><div class="kwc-row"><input type="checkbox" id="kwc-game-auto-response-enabled"><input class="kwc-input" id="kwc-game-auto-response-count" type="number" min="1" max="500" value="2" disabled></div></label>
-        <label><span>${esc(t("game.autoEndDateTime", "End at date/time (optional)"))}</span><input class="kwc-input" id="kwc-game-auto-end-at" type="datetime-local"></label>
-        <small>${esc(t("game.autoEndFirstMatch", "If multiple conditions are enabled, the first one reached ends the event."))}</small>
+        <label class="kwc-game-check-option" id="kwc-game-auto-capacity-field"><input type="checkbox" id="kwc-game-auto-capacity"><span id="kwc-game-auto-capacity-label">${esc(t("game.autoEndWhenFull", "When participant capacity is reached"))}</span></label>
+        <div class="kwc-game-auto-response-line" id="kwc-game-auto-response-field" hidden><label class="kwc-game-check-option"><input type="checkbox" id="kwc-game-auto-response-enabled"><span>${esc(t("game.autoEndResponseCount", "End after this many responses"))}</span></label><input class="kwc-input" id="kwc-game-auto-response-count" type="number" min="1" max="500" value="2" disabled aria-label="${esc(t("game.autoEndResponseCount", "End after this many responses"))}"></div>
+        <label class="kwc-game-inline-option kwc-game-auto-date-field"><span>${esc(t("game.autoEndDateTime", "End at date/time (optional)"))}</span><input class="kwc-input" id="kwc-game-auto-end-at" type="datetime-local"></label>
+        <small class="kwc-game-option-help">${esc(t("game.autoEndFirstMatch", "If multiple conditions are enabled, the first one reached ends the event."))}</small>
       </section>
       <button class="kwc-button" id="kwc-game-create">${esc(t("game.create", "Create event"))}</button><div class="kwc-admin-result" id="kwc-game-result"></div>
     </div>`;
@@ -348,6 +350,7 @@
       const specialHelp = content.querySelector("#kwc-game-special-help");
       const pollModeField = content.querySelector("#kwc-game-poll-mode-field");
       const pollModeHelp = content.querySelector("#kwc-game-poll-mode-help");
+      const pollCancelField = content.querySelector("#kwc-game-poll-cancel-field");
       const pollMulti = content.querySelector("#kwc-game-poll-multi");
       const pollMax = content.querySelector("#kwc-game-poll-max");
       const recruitmentDuplicateField = content.querySelector("#kwc-game-recruitment-duplicate-field");
@@ -393,6 +396,7 @@
             : "";
         const isPoll = type === "poll";
         if (pollModeField) pollModeField.hidden = !isPoll;
+        if (pollCancelField) pollCancelField.hidden = !isPoll;
         if (pollModeHelp) pollModeHelp.hidden = !isPoll;
         const isRecruitment = type === "recruitment";
         if (recruitmentDuplicateField) recruitmentDuplicateField.hidden = !isRecruitment;
@@ -432,6 +436,7 @@
             pollOptions:selectedType === "poll" ? specialValue : "",
             pollMultiSelect:selectedType === "poll" && content.querySelector("#kwc-game-poll-multi")?.checked === true,
             pollMaxSelections:selectedType === "poll" && content.querySelector("#kwc-game-poll-multi")?.checked === true ? (content.querySelector("#kwc-game-poll-max")?.value || "0") : "1",
+            pollAllowCancel:selectedType === "poll" ? content.querySelector("#kwc-game-poll-allow-cancel")?.checked !== false : true,
             recruitmentRoles:selectedType === "recruitment" ? specialValue : "",
             recruitmentAllowMultipleApplications:selectedType === "recruitment" && content.querySelector("#kwc-game-recruitment-block-multiple")?.checked !== true,
             recruitmentConfirmMode:selectedType === "recruitment" && content.querySelector("#kwc-game-recruitment-block-multiple")?.checked !== true ? (content.querySelector("#kwc-game-recruitment-confirm-mode")?.value || "single") : "single",
@@ -455,6 +460,8 @@
     const isPoll = type === "poll";
     const isRecruitment = type === "recruitment";
     const canJoin = !isPoll && !isRecruitment && game.status === "open" && game.joined !== true && participants.length < Number(game.maxParticipants || 0);
+    const canCancelParticipation = !isPoll && !isRecruitment && game.joined === true
+      && (game.status === "open" || (type === "lottery" && game.status === "ready"));
     const canFinish = canManage && (game.status === "open" || game.status === "ready");
     const canClose = canManage && game.status === "completed" && game.type !== "firstcome";
     const summaryMetric = isPoll
@@ -467,11 +474,12 @@
     const selectedPollOptions = new Set((Array.isArray(game.pollSelectedOptions) ? game.pollSelectedOptions : [game.pollSelectedOption]).map(value => Number(value || 0)).filter(value => value > 0));
     const pollMultiSelect = game.pollMultiSelect === true;
     const pollMaxSelections = Math.max(0, Number(game.pollMaxSelections || 0));
-    const pollModeSummary = pollMultiSelect
+    const pollAllowCancel = game.pollAllowCancel !== false;
+    const pollModeSummary = (pollMultiSelect
       ? (pollMaxSelections > 0
         ? fmt("game.pollMultiMaxSummary", "Multiple choices · up to {count} per voter", {count:pollMaxSelections})
         : t("game.pollMultiUnlimitedSummary", "Multiple choices · no per-voter limit"))
-      : t("game.pollSingleSummary", "Single choice");
+      : t("game.pollSingleSummary", "Single choice")) + " · " + (pollAllowCancel ? t("game.pollCancelAllowed", "Vote cancellation allowed") : t("game.pollCancelBlocked", "Vote cancellation disabled"));
     const pollSection = isPoll ? `<section class="kwc-game-participants"><h4>${esc(t("game.pollOptions", "Poll options"))}</h4><small>${esc(pollModeSummary)}</small><div class="kwc-game-participant-list">${pollOptions.map(option => {
       const index = Number(option && option.index || 0);
       const selected = selectedPollOptions.has(index);
@@ -479,7 +487,7 @@
         return `<label class="kwc-game-participant kwc-game-poll-choice"><span class="kwc-game-participant-number">${index}</span><input type="checkbox" data-game-vote-toggle="${index}" ${selected ? "checked" : ""}><span>${esc(option && option.label || "")}</span><span>${esc(fmt("game.voteCount", "{count} votes", {count:Number(option && option.count || 0)}))}</span></label>`;
       }
       return `<div class="kwc-game-participant"><span class="kwc-game-participant-number">${index}</span><span>${esc(option && option.label || "")}</span><span>${esc(fmt("game.voteCount", "{count} votes", {count:Number(option && option.count || 0)}))}</span>${game.status === "open" ? `<button type="button" class="kwc-button kwc-game-vote" data-game-vote="${index}" ${selected ? "disabled" : ""}>${esc(selected ? t("game.voted", "Voted") : t("game.vote", "Vote"))}</button>` : ""}</div>`;
-    }).join("")}</div>${pollMultiSelect && game.status === "open" ? `<div class="kwc-game-actions"><button type="button" class="kwc-button" id="kwc-game-submit-vote">${esc(t("game.pollSubmitVote", "Submit vote"))}</button></div>` : ""}</section>` : "";
+    }).join("")}</div>${game.status === "open" ? `<div class="kwc-game-actions">${pollMultiSelect ? `<button type="button" class="kwc-button" id="kwc-game-submit-vote">${esc(t("game.pollSubmitVote", "Submit vote"))}</button>` : ""}${pollAllowCancel && selectedPollOptions.size > 0 ? `<button type="button" class="kwc-button" id="kwc-game-cancel-vote">${esc(t("game.cancelVote", "Cancel vote"))}</button>` : ""}</div>` : ""}</section>` : "";
 
     const recruitmentRoles = Array.isArray(game.recruitmentRoles) ? game.recruitmentRoles : [];
     const recruitmentApplications = Array.isArray(game.recruitmentApplications) ? game.recruitmentApplications : [];
@@ -514,7 +522,7 @@
     content.innerHTML = `
       <div class="kwc-game-actions"><button class="kwc-button" id="kwc-game-back-list">${esc(t("game.backToList", "Back to event list"))}</button><button class="kwc-button" id="kwc-game-refresh">${esc(t("game.refresh", "Refresh"))}</button></div>
       <div class="kwc-game-summary"><strong>${esc(game.title || "")}</strong><span>${esc(chatGameTypeLabel(game.type))} · ${esc(summaryMetric)} · ${esc(chatGameStatusLabel(game.status))} · ${esc(t("game.server", "Server"))}: ${esc(serverName || serverId)}</span><small>${esc(chatGameAutoEndText(game))}</small></div>
-      <div class="kwc-game-actions">${canJoin ? `<button class="kwc-button" id="kwc-game-join">${esc(t("game.join", "Join"))}</button>` : ""}${(!isPoll && !isRecruitment && game.joined) ? `<span>${esc(t("game.joined", "Joined"))}</span>` : ""}${canFinish ? `<button class="kwc-button" id="kwc-game-finish">${esc(t(game.type === "lottery" ? "game.finishLottery" : "game.finish", game.type === "lottery" ? "Close and draw" : "Close registration"))}</button>` : ""}${canClose ? `<button class="kwc-button" id="kwc-game-end">${esc(t("game.close", "Close event"))}</button>` : ""}</div>
+      <div class="kwc-game-actions">${canJoin ? `<button class="kwc-button" id="kwc-game-join">${esc(t("game.join", "Join"))}</button>` : ""}${(!isPoll && !isRecruitment && game.joined) ? `<span>${esc(t("game.joined", "Joined"))}</span>` : ""}${canCancelParticipation ? `<button class="kwc-button" id="kwc-game-cancel-participation">${esc(t("game.cancelParticipation", "Cancel participation"))}</button>` : ""}${canFinish ? `<button class="kwc-button" id="kwc-game-finish">${esc(t(game.type === "lottery" ? "game.finishLottery" : "game.finish", game.type === "lottery" ? "Close and draw" : "Close registration"))}</button>` : ""}${canClose ? `<button class="kwc-button" id="kwc-game-end">${esc(t("game.close", "Close event"))}</button>` : ""}</div>
       ${remote ? `<small>${esc(t("game.remoteReadOnly", "Management is available only on the event origin server."))}</small>` : ""}
       ${pollSection}
       ${recruitmentSection}
@@ -534,6 +542,8 @@
       wrap.__kwcGameId = ""; wrap.__kwcGameFallback = null; refreshChatGameModal(wrap);
     });
     content.querySelector("#kwc-game-join")?.addEventListener("click", () => act("join"));
+    content.querySelector("#kwc-game-cancel-participation")?.addEventListener("click", () => act("cancel"));
+    content.querySelector("#kwc-game-cancel-vote")?.addEventListener("click", () => act("unvote"));
     content.querySelectorAll("[data-game-vote]").forEach(button => button.addEventListener("click", () => act("vote", {option:Number(button.dataset.gameVote || 0)})));
     if (isPoll && pollMultiSelect && game.status === "open") {
       const selectedPollDraft = new Set(selectedPollOptions);

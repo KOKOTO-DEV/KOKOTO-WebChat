@@ -81,4 +81,4 @@ Windows JDK auto-downloads are validated from the standard JDK `release` metadat
 
 ## Minecraft 26.3 preparation target
 
-Minecraft 26.3 exists under `targets/26.3` only as a **disabled preparation target**. It is not included in `build-all` or the 45-target release validator. Exact loader/API pins remain `TBD`, and `kwc.prep.enabled=false` blocks accidental manual builds. See `../docs/26.3-PREP.md` before activating it.
+Minecraft 26.3 exists under `targets/26.3` only as a **disabled preparation target**. It is not included in `build-all` or the 47-target release validator. Exact Forge/userdev pins remain `TBD`, and `kwc.prep.enabled=false` blocks accidental manual builds. See `../docs/26.3-PREP.md` for the current hold status.

@@ -6,11 +6,11 @@
 
 [PNG](docs/assets/architecture-5.3.0.png) · [SVG](docs/assets/architecture-5.3.0.svg)
 
-> 시각 매뉴얼, 움직이는 흐름도, 편집 가능한 다이어그램 원본, 참조 표준 목록은 `docs/assets/`, `docs/en/VISUAL_DOCUMENTATION.md`, `docs/en/REFERENCES.md`에 포함되어 있습니다.
+> 시각 매뉴얼, 움직이는 흐름도, 편집 가능한 다이어그램 원본, 참조 표준 목록은 `docs/assets/`, `docs/en/17-reference.md`, `docs/en/17-reference.md`에 포함되어 있습니다.
 
 ## 5.3.2 릴리스
 
-5.3.2는 Relay Protocol 2.2와 config schema 5.3.0을 그대로 유지하면서 5.3.1의 Event/UI 동작을 보강합니다. Poll은 중복 집계가 없는 단일/다중 선택과 1인당 선택 수 제한을 지원합니다. Recruitment는 운영자가 자유롭게 정한 역할명을 사용하고 정원을 생략하면 1명으로 처리하며, 기본적으로 여러 역할 동시 신청을 막되 필요하면 허용할 수 있고 단일 확정/복수 확정 정책을 별도로 선택할 수 있습니다. Android/iOS의 공개채팅/DM/그룹 첨부와 관리자 다중 이모지 업로드는 순차 전송 전에 picker 파일을 즉시 snapshot하고, 모바일 map add-on은 소프트 키보드가 닫힌 뒤 키보드 전 프레임 위치와 크기를 정확히 복원합니다. 최소화된 공개채팅은 드래그할 수 있지만 최소화 좌표를 저장하지 않고 정상 위치와 스크롤 앵커로 복원하며 resize hitbox는 계속 비활성화합니다. 개인 차단은 공개/DM/그룹 typing 표시와 공개 기록 레이아웃에 즉시 반영되고, 계정 저장 이모지 즐겨찾기는 일반 config/SSE refresh나 일시적인 읽기 실패로 비워지지 않습니다. DM/그룹 정리 미리보기 숫자는 제거하지만 실제 보관기간/잠금/자동정리/자동삭제 제외 동작은 유지합니다. PC map add-on + PiP, PC Standalone + PiP, 모바일 map add-on, 모바일 Standalone은 동일한 canonical 기능/설정/상태 경로를 사용하며 모바일 PiP는 지원 매트릭스에 포함하지 않습니다.
+5.3.2는 Relay Protocol 2.2와 config schema 5.3.0을 그대로 유지하면서 5.3.1의 Event/UI 동작을 보강합니다. Poll은 중복 집계가 없는 단일/다중 선택과 1인당 선택 수 제한을 지원합니다. Recruitment는 운영자가 자유롭게 정한 역할명을 사용하고 정원을 생략하면 1명으로 처리하며, 기본적으로 여러 역할 동시 신청을 막되 필요하면 허용할 수 있고 단일 확정/복수 확정 정책을 별도로 선택할 수 있습니다. Android/iOS의 공개채팅/DM/그룹 첨부와 관리자 다중 이모지 업로드는 순차 전송 전에 picker 파일을 즉시 snapshot하고, 공개채팅은 `VisualViewport`, `innerHeight`, document viewport가 서로 다르게 변하는 모바일 브라우저를 위한 가시 영역 보정을 유지합니다. 스마트폰/태블릿의 single-pane DM/그룹은 detached body backdrop이나 `#kwc-root` 형제 overlay 대신 공개채팅 composer가 실제로 들어있는 동일한 `.kwc-panel` 내부 overlay로 마운트되어, private composer도 공개채팅과 완전히 같은 실제 가시 panel 경계에 제한됩니다. map add-on은 입력 종료 후 키보드 전 프레임 위치와 크기를 정확히 복원합니다. 최소화된 공개채팅은 드래그할 수 있지만 최소화 좌표를 저장하지 않고 정상 위치와 스크롤 앵커로 복원하며 resize hitbox는 계속 비활성화합니다. 개인 차단은 공개/DM/그룹 typing 표시와 공개 기록 레이아웃에 즉시 반영되며, Relay 사용자도 원본 서버 + UUID 기준 identity로 동일하게 차단됩니다. 계정 저장 이모지 즐겨찾기는 일반 config/SSE refresh나 일시적인 읽기 실패로 비워지지 않습니다. 계정 공통 알림함은 미읽음/읽음 행을 구분하고 알림함이나 방을 열기만 해서는 알림을 소비하지 않으며, 기본 ON인 **대상 메시지를 읽으면 알림함에서 해당 알림 삭제** 옵션에 따라 실제 대상 메시지가 보인 알림 하나만 삭제합니다. 이 기본 ON 옵션은 일반 채팅 설정이 아니라 알림함 하단에 표시되며, 옵션을 끄면 해당 행은 **읽음**으로 남습니다. DM/그룹 기록 탐색도 공개채팅과 같은 **최신 메시지로 이동** 버튼과 동일한 기록 끝 안내를 사용하며, 과거 검색 결과로 이동한 뒤에도 최신 페이지로 정상 복귀할 수 있습니다. DM/그룹 정리 미리보기 숫자는 제거하지만 실제 보관기간/잠금/자동정리/자동삭제 제외 동작은 유지합니다. PC map add-on + PiP, PC Standalone + PiP, 모바일 map add-on, 모바일 Standalone은 동일한 canonical 기능/설정/상태 경로를 사용하며 모바일 PiP는 지원 매트릭스에 포함하지 않습니다.
 
 
 ## 5.3.0 릴리스
@@ -37,17 +37,17 @@
 
 5.2.0부터 업데이트 체커는 canonical Modrinth `kokoto-webchat` 프로젝트만 조회합니다. 기존 BMWC 프로젝트 주소는 더 이상 실제 업데이트 소스나 현재 배포 주소로 사용하지 않습니다.
 
-Bukkit/Paper/Spigot에서는 BlueMap, squaremap, Dynmap, Pl3xMap, LiveAtlas, uNmINeD, Minecraft Overviewer 또는 standalone WebChat을 사용할 수 있습니다. Fabric 1.18.2~26.2, NeoForge 1.20.2~26.2, Forge 1.18.2~26.2 exact-target 빌드는 공통 core/standalone frontend를 사용하며 squaremap, Dynmap, LiveAtlas, uNmINeD, Overviewer filesystem adapter를 지원합니다. Pl3xMap filesystem adapter는 Fabric에서도 지원하고, BlueMapAPI 연동은 지원되는 Fabric/NeoForge 및 Forge 26.1.2/26.2 대상에서 사용할 수 있습니다.
+Bukkit/Paper/Spigot에서는 BlueMap, squaremap, Dynmap, Pl3xMap, LiveAtlas, uNmINeD, Minecraft Overviewer 또는 standalone WebChat을 사용할 수 있습니다. Fabric 1.18.2~26.3, NeoForge 1.20.2~26.3, Forge 1.18.2~26.2 exact-target 빌드는 공통 core/standalone frontend를 사용하며 squaremap, Dynmap, LiveAtlas, uNmINeD, Overviewer filesystem adapter를 지원합니다. Pl3xMap filesystem adapter는 Fabric에서도 지원하고, BlueMapAPI 연동은 지원되는 Fabric/NeoForge 및 Forge 26.1.2/26.2 대상에서 사용할 수 있습니다.
 
 ## 주요 기능
 
 - 로그인 사용자별 시각 UI 프로필을 계정에 여러 개 저장(기본 5개, 관리자 조절)하고, 서버 간 이동용 strict JSON 프로필 가져오기/내보내기 지원
-- 로그인 사용자의 키워드/알림 종류를 계정 공통으로 동기화하고 창 상태·Web Push endpoint는 기기 로컬 유지, 같은 계정의 KWC 화면 중 하나가 정확한 DM/그룹방을 실제로 보고 있으면 그 대화의 브라우저 알림·브라우저 로컬 알림함·Web Push를 계정 전체에서 억제
+- 로그인 사용자의 키워드/알림 종류를 계정 공통으로 동기화하고 창 상태·Web Push endpoint는 기기 로컬 유지, 같은 계정의 KWC 화면 중 하나가 정확한 DM/그룹방을 실제로 보고 있으면 그 대화의 브라우저 알림·계정 공통 알림함·Web Push를 계정 전체에서 억제
 - KWC가 감지·멘션·중복 제거를 담당하고 DiscordSRV 논리 채널을 Web Admin에서 선택하는 관리자 전용 Discord 키워드 알림
 - 공개/그룹 및 선택형 DM에 공통 적용되는 Unicode 금지어 필터: 차단/마스킹/순화어, N:1·1:N·N:N 치환, compact/interleave 우회 탐지
 - UTF-8 `filter-lists/*.txt` 대량 필터 단어 목록 + 목록별 차단/필터링 선택 + 커스텀 차단/마스킹/치환 규칙, Web Admin에서 TXT 가져오기·편집·활성/비활성·삭제 지원
 - Web Admin **Filter/Settings** 관리와 게임 `/kchat filter`, `/kchat settings` 운영 명령
-- 커스텀 규칙 작성법과 Block/Mask/Replace 실제 예: [`docs/ko/CONFIGURATION.md`](docs/ko/CONFIGURATION.md#커스텀-필터-빠른-사용법)
+- 커스텀 규칙 작성법과 Block/Mask/Replace 실제 예: [`docs/ko/17-reference.md`](docs/ko/17-reference.md)
 - 세션 기간 변경 시 기존 USER/MODERATOR 또는 ADMIN 세션을 최초 생성 시각 기준으로 재계산하며 `0`은 무제한
 - `upload.filename-mode: original` 선택 시 새 업로드의 안전한 Unicode 원본 파일명을 보존하고 중복 이름은 덮어쓰지 않음
 - BlueMap/squaremap/Dynmap/Pl3xMap/LiveAtlas/uNmINeD/Overviewer 지도 안 채팅 패널 또는 standalone 페이지 제공
@@ -74,8 +74,8 @@ Bukkit/Paper/Spigot에서는 BlueMap, squaremap, Dynmap, Pl3xMap, LiveAtlas, uNm
 
 KWC 5.2.0은 Bukkit/Paper 계열에서 다음 포크 플러그인 연동을 공식 문서화합니다.
 
-- [**ImageEmojis-Bero**](https://github.com/KOKOTO-DEV/ImageEmojis-Bero) — `plugins/KOKOTO-WebChat/emojis`를 공용 폴더로 사용하고 웹/히스토리/릴레이에는 정규 `:pack/name:` 토큰을 유지하면서 게임에서는 ImageEmojis glyph로 표시할 수 있습니다. `serverIp` + `webServerPort`(대표적으로 TCP 5000)의 리소스팩 HTTP 서버는 Minecraft 클라이언트에서 접근 가능해야 합니다. [`docs/ko/IMAGEEMOJIS_BERO_1_9_0.md`](docs/ko/IMAGEEMOJIS_BERO_1_9_0.md) 참고. 일반 설치·운영은 [원본 ImageEmojis](https://github.com/MrQuackDuck/ImageEmojis)를 따릅니다.
-- [**SimpleNicks-Bero**](https://github.com/KOKOTO-DEV/SimpleNicks-Bero) — `player-display.mode: "display-name"`으로 Bukkit display name에 적용된 닉네임을 KWC에 표시하면서 실제 연결 username/UUID는 별도 identity로 유지합니다. [`docs/ko/SIMPLENICKS_BERO.md`](docs/ko/SIMPLENICKS_BERO.md) 참고. 일반 설치·운영은 [원본 SimpleNicks](https://github.com/Simplexity-Development/SimpleNicks)를 따릅니다.
+- [**ImageEmojis-Bero**](https://github.com/KOKOTO-DEV/ImageEmojis-Bero) — `plugins/KOKOTO-WebChat/emojis`를 공용 폴더로 사용하고 웹/히스토리/릴레이에는 정규 `:pack/name:` 토큰을 유지하면서 게임에서는 ImageEmojis glyph로 표시할 수 있습니다. `serverIp` + `webServerPort`(대표적으로 TCP 5000)의 리소스팩 HTTP 서버는 Minecraft 클라이언트에서 접근 가능해야 합니다. [`docs/ko/08-reactions-emojis.md`](docs/ko/08-reactions-emojis.md) 참고. 일반 설치·운영은 [원본 ImageEmojis](https://github.com/MrQuackDuck/ImageEmojis)를 따릅니다.
+- [**SimpleNicks-Bero**](https://github.com/KOKOTO-DEV/SimpleNicks-Bero) — `player-display.mode: "display-name"`으로 Bukkit display name에 적용된 닉네임을 KWC에 표시하면서 실제 연결 username/UUID는 별도 identity로 유지합니다. [`docs/ko/07-profiles-presence-blocking.md`](docs/ko/07-profiles-presence-blocking.md) 참고. 일반 설치·운영은 [원본 SimpleNicks](https://github.com/Simplexity-Development/SimpleNicks)를 따릅니다.
 
 둘 다 KWC hard dependency가 아니며, 이 Bukkit/Paper 연동 설명은 Fabric/NeoForge/Forge 빌드에서 Bukkit 플러그인 API를 지원한다는 의미가 아닙니다.
 
@@ -88,28 +88,28 @@ mvn clean package
 ```
 
 ```text
-kwc-platform-bukkit/target/KOKOTO-WebChat-5.3.2-Bukkit-1.18-26.2.jar
+kwc-platform-bukkit/target/KOKOTO-WebChat-5.3.2-Bukkit-1.18-26.3.jar
 ```
 
 ### Fabric exact-target
 
-Fabric은 16개 Minecraft 버전별 exact-target JAR로 빌드합니다. 스크립트가 대상에 따라 JDK 17/21/25를 선택합니다.
+Fabric은 17개 Minecraft 버전별 exact-target JAR로 빌드합니다. 스크립트가 대상에 따라 JDK 17/21/25를 선택합니다.
 
 ```bat
 kwc-platform-fabric\build-all.bat
 ```
 
-대상: `1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`. 산출물은 `kwc-platform-fabric/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-Fabric-<Minecraft>.jar`입니다.
+대상: `1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`. 산출물은 `kwc-platform-fabric/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-Fabric-<Minecraft>.jar`입니다.
 
 ### NeoForge exact-target
 
-NeoForge는 12개 Minecraft 버전별 exact-target JAR로 빌드합니다. 1.20.2~1.20.6은 NeoGradle userdev, 1.21.1 이후 대상은 ModDevGradle을 사용하며 JDK 17/21/25를 대상별로 선택합니다.
+NeoForge는 13개 Minecraft 버전별 exact-target JAR로 빌드합니다. 1.20.2~1.20.6은 NeoGradle userdev, 1.21.1 이후 대상은 ModDevGradle을 사용하며 JDK 17/21/25를 대상별로 선택합니다.
 
 ```bat
 kwc-platform-neoforge\build-all.bat
 ```
 
-대상: `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`. 산출물은 `kwc-platform-neoforge/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-NeoForge-<Minecraft>.jar`입니다.
+대상: `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`. 산출물은 `kwc-platform-neoforge/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-NeoForge-<Minecraft>.jar`입니다.
 
 ### Forge exact-target
 
@@ -125,7 +125,7 @@ kwc-platform-forge\build-all.bat
 
 > **릴리스 빌드/검증 워크플로는 source 패키지에 포함되어 있습니다.** `validate-release-windows.bat`와 이 파일이 필요로 하는 PowerShell helper는 source에 함께 들어 있습니다. 별도의 `KWC-5.3.2-validation-tools.zip`에는 개발용 브라우저 회귀검증 도구만 들어 있으며 일반 빌드나 릴리스 빌드에는 필요하지 않습니다.
 
-소스 루트에서 `validate-release-windows.bat`를 실행하면 Bukkit, Fabric 16개 target, NeoForge 12개 target, Forge 16개 target을 연속 빌드합니다. `FINAL RELEASE BUILD PASS`가 출력되고 `release-5.3.2/`에 배포용 JAR이 정확히 45개 모이며 `SHA256SUMS.txt`가 생성되어야 실제 빌드까지 최종 검증된 것으로 판정합니다.
+소스 루트에서 `validate-release-windows.bat`를 실행하면 Bukkit, Fabric 17개 target, NeoForge 13개 target, Forge 16개 target을 연속 빌드합니다. `FINAL RELEASE BUILD PASS`가 출력되고 `release-5.3.2/`에 배포용 JAR이 정확히 47개 모이며 `SHA256SUMS.txt`가 생성되어야 실제 빌드까지 최종 검증된 것으로 판정합니다.
 
 Windows 반복 빌드에서는 같은 스크립트로 플랫폼 선택, 증분 캐시, 플랫폼 병렬 빌드와 실시간 진행률을 사용할 수 있습니다.
 
@@ -136,7 +136,7 @@ validate-release-windows.bat --fabric --forge --fast
 validate-release-windows.bat --parallel
 ```
 
-플랫폼 옵션은 조합할 수 있습니다. `--bukkit`은 Bukkit/Paper 산출물과 필요한 Maven reactor 의존 모듈만 빌드합니다. `--fast`는 `clean`을 생략하고 기존 Maven/Gradle 산출물과 dependency cache를 재사용하며 Gradle build cache를 활성화합니다. `--parallel`은 선택된 빌드 모드는 그대로 유지하면서 Bukkit이 선택되어 있으면 Bukkit을 먼저 빌드하고, Bukkit이 통과한 뒤 Fabric/NeoForge/Forge를 각각 별도 실시간 빌드 창으로 열어 병렬 실행합니다. 따라서 `validate-release-windows.bat --parallel`은 clean 45-target 최종 검증이며 성공하면 `FINAL RELEASE BUILD PASS`가 출력됩니다. 메인 콘솔에는 경과시간, 전체 완료 target 수, 플랫폼별 완료 수와 현재 Minecraft target이 계속 표시되고, 각 작업 창에는 실제 빌드 로그가 표시되며 전체 로그는 `validation-logs/`에 남습니다. 부분 빌드 또는 `--fast` 빌드는 `build-5.3.2/`에 저장되며 최종 릴리스 검증으로 취급하지 않습니다. 루트의 `mvn clean package`도 계속 Bukkit 전용 Maven 빌드입니다.
+플랫폼 옵션은 조합할 수 있습니다. `--bukkit`은 Bukkit/Paper 산출물과 필요한 Maven reactor 의존 모듈만 빌드합니다. `--fast`는 `clean`을 생략하고 기존 Maven/Gradle 산출물과 dependency cache를 재사용하며 Gradle build cache를 활성화합니다. `--parallel`은 선택된 빌드 모드는 그대로 유지하면서 Bukkit이 선택되어 있으면 Bukkit을 먼저 빌드하고, Bukkit이 통과한 뒤 Fabric/NeoForge/Forge를 각각 별도 실시간 빌드 창으로 열어 병렬 실행합니다. 따라서 `validate-release-windows.bat --parallel`은 clean 47-target 최종 검증이며 성공하면 `FINAL RELEASE BUILD PASS`가 출력됩니다. 메인 콘솔에는 경과시간, 전체 완료 target 수, 플랫폼별 완료 수와 현재 Minecraft target이 계속 표시되고, 각 작업 창에는 실제 빌드 로그가 표시되며 전체 로그는 `validation-logs/`에 남습니다. 부분 빌드 또는 `--fast` 빌드는 `build-5.3.2/`에 저장되며 최종 릴리스 검증으로 취급하지 않습니다. 루트의 `mvn clean package`도 계속 Bukkit 전용 Maven 빌드입니다.
 Loader 작업이 Gradle cache/workspace 손상 또는 cache 잠금으로 명확히 판별되는 오류(예: `caches/<Gradle>/transforms/.../metadata.bin` 읽기 실패)로 끝나면 검증 runner는 잠겨 있을 수 있는 기본 cache를 자동 삭제하지 않습니다. 대신 `.build-cache/gradle-recovery/` 아래의 새 격리 cache로 해당 플랫폼을 한 번만 다시 시도합니다. 소스 컴파일 오류나 일반적인 dependency/build 실패는 자동 재시도하지 않습니다. 복구 빌드가 성공해도 원래 cache는 그대로 두므로 탐색기, 백신 또는 다른 프로세스의 파일 잠금이 풀린 뒤 필요할 때 수동으로 정리할 수 있습니다.
 
 
@@ -146,7 +146,7 @@ Loader 작업이 Gradle cache/workspace 손상 또는 cache 잠금으로 명확�
 2. 서버를 한 번 실행해서 `<KWC data dir>/config.yml`을 생성합니다. `<KWC data dir>`는 Bukkit 계열에서는 `plugins/KOKOTO-WebChat`, Fabric/NeoForge/Forge에서는 `config/KOKOTO-WebChat`입니다.
 3. 새로 생성된 config는 최상단 `enabled: false` 상태입니다. 설정 검토 전 웹 서버, 채팅 기능, 정리 작업이 실행되지 않게 하기 위한 안전 기본값이며, `/kchat reload`는 계속 사용할 수 있습니다.
 4. 저장 방식, 보관 기간, 업로드, 미리보기, 인증, 외부 공개 설정을 확인한 뒤 `enabled: true`로 바꿉니다.
-5. BlueMap 안에 띄울 경우 `adapters.bluemap.enabled: true`로 켭니다. Bukkit 계열에서는 BlueMap 웹 파일을 직접 관리하는 경우가 아니면 `auto-install`과 `auto-patch-webapp-conf`를 `true`로 둡니다. Fabric/NeoForge 26.1.2/26.2와 Forge 26.1.2/26.2는 BlueMap 모드가 있을 때 BlueMapAPI로 등록하며, 이전 exact target에는 직접 BlueMapAPI bridge가 포함되지 않습니다.
+5. BlueMap 안에 띄울 경우 `adapters.bluemap.enabled: true`로 켭니다. Bukkit 계열에서는 BlueMap 웹 파일을 직접 관리하는 경우가 아니면 `auto-install`과 `auto-patch-webapp-conf`를 `true`로 둡니다. Fabric/NeoForge 26.1.2/26.2/26.3와 Forge 26.1.2/26.2는 BlueMap 모드가 있을 때 BlueMapAPI로 등록하며, 이전 exact target에는 직접 BlueMapAPI bridge가 포함되지 않습니다.
 6. squaremap은 `adapters.squaremap.enabled: true`, Dynmap은 `adapters.dynmap.enabled: true`로 켭니다. Dynmap은 `configuration.txt`의 `webpath`를 찾아 KWC 전용 에셋과 `index.html` 마커 블록을 관리합니다.
 7. Pl3xMap은 Bukkit/Paper 계열 또는 Fabric에서 `adapters.pl3xmap.enabled: true`로 켭니다. KWC는 Pl3xMap `config.yml`의 `settings.web-directory.path`를 읽어 KWC 전용 에셋과 `index.html` 마커 블록을 관리합니다. 현재 Pl3xMap 26.2는 NeoForge 빌드를 제공하지 않습니다.
 8. LiveAtlas를 쓸 경우 Bukkit/Fabric/NeoForge/Forge에서 `adapters.liveatlas.enabled: true`로 켭니다. 기존 LiveAtlas `index.html`이 있는 웹루트만 수정하며, 외부 Caddy/nginx 디렉터리를 쓰면 `web-root`에 서버에서 접근 가능한 공유/마운트 경로를 지정합니다. 같은 실제 웹루트에 LiveAtlas adapter와 Dynmap/squaremap/Pl3xMap adapter를 동시에 켜지 않습니다.
@@ -167,7 +167,7 @@ Loader 작업이 Gradle cache/workspace 손상 또는 cache 잠금으로 명확�
 > **BMWC HTTPS 마이그레이션:** BMWC의 표준 `/bmwc/api` 및 `/bmwc/chat` 공개 구조는 KWC의 새 기본 `/chat` 구조로 바뀝니다. 표준 BMWC API URL 설정은 빈 자동값으로 변환되지만 Caddy/nginx 설정 파일은 자동 변경되지 않으므로 `/chat` prefix 제거 방식으로 직접 수정해야 합니다.
 
 
-KOKOTO WebChat 5.2.0은 명시적인 `groups -> peers`, group별 shared secret, handshake 선행조건 없는 요청별 peer 인증, HKDF-SHA256 방향별 key와 AES-256-GCM hop-by-hop payload 보호를 사용하는 Relay Protocol v2로 전환했습니다. Relay v1/BMWC endpoint는 더 이상 상호운용되지 않고 HTTP 426을 반환합니다. 자세한 내용은 `docs/ko/SERVER_RELAY.md`를 참고하세요.
+KOKOTO WebChat 5.2.0은 명시적인 `groups -> peers`, group별 shared secret, handshake 선행조건 없는 요청별 peer 인증, HKDF-SHA256 방향별 key와 AES-256-GCM hop-by-hop payload 보호를 사용하는 Relay Protocol v2로 전환했습니다. Relay v1/BMWC endpoint는 더 이상 상호운용되지 않고 HTTP 426을 반환합니다. 자세한 내용은 `docs/ko/13-relay-multi-server.md`를 참고하세요.
 
 ## 4.7.0 이모지 다중 업로드 및 호환 범위 확대
 
@@ -175,7 +175,7 @@ KOKOTO WebChat 5.2.0은 명시적인 `groups -> peers`, group별 shared secret, 
 
 4.7.0부터 관리자 이모지 업로드도 일반 채팅 파일 업로드와 같은 파일 선택 흐름을 사용합니다. 화면의 업로드 버튼이 숨겨진 다중 파일 입력창을 열고, 파일을 선택하면 선택 목록을 즉시 복사한 뒤 native input을 비우고 바로 순차 업로드를 시작합니다. 별도의 선택 확인용 업로드 단계는 없습니다. 진행률과 실제 전송 중 취소는 유지되며, 파일당 제한, 전체 이모지 용량 제한, 파일명 중복 처리, 감사 로그, PNG sidecar 생성은 기존 서버 업로드 경로를 그대로 사용합니다.
 
-Bukkit/Spigot API 기준을 1.21에서 1.18로 낮추고 Java 17은 그대로 유지합니다. 이번 릴리스의 보수적인 Minecraft 지원 범위는 **1.18 ~ 26.2**입니다. Paper 전용 `AsyncChatEvent`는 계속 reflection으로 감지하고 Bukkit 구형 채팅 이벤트를 fallback으로 사용합니다.
+Bukkit/Spigot API 기준을 1.21에서 1.18로 낮추고 Java 17은 그대로 유지합니다. 이번 릴리스의 보수적인 Minecraft 지원 범위는 **1.18 ~ 26.3**입니다. Paper 전용 `AsyncChatEvent`는 계속 reflection으로 감지하고 Bukkit 구형 채팅 이벤트를 fallback으로 사용합니다.
 
 ## 4.6.3 관리자 그룹채팅 감사
 
@@ -192,7 +192,7 @@ group-chat:
 
 4.6.3은 DM/그룹채팅 실시간 갱신 중 영상·오디오가 처음부터 다시 재생되는 문제도 수정합니다. 비공개 채팅 메시지 목록은 일반채팅처럼 stable key 기준으로 기존 메시지를 유지하고 새 메시지와 전달/읽음 메타데이터만 갱신하므로, 이미 로드된 미디어 DOM이 계속 유지됩니다.
 
-자세한 내용은 `docs/ko/UPGRADE.md`를 참고하세요.
+자세한 내용은 `docs/ko/15-upgrades-migration.md`를 참고하세요.
 
 ## 4.6.2 DM·그룹채팅 전송 상태 및 재시도
 
@@ -200,7 +200,7 @@ group-chat:
 
 서버 간 DM을 주고받는 모든 서버는 KOKOTO WebChat 4.6.2 이상을 사용하는 것을 권장합니다.
 
-자세한 내용은 `docs/ko/UPGRADE.md`를 참고하세요.
+자세한 내용은 `docs/ko/15-upgrades-migration.md`를 참고하세요.
 
 ## 4.6.1 타 서버 DM 대상·전송 경로 분리
 
@@ -300,7 +300,7 @@ https://map.example.com/chat # standalone 채팅
 
 URL 설정 참고: `http.path-prefix`는 KWC 내부 API 경로이고 `http.public-prefix`는 외부 리버스 프록시 prefix입니다. 기본값에서는 Caddy/Nginx가 `/chat`을 제거하므로 외부 `/chat`은 내부 `/`, 외부 `/chat/api`는 내부 `/api`로 전달됩니다. adapter와 standalone의 `api-base-url`은 별도 공개 API URL이 필요한 경우가 아니면 비워둡니다.
 
-자세한 내용은 `docs/ko/CADDY_HTTPS.md`를 참고하세요.
+자세한 내용은 `docs/ko/14-https-hosting.md`를 참고하세요.
 
 ## 자주 쓰는 설정
 
@@ -362,7 +362,7 @@ GIF/JPG/JPEG/WEBP 이모지를 업로드하면, PNG만 읽는 게임 측 이모�
 
 웹 UI는 원본 파일을 사용하므로 GIF 애니메이션은 유지됩니다. 게임 측 이모지 플러그인이 같은 이모지 디렉터리를 감시한다면 PNG sidecar를 사용할 수 있습니다. 이모지 추가/변경 후에는 해당 플러그인의 reload 명령을 실행하세요.
 
-ImageEmojis-Bero 1.9.x 공용 폴더, 권한, 명령어 변환, 서버 릴레이 및 문제 해결은 [`docs/ko/IMAGEEMOJIS_BERO_1_9_0.md`](docs/ko/IMAGEEMOJIS_BERO_1_9_0.md)를 참고하세요.
+ImageEmojis-Bero 1.9.x 공용 폴더, 권한, 명령어 변환, 서버 릴레이 및 문제 해결은 [`docs/ko/08-reactions-emojis.md`](docs/ko/08-reactions-emojis.md)를 참고하세요.
 
 ## YouTube Shorts, TikTok, X/Twitter 미리보기
 
@@ -415,17 +415,21 @@ kwc.update.notify
 
 ## 문서
 
-- `docs/ko/USER_MANUAL.md` - 전체 기능 사용자·운영자 통합 매뉴얼
-- `docs/ko/CONFIGURATION.md` - 설정 참고
-- `docs/ko/SERVER_RELAY.md` - Relay Protocol v2 공개채팅·서버 간 DM/읽음 확인·신뢰/forwarding 규칙
-- `docs/ko/UPGRADE.md` - 5.3.2까지의 통합 업그레이드 및 마이그레이션 가이드
-- `docs/ko/CADDY_HTTPS.md` - HTTPS 리버스 프록시
-- `docs/ko/I18N.md` - 다국어 파일과 fallback
-- `docs/ko/INSTALL_TROUBLESHOOTING.md` - 설치/업그레이드/문제 해결
-- `docs/ko/UPLOAD_SECURITY.md` - 업로드 보안
-- `docs/ko/RELEASE_CHECKLIST.md` - 릴리스 체크리스트
-- `docs/ko/STANDALONE_REVIEW.md` - BlueMap 의존성/standalone 모드 점검
-- `docs/ko/OPERATIONS_SECURITY.md` - 공개 운영, trusted proxy 로그, 보안 체크리스트
+- **기능별 문서 시작점:** [`docs/ko/README.md`](docs/ko/README.md) — 각 기능의 사용 방법을 먼저 보고, 필요할 때 설정·운영과 동작 원리까지 이어서 볼 수 있습니다.
+- **영문 Wiki:** https://github.com/KOKOTO-DEV/KOKOTO-WebChat/wiki — 같은 기능 중심 구조의 기본 Wiki입니다.
+- **게임 내:** `/kchat docs [en|ko|ja|zh]`로 다국어 문서를, `/kchat wiki [en|ko|ja|zh]`로 기본 영문 Wiki 또는 지정 언어 문서를 열 수 있습니다.
+
+- `docs/ko/README.md` - 전체 기능 사용자·운영자 통합 매뉴얼
+- `docs/ko/17-reference.md` - 설정 참고
+- `docs/ko/13-relay-multi-server.md` - Relay Protocol v2 공개채팅·서버 간 DM/읽음 확인·신뢰/forwarding 규칙
+- `docs/ko/15-upgrades-migration.md` - 5.3.2까지의 통합 업그레이드 및 마이그레이션 가이드
+- `docs/ko/14-https-hosting.md` - HTTPS 리버스 프록시
+- `docs/ko/17-reference.md` - 다국어 파일과 fallback
+- `docs/ko/16-troubleshooting.md` - 설치/업그레이드/문제 해결
+- `docs/ko/09-file-uploads.md` - 업로드 보안
+- `docs/ko/17-reference.md` - 릴리스 체크리스트
+- `docs/ko/12-standalone-adapters.md` - BlueMap 의존성/standalone 모드 점검
+- `docs/ko/11-moderation-permissions.md` - 공개 운영, trusted proxy 로그, 보안 체크리스트
 
 ## 주의
 
@@ -450,13 +454,13 @@ SQLite 기록 저장소를 사용할 때 채팅 패널 우측 상단 플로팅 �
 기존 config에 `BlueMapWebChat` 또는 `BM WebChat` 같은 레거시 생성 이름이 남아 있으면 기본 placeholder로 처리해 푸시 제목에 그대로 노출되지 않게 했습니다.
 
 
-- Pl3xMap integration: `docs/en/PL3XMAP_INTEGRATION.md`
+- Pl3xMap integration: `docs/en/12-standalone-adapters.md`
 
-- uNmINeD integration: `docs/en/UNMINED_INTEGRATION.md`
+- uNmINeD integration: `docs/en/12-standalone-adapters.md`
 
 ## Overviewer
 
-- Overviewer 연동: `docs/en/OVERVIEWER_INTEGRATION.md`
+- Overviewer 연동: `docs/en/12-standalone-adapters.md`
 
 ## Forge
 

@@ -16,6 +16,7 @@ const admin = read('frontend/inner/80-pins-admin.js');
 const frame = read('frontend/inner/30-reply-identity-frame.js');
 const rootAuth = read('frontend/inner/40-root-auth.js');
 const viewState = read('frontend/inner/120-dm-ui-typing.js');
+const privateWindows = read('frontend/inner/115-private-multiwindow.js');
 const standaloneCss = read('kwc-standalone-frontend/src/main/resources/standalone/chat.css');
 const forge1194 = read('kwc-platform-forge/targets/1.19.4/build.gradle');
 const forgeValidator = read('validate-forge-build-config.ps1');
@@ -101,10 +102,15 @@ has(admin, 'const files = await snapshotPickerFiles(input.files, "admin-emoji-pi
 for (const [needle, msg] of [
   ['installMobileKeyboardViewportGuard', 'mobile keyboard viewport guard installed'],
   ['mobileKeyboardEnvironment', 'mobile environment detection exists'],
+  ['/Android|iPhone|iPad|iPod|Mobile|Phone/i.test(ua)', 'mobile environment explicitly recognizes Android/iPhone/iPad families'],
+  ['/Macintosh/i.test(ua) && Number(navigator.maxTouchPoints || 0) > 1', 'desktop-style iPadOS Macintosh UA remains mobile by touch capability'],
   ['parentWindow.visualViewport', 'add-on uses parent visual viewport'],
   ['rememberFrame(frame)', 'pre-keyboard iframe geometry is captured'],
   ['restoreFrame()', 'iframe geometry restore path exists'],
-  ['followedBottom = publicMessagesAtBottom()', 'pre-keyboard bottom-follow state is captured'],
+  ['keyboardChatSession = captureKeyboardChatSession(event.target)', 'pre-keyboard active chat session is captured'],
+  ['anchor.atBottom === true', 'pre-keyboard bottom-follow state is captured per active conversation'],
+  ['restoreChatViewAnchorNow(session.type, session.anchor)', 'non-bottom history anchor is restored across keyboard geometry changes'],
+  ['else box.scrollTop = box.scrollHeight', 'DM/group bottom-follow tracks keyboard geometry changes'],
   ['box.scrollTop = box.scrollHeight', 'bottom-follow is restored after viewport change'],
   ['forceStandaloneMobileMaximized(root)', 'standalone mobile stays visual-viewport locked'],
   ['minimized: !!state.minimized', 'standalone drag records minimized state'],
@@ -119,6 +125,9 @@ for (const [needle, msg] of [
   ['root.style.removeProperty("--kwc-minimized-top")', 'restore clears transient minimized top'],
 ]) has(rootAuth, needle, msg);
 has(viewState, 'if (type === "public" && state.minimized) return false;', 'minimized public view is not persisted as normal scroll state');
+has(privateWindows, '&& !mobileKeyboardEnvironment()', 'mobile/tablet Standalone never enables desktop DM/Group multi-window from viewport size alone');
+has(privateWindows, 'window.innerWidth >= Number(state.privateMultiWindowMinWidth || 900)', 'desktop private multi-window still retains width threshold');
+has(privateWindows, 'window.innerHeight >= Number(state.privateMultiWindowMinHeight || 480)', 'desktop private multi-window still retains height threshold');
 has(standaloneCss, '#kwc-root.kwc-standalone-mode.kwc-minimized.kwc-minimized-positioned', 'standalone CSS supports transient minimized drag position');
 has(standaloneCss, 'left: var(--kwc-minimized-left, 0px) !important;', 'transient minimized left overrides corner snap while dragging');
 has(standaloneCss, 'top: var(--kwc-minimized-top, 0px) !important;', 'transient minimized top overrides corner snap while dragging');

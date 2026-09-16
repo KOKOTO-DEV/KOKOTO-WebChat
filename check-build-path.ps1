@@ -12,7 +12,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # Empirical Windows build-path guard.
-# A complete 45-artifact build succeeded from:
+# A complete 47-artifact build succeeded from:
 #   Z:\KOKOTO-WebChat-5.0.0-source  (root length 30)
 # The longest observed full path was 257 characters, so the longest measured
 # root-relative build/cache suffix is 227 characters. Keep 43 characters of

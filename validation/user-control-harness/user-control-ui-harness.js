@@ -35,7 +35,7 @@ check(server.includes('userControls.chatBanned(playerUuid)'), 'game public chat 
 check(game.includes('server.userChatBanned(sender.uuid().toString())'), 'game reply chat ban enforcement');
 check(game.includes('filterServer.directMessageBlocked(me, target.uuid)'), 'game DM personal block enforcement');
 check(bukkit.includes('policyServer.directMessageBlocked(senderUuid, target.uuid)'), 'Bukkit DM personal block enforcement');
-check(server.includes('userPreferences.isUserBlocked(account, msg.playerUuid)'), 'public push block suppression');
+check(server.includes('String blockSenderId = personalBlockSenderId(msg);') && server.includes('userPreferences.isUserBlocked(account, blockSenderId)'), 'public push block suppression uses canonical local/remote sender id');
 check(server.includes('userPreferences.isUserBlocked(targetAccount, senderUuid)'), 'DM push block suppression');
 check(server.includes('userPreferences.isUserBlocked(member, blockSenderUuid)'), 'group push block suppression');
 check(prefs.includes('MAX_BLOCKED_USERS = 500'), 'personal block safety limit');
@@ -54,8 +54,10 @@ check(admin.includes('data-moderator-capability'), 'per-moderator capability che
 check(admin.includes('kwc-moderator-real-name'), 'moderator display name includes the actual account name');
 check(css.includes('.kwc-modal-backdrop.kwc-user-prefs-backdrop .kwc-admin-user-controls > .kwc-admin-item') && css.includes('.kwc-modal-backdrop.kwc-user-prefs-backdrop .kwc-admin-moderator-permissions > .kwc-admin-item'), 'only innermost restriction/moderator user rows lose card borders');
 check(admin.includes('const splitAt = Math.ceil(capabilities.length / 2)') && admin.includes('kwc-admin-capability-column'), 'moderator capabilities split into balanced 5/4 columns');
-check(profileUi.includes('state.blockedUserUuids = Array.from(ids)') && profileUi.includes('captureScrollAnchor(publicBox)') && profileUi.includes('renderVirtualMessages({'), 'block success updates local state and reflows public rows with scroll anchoring');
+check(profileUi.includes('state.blockedUserUuids = Array.from(ids)') && profileUi.includes('captureScrollAnchor(publicBox, {') && profileUi.includes('renderVirtualMessages({'), 'block success updates local state and reflows public rows with pre-transition scroll anchoring');
 check(profileUi.includes('renderDirectMessageThreads()') && profileUi.includes('renderGroupChatMessages'), 'block success refreshes private surfaces immediately');
+check(profileUi.includes('return normalizedPersonalBlockId(`remote~${serverId}~${playerUuid}`);'), 'remote public block matching reconstructs server-scoped participant key');
+check(server.includes('private String personalBlockSenderId(ChatMessage msg)') && server.includes('RemotePlayerRef.key(originServerId, rawUuid)'), 'server canonicalizes relayed public sender ids for SSE and push block filtering');
 check(publicVirtual.includes('kwc-personally-blocked') && publicVirtual.includes('messageElementNeedsRebuild'), 'virtual public rows rebuild when personal block state changes');
 check(profileUi.includes('id="kwc-user-profile-role-select"') && profileUi.includes('/admin/account-role'), 'profile role-change control uses admin API');
 check(server.includes('cannot_change_own_role') && server.includes('storage.setRole(target, role)'), 'server role change blocks self-change and persists target role');
@@ -63,4 +65,7 @@ for(const lang of ['en-US','ko-KR','ja-JP','zh-CN']){
  const y=read(`kwc-platform-bukkit/src/main/resources/lang/${lang}.yml`);
  for(const key of ['blockedUsers:','blockUser:','unblockUser:','moderatorPermissions:','chatBan:','uploadBan:','deleteProfileImage:']) check(y.includes(key), `${lang} ${key}`);
 }
+
+check(server.includes('String blockedDisplayName = identity == null ? "" : stripMinecraftFormatting(identity.outputDisplayName());'), 'blocked-user API strips Minecraft formatting from display names');
+check(server.includes('String blockedLabel = identity == null ? uuid : stripMinecraftFormatting(identity.label());'), 'blocked-user API strips Minecraft formatting from labels');
 console.log('USER_CONTROL_UI_PASS assertions='+n);

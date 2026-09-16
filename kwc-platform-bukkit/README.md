@@ -8,7 +8,7 @@ Current Bukkit/Spigot/Paper runtime for KOKOTO WebChat 5.0.0. This module owns p
 
 `WebChatServer` lives in `kwc-core`; commands/listeners/lifecycle remain Bukkit-side by design.
 
-Build the repository root with `mvn clean package`; deploy `kwc-platform-bukkit/target/KOKOTO-WebChat-5.0.0-Bukkit-1.18-26.2.jar`.
+Build the repository root with `mvn clean package`; deploy `kwc-platform-bukkit/target/KOKOTO-WebChat-5.0.0-Bukkit-1.18-26.3.jar`.
 
 ## uNmINeD integration
 

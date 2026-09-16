@@ -174,7 +174,7 @@ for (const rel of wrapperPaths) {
   has(text, 'setTimeout(sync, 260)', `${rel} contains orientation settle pass`);
 }
 
-for (const rel of ['docs/en/SERVER_RELAY.md','docs/ko/SERVER_RELAY.md','docs/ja/SERVER_RELAY.md','docs/zh-CN/SERVER_RELAY.md','wiki/Server-Relay.md']) {
+for (const rel of ['docs/en/13-relay-multi-server.md','docs/ko/13-relay-multi-server.md','docs/ja/13-relay-multi-server.md','docs/zh-CN/13-relay-multi-server.md','wiki/Relay-Multi-Server.md']) {
   const text = read(rel);
   has(text, '2.2', `${rel} current Relay revision`);
   has(text, 'game', `${rel} game capability documented`);

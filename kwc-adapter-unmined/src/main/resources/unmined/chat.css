@@ -9249,7 +9249,20 @@ body.kwc-standalone-mode {
 }
 
 .kwc-notification-row:hover {
-  background: rgba(255,255,255,0.12);
+  background: var(--kwc-surface-hover-bg, rgba(255,255,255,0.12));
+}
+
+.kwc-notification-row.kwc-notification-unread {
+  border-color: var(--kwc-focus-color, rgba(130,190,255,0.72));
+  background: var(--kwc-surface-hover-bg, rgba(255,255,255,0.12));
+}
+
+.kwc-notification-row.kwc-notification-read {
+  opacity: 0.68;
+}
+
+.kwc-notification-row.kwc-notification-unread .kwc-notification-row-title {
+  font-weight: 800;
 }
 
 .kwc-notification-row-title {
@@ -9268,6 +9281,24 @@ body.kwc-standalone-mode {
   white-space: nowrap;
   opacity: 0.82;
   font-size: 12px;
+}
+
+.kwc-notification-row-meta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.kwc-notification-row-state {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--kwc-muted-color, currentColor);
+}
+
+.kwc-notification-unread .kwc-notification-row-state {
+  color: var(--kwc-focus-color, currentColor);
 }
 
 .kwc-notification-row-time {
@@ -12225,29 +12256,89 @@ body.kwc-standalone-mode {
 }
 
 
-/* 5.3.1 CP2: event automatic-end creation controls. */
+/* 5.3.2 CP6R3R9: event option layout polish.
+ * Check/label controls stay left-aligned. Automatic-end value controls use the
+ * remaining row width: response count keeps its established 92px width at the
+ * right edge, while datetime is compacted to the width its native value needs.
+ * Wrapping remains available for genuinely narrow map/PiP/mobile surfaces. */
+.kwc-game-option-stack,
 .kwc-game-auto-end-card {
   display: flex !important;
   flex-direction: column !important;
-  gap: 8px !important;
+  align-items: stretch !important;
+  gap: 9px !important;
 }
-.kwc-game-create-form .kwc-game-auto-end-card > label {
-  display: grid !important;
-  grid-template-columns: minmax(0, 1fr) auto !important;
+.kwc-game-create-form .kwc-game-check-option {
+  display: inline-flex !important;
+  flex-direction: row !important;
   align-items: center !important;
+  justify-content: flex-start !important;
+  align-self: flex-start !important;
   gap: 8px !important;
+  width: auto !important;
+  max-width: 100% !important;
   min-width: 0 !important;
 }
-.kwc-game-auto-end-card #kwc-game-auto-response-field > .kwc-row {
+.kwc-game-create-form .kwc-game-check-option > input[type="checkbox"] {
+  flex: 0 0 auto !important;
+  margin: 0 !important;
+}
+.kwc-game-create-form .kwc-game-check-option > span {
+  min-width: 0 !important;
+}
+.kwc-game-create-form .kwc-game-inline-option,
+.kwc-game-auto-response-line {
   display: flex !important;
   flex-direction: row !important;
   align-items: center !important;
-  justify-content: flex-end !important;
-  gap: 6px !important;
+  justify-content: flex-start !important;
+  flex-wrap: wrap !important;
+  gap: 8px !important;
+  min-width: 0 !important;
 }
+.kwc-game-create-form .kwc-game-inline-option > span {
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+}
+.kwc-game-poll-max-field {
+  padding-left: 24px !important;
+}
+.kwc-game-poll-max-field #kwc-game-poll-max,
 .kwc-game-auto-end-card #kwc-game-auto-response-count {
   width: 92px !important;
   min-width: 72px !important;
+  max-width: 120px !important;
+  flex: 0 0 92px !important;
+}
+.kwc-game-poll-max-field #kwc-game-poll-max:disabled,
+.kwc-game-auto-end-card #kwc-game-auto-response-count:disabled {
+  opacity: 0.65;
+}
+.kwc-game-auto-response-line {
+  width: 100% !important;
+  justify-content: space-between !important;
+}
+.kwc-game-auto-response-line > .kwc-game-check-option {
+  flex: 1 1 auto !important;
+  align-self: center !important;
+}
+.kwc-game-auto-response-line #kwc-game-auto-response-count {
+  margin-left: auto !important;
+}
+.kwc-game-auto-date-field {
+  width: 100% !important;
+  justify-content: space-between !important;
+}
+.kwc-game-auto-date-field #kwc-game-auto-end-at {
+  width: 184px !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  flex: 0 0 184px !important;
+  margin-left: auto !important;
+}
+.kwc-game-option-help {
+  display: block !important;
+  margin: 0 !important;
 }
 
 /* Font Awesome Free 6.7.2 icon normalization.
@@ -12408,3 +12499,78 @@ body.kwc-standalone-mode {
   right: auto !important;
   bottom: auto !important;
 }
+
+/* Private-history parity: DM/group reuse the public Jump to latest affordance. */
+.kwc-dm-conversation > .kwc-private-jump-latest {
+  bottom: 48px;
+}
+.kwc-dm-modal-backdrop.kwc-theme-light .kwc-private-jump-latest,
+.kwc-modal-backdrop.kwc-theme-light .kwc-private-jump-latest {
+  color: #0f172a !important;
+  background: rgba(255,255,255,0.96) !important;
+  border-color: rgba(51,65,85,0.42) !important;
+  box-shadow: 0 6px 18px rgba(15,23,42,0.18) !important;
+  text-shadow: none !important;
+}
+.kwc-dm-modal-backdrop.kwc-theme-high-contrast .kwc-private-jump-latest,
+.kwc-modal-backdrop.kwc-theme-high-contrast .kwc-private-jump-latest {
+  color: #ffffff !important;
+  background: #000000 !important;
+  border-color: #ffffff !important;
+  box-shadow: 0 0 0 1px #000000, 0 0 0 2px #ffffff !important;
+  text-shadow: none !important;
+}
+@media (prefers-color-scheme: light) {
+  .kwc-dm-modal-backdrop.kwc-theme-system .kwc-private-jump-latest,
+  .kwc-modal-backdrop.kwc-theme-system .kwc-private-jump-latest {
+    color: #0f172a !important;
+    background: rgba(255,255,255,0.96) !important;
+    border-color: rgba(51,65,85,0.42) !important;
+    box-shadow: 0 6px 18px rgba(15,23,42,0.18) !important;
+    text-shadow: none !important;
+  }
+}
+
+
+/* 5.3.2 CP6R3R5: mobile private chat shares the public-chat root viewport. */
+#kwc-root > .kwc-dm-modal-backdrop.kwc-private-root-mounted {
+  position: absolute !important;
+  inset: 0 !important;
+  width: auto !important;
+  height: auto !important;
+  max-width: none !important;
+  max-height: none !important;
+  z-index: 1000000 !important;
+}
+/* 5.3.2 CP6R3R6: mobile private chat and notification inbox lifecycle placement.
+   DM/Group single-pane overlays are mounted inside the physically working public
+   .kwc-panel so software-keyboard clipping uses exactly the same live surface. */
+#kwc-root > .kwc-panel > .kwc-dm-modal-backdrop.kwc-private-panel-mounted {
+  position: absolute !important;
+  inset: 0 !important;
+  left: 0 !important;
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: auto !important;
+  height: auto !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  overflow: hidden !important;
+}
+.kwc-notification-inbox-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 2px 2px;
+  color: var(--kwc-text-color, inherit);
+  font-size: var(--kwc-font-size, 13px);
+  line-height: 1.35;
+}
+.kwc-notification-inbox-option input {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+

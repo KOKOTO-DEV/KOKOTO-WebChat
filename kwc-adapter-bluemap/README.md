@@ -15,4 +15,4 @@ It depends on `kwc-core` but contains no Bukkit/Paper/Fabric/NeoForge/Forge impo
 Canonical settings live under `adapters.bluemap.*`. The old BMWC `web-addon.*` keys and `addons/bluemap-web-chat` path are accepted only by the one-time migration/cleanup compatibility layer.
 
 
-Fabric/NeoForge and Forge 26.1.2/26.2 use the companion Java 25 `kwc-adapter-bluemap-api` bridge. It reuses this module's asset generation but obtains the web root and JS/CSS registration from BlueMapAPI instead of editing `webapp.conf`.
+Fabric/NeoForge 26.1.2/26.2/26.3 and Forge 26.1.2/26.2 use the companion Java 25 `kwc-adapter-bluemap-api` bridge. It reuses this module's asset generation but obtains the web root and JS/CSS registration from BlueMapAPI instead of editing `webapp.conf`.

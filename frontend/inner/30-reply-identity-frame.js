@@ -342,17 +342,17 @@
 
   async function jumpToReplyTarget(id) {
     id = String(id || "");
-    if (!id) return;
+    if (!id) return false;
     state.replyJumpTargetId = id;
-    if (scrollToMessageId(id, {lockMs: 2200})) return;
+    if (scrollToMessageId(id, {lockMs: 2200})) return true;
 
     const generation = beginReplyJumpLock(3200);
     try {
       const data = await api(`/history/around?id=${encodeURIComponent(id)}&before=40&after=40`, {timeoutMs: 15000});
-      if (state.replyJumpGeneration !== generation) return;
+      if (state.replyJumpGeneration !== generation) return false;
       if (!data || !data.ok || !Array.isArray(data.messages) || !data.messages.length) {
         alert(t("reply.notFound", "The referenced message could not be found."));
-        return;
+        return false;
       }
       extendReplyJumpLock(2600);
       state.messages = [];
@@ -368,11 +368,13 @@
 
       if (!renderReplyJumpFocusedRange(id, generation, {reason: "reply-jump-around"})) {
         alert(t("reply.notFound", "The referenced message could not be found."));
-        return;
+        return false;
       }
       stabilizeReplyJumpTarget(id, generation, {lockMs: 1000, delays: [0, 50, 120, 260, 520]});
+      return true;
     } catch (e) {
       if (state.replyJumpGeneration === generation) alert(t("reply.notFound", "The referenced message could not be found."));
+      return false;
     }
   }
 
@@ -1237,14 +1239,29 @@
     return false;
   }
 
+  // Return the actually visible viewport for mobile keyboard/layout work.
+  // Some mobile browsers shrink VisualViewport, some shrink innerHeight/clientHeight,
+  // and some update more than one of them at different points in the keyboard animation.
+  // Prefer the smallest positive geometry instead of assuming one API is authoritative.
+  function mobileVisibleViewportRect(targetWindow = window) {
+    try {
+      const viewport = targetWindow.visualViewport || null;
+      const doc = targetWindow.document && targetWindow.document.documentElement ? targetWindow.document.documentElement : {};
+      const positive = values => values.map(value => Number(value || 0)).filter(value => Number.isFinite(value) && value > 0);
+      const widths = positive([viewport && viewport.width, targetWindow.innerWidth, doc.clientWidth]);
+      const heights = positive([viewport && viewport.height, targetWindow.innerHeight, doc.clientHeight]);
+      const width = Math.max(1, Math.round(widths.length ? Math.min(...widths) : 1));
+      const height = Math.max(1, Math.round(heights.length ? Math.min(...heights) : 1));
+      const left = Math.max(0, Math.round(Number(viewport && viewport.offsetLeft) || 0));
+      const top = Math.max(0, Math.round(Number(viewport && viewport.offsetTop) || 0));
+      return {left, top, width, height};
+    } catch (_) {
+      return {left:0, top:0, width:Math.max(1, Number(window.innerWidth) || 1), height:Math.max(1, Number(window.innerHeight) || 1)};
+    }
+  }
+
   function standaloneMobileViewportRect() {
-    const viewport = window.visualViewport || null;
-    const doc = document.documentElement || {};
-    const width = Math.max(1, Math.round(Number(viewport && viewport.width) || Number(window.innerWidth) || Number(doc.clientWidth) || 1));
-    const height = Math.max(1, Math.round(Number(viewport && viewport.height) || Number(window.innerHeight) || Number(doc.clientHeight) || 1));
-    const left = Math.round(Number(viewport && viewport.offsetLeft) || 0);
-    const top = Math.round(Number(viewport && viewport.offsetTop) || 0);
-    return {left, top, width, height};
+    return mobileVisibleViewportRect(window);
   }
 
   function mobileKeyboardEnvironment() {
@@ -1269,33 +1286,169 @@
     if (window.__kwcMobileKeyboardViewportGuardInstalled || !mobileKeyboardEnvironment()) return;
     window.__kwcMobileKeyboardViewportGuardInstalled = true;
     let editing = false;
-    let followedBottom = false;
+    let keyboardChatSession = null;
+    let keyboardUserScrollIntentUntil = 0;
+    let keyboardSessionRebaseTimer = null;
     let frameRestore = null;
     const frameProps = ["position","left","top","right","bottom","width","height","max-width","max-height","transform"];
 
-    const publicMessagesAtBottom = () => {
-      const box = document.getElementById("kwc-messages");
-      if (!box) return false;
-      return Math.max(0, box.scrollHeight - box.clientHeight - box.scrollTop) <= 48;
+    const keyboardChatContextFor = element => {
+      if (!element || !element.closest) return {type:"public", conversationId:"", box:document.getElementById("kwc-messages")};
+      if (element.closest('[data-kwc-live-conversation="group"]') || element.id === "kwc-group-input") {
+        return {type:"group", conversationId:String(state.groupActiveRoomId || ""), box:document.getElementById("kwc-group-messages")};
+      }
+      if (element.closest('[data-kwc-live-conversation="dm"]') || element.id === "kwc-dm-input") {
+        return {type:"dm", conversationId:String(state.dmActiveThreadId || ""), box:document.getElementById("kwc-dm-messages")};
+      }
+      return {type:"public", conversationId:"", box:document.getElementById("kwc-messages")};
     };
-    const restoreBottom = () => {
-      if (!followedBottom) return;
-      const box = document.getElementById("kwc-messages");
-      if (!box) return;
-      const apply = () => { if (followedBottom && box.isConnected) box.scrollTop = box.scrollHeight; };
-      apply(); setTimeout(apply, 80); setTimeout(apply, 260);
+
+    const captureKeyboardChatAnchor = context => {
+      let anchor = null;
+      try {
+        anchor = typeof captureChatViewAnchor === "function"
+          ? captureChatViewAnchor(context.type)
+          : null;
+      } catch (_) {}
+      if (!anchor) {
+        const box = context.box;
+        const gap = box ? Math.max(0, Number(box.scrollHeight || 0) - Number(box.clientHeight || 0) - Number(box.scrollTop || 0)) : 0;
+        anchor = {messageId:"", offset:0, atBottom:gap <= 48};
+      }
+      return Object.assign({}, anchor);
+    };
+
+    const captureKeyboardChatSession = element => {
+      const context = keyboardChatContextFor(element);
+      const anchor = captureKeyboardChatAnchor(context);
+      return {type:context.type, conversationId:context.conversationId, box:context.box, anchor, atBottom:anchor.atBottom === true};
+    };
+
+    const keyboardSessionContext = session => {
+      if (!session) return null;
+      const type = session.type === "group" || session.type === "dm" ? session.type : "public";
+      const box = document.getElementById(type === "group" ? "kwc-group-messages" : type === "dm" ? "kwc-dm-messages" : "kwc-messages");
+      return {type, conversationId:String(session.conversationId || ""), box};
+    };
+
+    // A keyboard session follows the bottom only while the user still intends to
+    // follow it. R7 captured atBottom once on focus and kept that value forever,
+    // so after an explicit latest jump any later viewport sync could drag a user
+    // back down even after they had manually scrolled up. Rebase the session on
+    // real user scrolling; programmatic layout/keyboard corrections do not call
+    // this path.
+    const rebaseKeyboardChatSession = (typeHint = "") => {
+      const session = keyboardChatSession;
+      if (!session) return false;
+      if (typeHint && String(typeHint) !== String(session.type)) return false;
+      const context = keyboardSessionContext(session);
+      if (!context || !context.box || !context.box.isConnected) return false;
+      const anchor = captureKeyboardChatAnchor(context);
+      session.box = context.box;
+      session.anchor = anchor;
+      session.atBottom = anchor.atBottom === true;
+      if (session.type === "public" && !session.atBottom) state.autoFollowLatest = false;
+      return true;
+    };
+
+    const scheduleKeyboardChatSessionRebase = () => {
+      if (!editing || !keyboardChatSession) return;
+      clearTimeout(keyboardSessionRebaseTimer);
+      const run = () => {
+        if (editing && keyboardChatSession) rebaseKeyboardChatSession();
+      };
+      requestAnimationFrame(run);
+      keyboardSessionRebaseTimer = setTimeout(run, 70);
+    };
+
+    // Explicit latest navigation is allowed to make bottom-follow the new
+    // keyboard-session baseline. A later manual scroll will rebase it again.
+    window.__kwcMobileKeyboardAdoptChatPosition = type => rebaseKeyboardChatSession(String(type || ""));
+
+    const markKeyboardUserScrollIntent = event => {
+      const session = keyboardChatSession;
+      if (!editing || !session) return;
+      const context = keyboardSessionContext(session);
+      const box = context && context.box;
+      const target = event && event.target;
+      if (!box || !target || !(target === box || (box.contains && box.contains(target)))) return;
+      keyboardUserScrollIntentUntil = Date.now() + 1200;
+      scheduleKeyboardChatSessionRebase();
+    };
+
+    const keyboardScrollCapture = event => {
+      if (!editing || !keyboardChatSession || Date.now() > keyboardUserScrollIntentUntil) return;
+      const context = keyboardSessionContext(keyboardChatSession);
+      if (context && context.box && event && event.target === context.box) scheduleKeyboardChatSessionRebase();
+    };
+
+    document.addEventListener("wheel", markKeyboardUserScrollIntent, {capture:true, passive:true});
+    document.addEventListener("touchmove", markKeyboardUserScrollIntent, {capture:true, passive:true});
+    document.addEventListener("scroll", keyboardScrollCapture, true);
+    document.addEventListener("keydown", event => {
+      if (["ArrowUp","ArrowDown","PageUp","PageDown","Home","End"," "].includes(event.key)) markKeyboardUserScrollIntent(event);
+    }, true);
+
+    const restoreKeyboardChatPosition = () => {
+      const session = keyboardChatSession;
+      if (!session) return;
+      const context = keyboardChatContextFor(document.activeElement);
+      const box = (context.type === session.type && context.box) || session.box;
+      if (!box || !box.isConnected) return;
+      const apply = () => {
+        if (!keyboardChatSession || !box.isConnected) return;
+        if (session.atBottom) {
+          if (session.type === "public" && typeof stickToBottomStable === "function") stickToBottomStable(box);
+          else box.scrollTop = box.scrollHeight;
+          try {
+            const editor = document.activeElement;
+            if (editing && mobileKeyboardEditable(editor) && editor.scrollIntoView) editor.scrollIntoView({block:"nearest", inline:"nearest"});
+          } catch (_) {}
+          return;
+        }
+        try {
+          if (typeof restoreChatViewAnchorNow === "function") restoreChatViewAnchorNow(session.type, session.anchor);
+        } catch (_) {}
+      };
+      apply();
+      requestAnimationFrame(apply);
+      setTimeout(apply, 80);
+      setTimeout(apply, 260);
     };
     const rememberFrame = frame => {
       if (frameRestore) return;
-      frameRestore = {};
-      for (const prop of frameProps) frameRestore[prop] = {value:frame.style.getPropertyValue(prop), priority:frame.style.getPropertyPriority(prop)};
+      const rect = frame && typeof frame.getBoundingClientRect === "function" ? frame.getBoundingClientRect() : null;
+      frameRestore = {
+        rect: rect ? {left:Number(rect.left)||0, top:Number(rect.top)||0, width:Math.max(1, Number(rect.width)||1), height:Math.max(1, Number(rect.height)||1)} : null,
+        styles: {}
+      };
+      for (const prop of frameProps) frameRestore.styles[prop] = {value:frame.style.getPropertyValue(prop), priority:frame.style.getPropertyPriority(prop)};
+    };
+    const fitRememberedFrameToVisibleViewport = visible => {
+      const base = frameRestore && frameRestore.rect;
+      if (!base) return {left:visible.left, top:visible.top, width:visible.width, height:visible.height};
+      // Keep the user's current resized window dimensions. The software keyboard
+      // may move the window upward or reduce only the dimension that no longer
+      // fits, but it must never expand a smaller chat window to the full viewport.
+      const width = Math.max(1, Math.min(Number(base.width) || 1, Number(visible.width) || 1));
+      const height = Math.max(1, Math.min(Number(base.height) || 1, Number(visible.height) || 1));
+      const minLeft = Number(visible.left) || 0;
+      const minTop = Number(visible.top) || 0;
+      const maxLeft = Math.max(minLeft, minLeft + (Number(visible.width) || width) - width);
+      const maxTop = Math.max(minTop, minTop + (Number(visible.height) || height) - height);
+      return {
+        left: Math.min(Math.max(Number(base.left) || 0, minLeft), maxLeft),
+        top: Math.min(Math.max(Number(base.top) || 0, minTop), maxTop),
+        width,
+        height
+      };
     };
     const restoreFrame = () => {
       if (!frameRestore) return;
       try {
         const frame = window.frameElement;
         if (frame && frame.style) for (const prop of frameProps) {
-          const saved = frameRestore[prop] || {value:"", priority:""};
+          const saved = frameRestore.styles[prop] || {value:"", priority:""};
           if (saved.value) frame.style.setProperty(prop, saved.value, saved.priority || "");
           else frame.style.removeProperty(prop);
         }
@@ -1303,49 +1456,78 @@
       frameRestore = null;
     };
     const sync = () => {
-      if (!editing || !mobileKeyboardEditable(document.activeElement)) { restoreFrame(); restoreBottom(); return; }
+      if (!editing || !mobileKeyboardEditable(document.activeElement)) { restoreFrame(); restoreKeyboardChatPosition(); return; }
       if (state.isStandalone) {
         const root = document.getElementById("kwc-root");
         if (root) forceStandaloneMobileMaximized(root);
-        restoreBottom();
+        restoreKeyboardChatPosition();
         return;
       }
-      if (state.isPip) { restoreFrame(); restoreBottom(); return; }
+      if (state.isPip) { restoreFrame(); restoreKeyboardChatPosition(); return; }
       try {
         const parentWindow = window.parent;
         const frame = window.frameElement;
-        const vv = parentWindow && parentWindow !== window ? parentWindow.visualViewport : null;
-        const layoutHeight = parentWindow && parentWindow !== window ? Number(parentWindow.innerHeight || 0) : 0;
-        const keyboardOpen = !!(vv && layoutHeight > 0 && (layoutHeight - Number(vv.height || 0)) >= 80);
-        if (!frame || !frame.style || !keyboardOpen) { restoreFrame(); restoreBottom(); return; }
+        if (!parentWindow || parentWindow === window || !frame || !frame.style) { restoreFrame(); restoreKeyboardChatPosition(); return; }
+        // While a mobile text editor is focused, keep the user's current embedded
+        // chat-window size and fit only the part that would be covered by the software
+        // keyboard into the parent's visible viewport. Do not infer keyboard state from
+        // innerHeight - VisualViewport.height: iOS/iPadOS and some Android browsers can
+        // shrink both values together, which makes that delta near zero.
+        const visible = mobileVisibleViewportRect(parentWindow);
         rememberFrame(frame);
+        const fitted = fitRememberedFrameToVisibleViewport(visible);
         frame.style.setProperty("position", "fixed", "important");
-        frame.style.setProperty("left", Math.round(Number(vv.offsetLeft || 0)) + "px", "important");
-        frame.style.setProperty("top", Math.round(Number(vv.offsetTop || 0)) + "px", "important");
+        frame.style.setProperty("left", fitted.left + "px", "important");
+        frame.style.setProperty("top", fitted.top + "px", "important");
         frame.style.setProperty("right", "auto", "important");
         frame.style.setProperty("bottom", "auto", "important");
-        frame.style.setProperty("width", Math.max(1, Math.round(Number(vv.width || 1))) + "px", "important");
-        frame.style.setProperty("height", Math.max(1, Math.round(Number(vv.height || 1))) + "px", "important");
+        frame.style.setProperty("width", fitted.width + "px", "important");
+        frame.style.setProperty("height", fitted.height + "px", "important");
         frame.style.setProperty("max-width", "none", "important");
         frame.style.setProperty("max-height", "none", "important");
         frame.style.setProperty("transform", "none", "important");
       } catch (_) {}
-      restoreBottom();
+      restoreKeyboardChatPosition();
     };
-    const syncSettled = () => { sync(); setTimeout(sync, 80); setTimeout(sync, 260); };
+    const syncPrivateMobileSurfaces = () => {
+      try {
+        document.querySelectorAll('.kwc-dm-modal-backdrop[data-kwc-private-list-window]').forEach(wrap => {
+          if (wrap && typeof wrap.__kwcMobileViewportSync === "function") wrap.__kwcMobileViewportSync();
+        });
+      } catch (_) {}
+    };
+    const syncSettled = () => {
+      sync();
+      syncPrivateMobileSurfaces();
+      setTimeout(() => { sync(); syncPrivateMobileSurfaces(); }, 80);
+      setTimeout(() => { sync(); syncPrivateMobileSurfaces(); }, 260);
+    };
 
     document.addEventListener("focusin", event => {
       if (!mobileKeyboardEditable(event.target)) return;
       editing = true;
-      followedBottom = publicMessagesAtBottom();
+      keyboardChatSession = captureKeyboardChatSession(event.target);
+      keyboardUserScrollIntentUntil = 0;
+      state.mobileKeyboardViewportActive = true;
       syncSettled();
     }, true);
     document.addEventListener("focusout", () => setTimeout(() => {
       if (mobileKeyboardEditable(document.activeElement)) { syncSettled(); return; }
       editing = false;
       restoreFrame();
-      restoreBottom();
-      followedBottom = false;
+      restoreKeyboardChatPosition();
+      const finishedSession = keyboardChatSession;
+      setTimeout(() => {
+        if (editing) return;
+        if (finishedSession && keyboardChatSession === finishedSession) {
+          restoreKeyboardChatPosition();
+          keyboardChatSession = null;
+          keyboardUserScrollIntentUntil = 0;
+          clearTimeout(keyboardSessionRebaseTimer);
+          keyboardSessionRebaseTimer = null;
+        }
+        state.mobileKeyboardViewportActive = false;
+      }, 300);
     }, 0), true);
     window.addEventListener("resize", syncSettled, {passive:true});
     if (window.visualViewport) {
@@ -1921,6 +2103,10 @@
       }
       if (eventType === "reaction-status") {
         handleReactionRequestStatus(JSON.parse(rawData || "{}"));
+        return;
+      }
+      if (eventType === "notification-inbox-state") {
+        applyNotificationInboxState(JSON.parse(rawData || "{}"));
         return;
       }
       if (eventType === "typing") {

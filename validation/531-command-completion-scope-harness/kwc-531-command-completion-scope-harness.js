@@ -40,7 +40,7 @@ for(const lang of ['en-US.yml','ko-KR.yml','ja-JP.yml','zh-CN.yml']){
  const t=read('kwc-platform-bukkit/src/main/resources/lang/'+lang);
  for(const k of ['gameAutoEndSummary:','gameScopeSummary:','gameScopeUnavailable:','gameAutoEndRequired:']) has(t,k,`${lang} has ${k}`);
 }
-const wiki=read('wiki/Chat-Events.md');
+const wiki=read('wiki/Events.md');
 has(wiki,'topology-aware','wiki documents topology-aware scope');
 has(wiki,'automatic-end','wiki documents automatic-end controls');
 console.log(`KWC_531_COMMAND_COMPLETION_SCOPE_PASS assertions=${assertions}`);

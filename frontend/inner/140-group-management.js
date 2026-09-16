@@ -405,6 +405,7 @@
     if (!state.groupActiveRoomId) {
       state.groupMessages = [];
       state.groupMessagesHasMore = false;
+      state.groupMessagesHasAfter = false;
       discardPrivateMessageDom(box);
       const empty = document.createElement("div");
       empty.className = "kwc-dm-empty";
@@ -424,7 +425,9 @@
     } else if ((!options || options.stickToBottom !== false) && (!result.sameConversation || result.wasNearBottom)) {
       box.scrollTop = box.scrollHeight;
     }
+    updatePrivateJumpLatestButton("group", box);
     updateGroupChatComposeControls();
+    scheduleVisiblePrivateNotificationRead("group");
   }
 
   async function loadGroupChatMessages(roomId) {
@@ -440,11 +443,15 @@
       state.groupMessages = Array.isArray(res.messages) ? res.messages : [];
       clearTypingIndicatorsFromMessages("group", state.groupMessages, roomId);
       state.groupMessagesHasMore = state.groupMessages.length >= limit;
+      state.groupMessagesHasAfter = false;
       renderGroupChatMessages(state.groupMessages, {stickToBottom: true});
       if (!state.groupAuditMode) {
         state.groupUnread = Number(res.unread || 0);
         updateGroupChatButton();
-        await api("/group/read", {method: "POST", body: JSON.stringify({roomId})}).catch(() => {});
+        await api("/group/read", {method: "POST", body: JSON.stringify({roomId})}).catch(() => null);
+        // Group unread counters and notification inbox lifecycle are separate:
+        // only notifications whose exact message is actually visible are consumed.
+        scheduleVisiblePrivateNotificationRead("group");
         await loadGroupChatRooms(true);
         const refreshed = (state.groupRooms || []).find(r => r.id === roomId);
         if (refreshed) state.groupActiveRoom = refreshed;
@@ -504,6 +511,7 @@
       const afterNewest = privateMessageNewestId(messages);
       state.groupMessages = messages;
       state.groupMessagesHasMore = messages.length >= limit;
+      state.groupMessagesHasAfter = false;
       renderGroupChatMessages(state.groupMessages, {stickToBottom: true});
       if (!state.groupAuditMode && Number(res.unread || 0) >= 0) {
         state.groupUnread = Number(res.unread || 0);
@@ -816,8 +824,8 @@
     wrap.style.setProperty("--kwc-emoji-picker-size", emojiPickerSizePx() + "px");
     wrap.style.setProperty("--kwc-emoji-panel-height", emojiPanelHeightPx() + "px");
     wrap.style.setProperty("--kwc-emoji-panel-min-height", emojiPanelMinHeightPx() + "px");
-    wrap.innerHTML = `<div class="kwc-modal kwc-dm-modal kwc-group-modal"><div class="kwc-dm-head"><h3 class="kwc-dm-main-title"><span>${esc(t("group.title", "Group chats"))}</span><span class="kwc-dm-retention" title="${esc(groupRoomRetentionText())}">${esc(groupRoomRetentionText())}</span></h3><button class="kwc-button" id="kwc-group-close">${esc(t("button.closeAllGroups", "Close all group chats"))}</button></div><div class="kwc-dm-layout"><aside class="kwc-dm-sidebar"><button type="button" class="kwc-button kwc-dm-new" id="kwc-group-create">${esc(t("group.newRoom", "New room"))}</button><div class="kwc-group-invites" id="kwc-group-invites"></div><div class="kwc-dm-thread-list" id="kwc-group-room-list"></div></aside><section class="kwc-dm-conversation" data-kwc-live-conversation="group"><div class="kwc-dm-title kwc-group-title" id="kwc-group-title">${esc(t("group.selectRoom", "Select a room"))}</div><div class="kwc-pinned-bar kwc-group-pinned-bar kwc-hidden" id="kwc-group-pinned-bar"><button class="kwc-pinned-open" id="kwc-group-pinned-open" type="button"><span class="kwc-pinned-icon">${kwcFaIcon("thumbtack")}</span><span id="kwc-group-pinned-label"></span></button></div><div class="kwc-private-search-float-row"><button class="kwc-button kwc-private-window-tool kwc-private-search-float kwc-hidden" id="kwc-group-message-search-open" type="button" title="${esc(t("button.search", "Search"))}" aria-label="${esc(t("button.search", "Search"))}">${kwcFaIcon("magnifying-glass")}</button></div><div class="kwc-dm-messages" id="kwc-group-messages"></div><div class="kwc-emoji-resize-handle kwc-dm-emoji-resize kwc-hidden" id="kwc-group-emoji-resize" title="${esc(t("button.resizeEmojiPanel", "Drag to resize emoji picker"))}" aria-label="${esc(t("button.resizeEmojiPanel", "Drag to resize emoji picker"))}"></div><div class="kwc-reply-compose kwc-private-reply-compose kwc-hidden" id="kwc-group-reply-compose"><button type="button" class="kwc-reply-compose-main" id="kwc-group-reply-compose-main" title="${esc(t("reply.jump", "Jump to replied message"))}"><span class="kwc-reply-compose-label" id="kwc-group-reply-compose-label"></span><span class="kwc-reply-compose-preview" id="kwc-group-reply-compose-preview"></span></button><button type="button" class="kwc-mini-action kwc-reply-cancel kwc-icon-button" id="kwc-group-reply-cancel" title="${esc(t("button.cancel", "Cancel"))}" aria-label="${esc(t("button.cancel", "Cancel"))}">${kwcFaIcon("xmark")}</button></div><div class="kwc-dm-compose kwc-row kwc-typing-anchor"><div class="kwc-typing-indicator kwc-hidden" id="kwc-group-typing" aria-live="polite"></div><textarea class="kwc-input kwc-chat-composer" id="kwc-group-input" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(t("placeholder.message", "message"))}" ${state.groupChatMaxMessageLength > 0 ? `maxlength="${state.groupChatMaxMessageLength}"` : ""}></textarea><button class="kwc-button kwc-dm-emoji-button kwc-icon-button kwc-hidden" id="kwc-group-emoji" title="${esc(t("button.emoji", "Emoji"))}" aria-label="${esc(t("button.emoji", "Emoji"))}">${kwcFaIcon("face-smile")}</button><button class="kwc-button kwc-dm-upload kwc-icon-button kwc-hidden" id="kwc-group-upload" title="${esc(t("button.upload", "Attach"))}" aria-label="${esc(t("button.upload", "Attach"))}">${kwcFaIcon("paperclip")}</button><button class="kwc-button kwc-dm-send" id="kwc-group-send">${esc(t("button.send", "Send"))}</button><input type="file" id="kwc-group-file" class="kwc-file-input" multiple hidden style="display:none !important;"></div><div class="kwc-emoji-panel kwc-dm-emoji-panel kwc-group-emoji-panel kwc-hidden" id="kwc-group-emoji-panel" aria-live="polite"></div>${uploadProgressHtml("kwc-group-upload-progress")}</section></div><div class="kwc-dm-search-panel kwc-hidden" id="kwc-group-search-panel"><div class="kwc-dm-search-head"><strong>${esc(t("group.searchPlayer", "Search player to invite"))}</strong><button class="kwc-button" id="kwc-group-search-close" type="button">${esc(t("button.close", "Close"))}</button></div><input class="kwc-input" id="kwc-group-search" placeholder="${esc(t("group.searchPlayer", "Search player to invite"))}"><div class="kwc-dm-player-results" id="kwc-group-player-results"></div></div></div>`;
-    document.body.appendChild(wrap);
+    wrap.innerHTML = `<div class="kwc-modal kwc-dm-modal kwc-group-modal"><div class="kwc-dm-head"><h3 class="kwc-dm-main-title"><span>${esc(t("group.title", "Group chats"))}</span><span class="kwc-dm-retention" title="${esc(groupRoomRetentionText())}">${esc(groupRoomRetentionText())}</span></h3><button class="kwc-button" id="kwc-group-close">${esc(t("button.closeAllGroups", "Close all group chats"))}</button></div><div class="kwc-dm-layout"><aside class="kwc-dm-sidebar"><button type="button" class="kwc-button kwc-dm-new" id="kwc-group-create">${esc(t("group.newRoom", "New room"))}</button><div class="kwc-group-invites" id="kwc-group-invites"></div><div class="kwc-dm-thread-list" id="kwc-group-room-list"></div></aside><section class="kwc-dm-conversation" data-kwc-live-conversation="group"><div class="kwc-dm-title kwc-group-title" id="kwc-group-title">${esc(t("group.selectRoom", "Select a room"))}</div><div class="kwc-pinned-bar kwc-group-pinned-bar kwc-hidden" id="kwc-group-pinned-bar"><button class="kwc-pinned-open" id="kwc-group-pinned-open" type="button"><span class="kwc-pinned-icon">${kwcFaIcon("thumbtack")}</span><span id="kwc-group-pinned-label"></span></button></div><div class="kwc-private-search-float-row"><button class="kwc-button kwc-private-window-tool kwc-private-search-float kwc-hidden" id="kwc-group-message-search-open" type="button" title="${esc(t("button.search", "Search"))}" aria-label="${esc(t("button.search", "Search"))}">${kwcFaIcon("magnifying-glass")}</button></div><div class="kwc-dm-messages" id="kwc-group-messages"></div><button class="kwc-jump-latest kwc-private-jump-latest kwc-hidden" id="kwc-group-jump-latest" type="button" title="${esc(t("button.jumpLatest", "Jump to latest"))}"><span class="kwc-jump-latest-icon">${kwcFaIcon("arrow-down")}</span><span>${esc(t("button.jumpLatest", "Jump to latest"))}</span></button><div class="kwc-emoji-resize-handle kwc-dm-emoji-resize kwc-hidden" id="kwc-group-emoji-resize" title="${esc(t("button.resizeEmojiPanel", "Drag to resize emoji picker"))}" aria-label="${esc(t("button.resizeEmojiPanel", "Drag to resize emoji picker"))}"></div><div class="kwc-reply-compose kwc-private-reply-compose kwc-hidden" id="kwc-group-reply-compose"><button type="button" class="kwc-reply-compose-main" id="kwc-group-reply-compose-main" title="${esc(t("reply.jump", "Jump to replied message"))}"><span class="kwc-reply-compose-label" id="kwc-group-reply-compose-label"></span><span class="kwc-reply-compose-preview" id="kwc-group-reply-compose-preview"></span></button><button type="button" class="kwc-mini-action kwc-reply-cancel kwc-icon-button" id="kwc-group-reply-cancel" title="${esc(t("button.cancel", "Cancel"))}" aria-label="${esc(t("button.cancel", "Cancel"))}">${kwcFaIcon("xmark")}</button></div><div class="kwc-dm-compose kwc-row kwc-typing-anchor"><div class="kwc-typing-indicator kwc-hidden" id="kwc-group-typing" aria-live="polite"></div><textarea class="kwc-input kwc-chat-composer" id="kwc-group-input" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(t("placeholder.message", "message"))}" ${state.groupChatMaxMessageLength > 0 ? `maxlength="${state.groupChatMaxMessageLength}"` : ""}></textarea><button class="kwc-button kwc-dm-emoji-button kwc-icon-button kwc-hidden" id="kwc-group-emoji" title="${esc(t("button.emoji", "Emoji"))}" aria-label="${esc(t("button.emoji", "Emoji"))}">${kwcFaIcon("face-smile")}</button><button class="kwc-button kwc-dm-upload kwc-icon-button kwc-hidden" id="kwc-group-upload" title="${esc(t("button.upload", "Attach"))}" aria-label="${esc(t("button.upload", "Attach"))}">${kwcFaIcon("paperclip")}</button><button class="kwc-button kwc-dm-send" id="kwc-group-send">${esc(t("button.send", "Send"))}</button><input type="file" id="kwc-group-file" class="kwc-file-input" multiple hidden style="display:none !important;"></div><div class="kwc-emoji-panel kwc-dm-emoji-panel kwc-group-emoji-panel kwc-hidden" id="kwc-group-emoji-panel" aria-live="polite"></div>${uploadProgressHtml("kwc-group-upload-progress")}</section></div><div class="kwc-dm-search-panel kwc-hidden" id="kwc-group-search-panel"><div class="kwc-dm-search-head"><strong>${esc(t("group.searchPlayer", "Search player to invite"))}</strong><button class="kwc-button" id="kwc-group-search-close" type="button">${esc(t("button.close", "Close"))}</button></div><input class="kwc-input" id="kwc-group-search" placeholder="${esc(t("group.searchPlayer", "Search player to invite"))}"><div class="kwc-dm-player-results" id="kwc-group-player-results"></div></div></div>`;
+    mountPrivateListSurface(wrap);
     // On desktop multi-window layouts the parent inbox/group list uses the same
     // movable/resizable/maximizable chrome as child conversations. Narrow layouts
     // keep the existing single-pane behavior because installIndependentChatWindow
@@ -932,6 +940,7 @@
     installGroupChatDragAndDropUpload(wrap);
     installGroupChatEmojiPanelResize(wrap);
     installGroupChatEdgeToasts(wrap);
+    installPrivateJumpLatestButton("group", wrap);
     updateGroupChatComposeControls();
     await loadGroupChatRooms(true);
     renderGroupChatRooms();
@@ -986,6 +995,7 @@
             <div class="kwc-private-title-row"><div class="kwc-dm-title" id="kwc-dm-title">${t("dm.selectThread", "Select a thread")}</div><div class="kwc-private-title-actions"><button type="button" class="kwc-button kwc-private-back-to-list kwc-hidden" id="kwc-dm-back-to-list">${t("dm.backToList", "Back to conversation list")}</button>${state.conversationArchiveEnabled ? `<button class="kwc-button kwc-hidden" id="kwc-dm-settings">${t("group.settings", "Settings")}</button>` : ""}</div></div>
             <div class="kwc-private-search-float-row"><button class="kwc-button kwc-private-window-tool kwc-private-search-float kwc-hidden" id="kwc-dm-message-search-open" type="button" title="${t("button.search", "Search")}" aria-label="${t("button.search", "Search")}">${kwcFaIcon("magnifying-glass")}</button></div>
             <div class="kwc-dm-messages" id="kwc-dm-messages"></div>
+            <button class="kwc-jump-latest kwc-private-jump-latest kwc-hidden" id="kwc-dm-jump-latest" type="button" title="${t("button.jumpLatest", "Jump to latest")}"><span class="kwc-jump-latest-icon">${kwcFaIcon("arrow-down")}</span><span>${t("button.jumpLatest", "Jump to latest")}</span></button>
             <div class="kwc-emoji-resize-handle kwc-dm-emoji-resize kwc-hidden" id="kwc-dm-emoji-resize" title="${t("button.resizeEmojiPanel", "Drag to resize emoji picker")}" aria-label="${t("button.resizeEmojiPanel", "Drag to resize emoji picker")}"></div>
             <div class="kwc-reply-compose kwc-private-reply-compose kwc-hidden" id="kwc-dm-reply-compose"><button type="button" class="kwc-reply-compose-main" id="kwc-dm-reply-compose-main" title="${t("reply.jump", "Jump to replied message")}"><span class="kwc-reply-compose-label" id="kwc-dm-reply-compose-label"></span><span class="kwc-reply-compose-preview" id="kwc-dm-reply-compose-preview"></span></button><button type="button" class="kwc-mini-action kwc-reply-cancel kwc-icon-button" id="kwc-dm-reply-cancel" title="${t("button.cancel", "Cancel")}" aria-label="${t("button.cancel", "Cancel")}">${kwcFaIcon("xmark")}</button></div>
             <div class="kwc-dm-compose kwc-row kwc-typing-anchor">
@@ -1009,7 +1019,7 @@
           <div class="kwc-dm-player-results" id="kwc-dm-player-results"></div>
         </div>
       </div>`;
-    document.body.appendChild(wrap);
+    mountPrivateListSurface(wrap);
     // On desktop multi-window layouts the parent inbox/group list uses the same
     // movable/resizable/maximizable chrome as child conversations. Narrow layouts
     // keep the existing single-pane behavior because installIndependentChatWindow
@@ -1103,6 +1113,7 @@
     installDirectMessageDragAndDropUpload(wrap);
     installDirectMessageEmojiPanelResize(wrap);
     installDirectMessageEdgeToasts(wrap);
+    installPrivateJumpLatestButton("dm", wrap);
     updateDirectMessageComposeControls();
     await loadDirectMessageThreads(true);
     renderDirectMessageThreads();
@@ -1137,6 +1148,34 @@
     wrap.querySelector("#kwc-skip-pw").onclick = () => wrap.remove();
   }
 
+  function documentationLanguageFolderForUi() {
+    const raw = String(state.selectedLanguage || localStorage.getItem("kwc.language") || (state.config && state.config.language) || navigator.language || "en-US").trim().toLowerCase().replace(/_/g, "-");
+    if (raw === "ko" || raw.startsWith("ko-")) return "ko";
+    if (raw === "ja" || raw.startsWith("ja-")) return "ja";
+    if (raw === "zh" || raw.startsWith("zh-")) return "zh-CN";
+    return "en";
+  }
+
+  function localizedDocumentationUrl() {
+    return "https://github.com/KOKOTO-DEV/KOKOTO-WebChat/blob/main/docs/" + documentationLanguageFolderForUi() + "/README.md";
+  }
+
+  function openLocalizedDocumentation() {
+    const url = localizedDocumentationUrl();
+    try {
+      const link = document.createElement("a");
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.style.display = "none";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (_) {
+      window.location.href = url;
+    }
+  }
+
   function openAccountModal() {
     const wrap = document.createElement("div");
     wrap.className = "kwc-modal-backdrop kwc-user-prefs-backdrop";
@@ -1147,6 +1186,7 @@
           <div class="kwc-account-profile-entry">
             <button type="button" class="kwc-account-profile-name" id="kwc-account-profile-name" title="${esc(t("preferences.profileButton", "Profile"))}">${esc(state.username)}</button>
             <button type="button" class="kwc-button" id="kwc-account-profile-open">${esc(t("preferences.profileButton", "Profile"))}</button>
+            <button type="button" class="kwc-button" id="kwc-account-help-open">${esc(t("preferences.helpButton", "Help"))}</button>
           </div>
           <button class="kwc-button" id="kwc-close">${t("button.close", "Close")}</button>
         </div>
@@ -1172,6 +1212,8 @@
     const profileOpen = wrap.querySelector("#kwc-account-profile-open");
     if (profileName) profileName.onclick = openSelfProfile;
     if (profileOpen) profileOpen.onclick = openSelfProfile;
+    const helpOpen = wrap.querySelector("#kwc-account-help-open");
+    if (helpOpen) helpOpen.onclick = openLocalizedDocumentation;
     const prefsBtn = wrap.querySelector("#kwc-user-prefs");
     if (prefsBtn) prefsBtn.onclick = () => {
       wrap.remove();
@@ -1213,6 +1255,7 @@
     loadDirectMessageThreads(true);
     loadGroupChatRooms(true);
     loadAccountNotificationPreferences().then(() => { if (!state.isPip) ensurePreferredWebPush().catch(() => {}); }).catch(() => {});
+    loadNotificationInboxState().catch(() => {});
     loadAccountTypingPreferences().catch(() => {});
     loadAccountPresencePreferences().catch(() => {});
     loadBlockedUsers().catch(() => {});

@@ -6,11 +6,11 @@
 
 [PNG](docs/assets/architecture-5.3.0.png) · [SVG](docs/assets/architecture-5.3.0.svg)
 
-> 可视化手册、动态图、可编辑的图表源文件以及参考标准列表位于 `docs/assets/`、`docs/en/VISUAL_DOCUMENTATION.md` 和 `docs/en/REFERENCES.md`。
+> 可视化手册、动态图、可编辑的图表源文件以及参考标准列表位于 `docs/assets/`、`docs/en/17-reference.md` 和 `docs/en/17-reference.md`。
 
 ## 5.3.2 发布版
 
-5.3.2 在保持 Relay Protocol 2.2 与 config schema 5.3.0 不变的情况下，继续完善 5.3.1 的 Event/UI 行为。Poll 支持不会重复计数的单选/多选以及每位投票者的选择上限。Recruitment 使用管理员自定义角色名，省略人数时默认为1；默认禁止同时报名多个角色，也可按需允许，并可独立选择 single-confirm / multi-confirm 策略。Android/iOS 的公共聊天、DM、群聊附件以及管理员批量表情上传都会在顺序传输前 snapshot picker 文件；移动端 map add-on 在软键盘关闭后会准确恢复键盘弹出前的 frame geometry。公共聊天最小化后仍可拖动，但最小化坐标不会写入正常窗口位置；展开时恢复正常位置与滚动锚点，同时 resize hitbox 始终禁用。个人屏蔽会立即抑制公共/DM/群聊 typing 状态并保持公共历史布局稳定；账号保存的表情收藏不会因普通 config/SSE refresh 或短暂读取失败而被清空。DM/群聊清理预览计数被移除，但实际保留期、锁定、自动清理和排除策略继续保留。PC map add-on + PiP、PC Standalone + PiP、移动端 map add-on、移动端 Standalone 共用同一 canonical feature/config/state 路径；移动端 PiP 不属于 supported matrix。
+5.3.2 在保持 Relay Protocol 2.2 与 config schema 5.3.0 不变的情况下，继续完善 5.3.1 的 Event/UI 行为。Poll 支持不会重复计数的单选/多选以及每位投票者的选择上限。Recruitment 使用管理员自定义角色名，省略人数时默认为1；默认禁止同时报名多个角色，也可按需允许，并可独立选择 single-confirm / multi-confirm 策略。Android/iOS 的公共聊天、DM、群聊附件以及管理员批量表情上传都会在顺序传输前 snapshot picker 文件；公共聊天继续使用兼容 `VisualViewport`、`innerHeight` 与 document viewport 不同步变化的可见区域处理；在智能手机/平板的 single-pane 模式中，DM 和群聊不再使用 detached body backdrop，也不再只是作为 `#kwc-root` 的同级 overlay，而是直接挂载为公共 composer 所在同一个 `.kwc-panel` 内的 overlay，因此 private composer 会被与公共聊天完全相同、已实际验证的可见 panel 边界裁切。map add-on 在输入结束后仍会准确恢复键盘弹出前的 frame geometry。公共聊天最小化后仍可拖动，但最小化坐标不会写入正常窗口位置；展开时恢复正常位置与滚动锚点，同时 resize hitbox 始终禁用。个人屏蔽会立即抑制公共/DM/群聊 typing 状态并保持公共历史布局稳定；Relay 用户也会按来源服务器 + UUID identity 应用相同的屏蔽策略。账号保存的表情收藏不会因普通 config/SSE refresh 或短暂读取失败而被清空。账号共享通知收件箱会明确区分未读/已读项目，仅打开收件箱或房间不会消费通知。默认启用 **查看目标消息后从通知收件箱删除该通知**：只有实际看到的目标消息对应通知会被删除；这个默认启用的选项显示在通知收件箱底部，而不是普通聊天设置中；关闭后，该项目会保留为 **已读**。DM/群聊历史浏览也使用与公共聊天相同的**跳到最新消息**按钮和统一的历史末端提示，从较早的搜索结果跳转后也能正确返回最新页面。DM/群聊清理预览计数被移除，但实际保留期、锁定、自动清理和排除策略继续保留。PC map add-on + PiP、PC Standalone + PiP、移动端 map add-on、移动端 Standalone 共用同一 canonical feature/config/state 路径；移动端 PiP 不属于 supported matrix。
 
 
 ## 5.3.0 版本
@@ -37,17 +37,17 @@
 
 从 5.2.0 开始，更新检查器只查询 canonical Modrinth `kokoto-webchat` 项目。旧 BMWC 项目地址不再作为实际更新来源或当前发布地址。
 
-在 Bukkit/Paper/Spigot 上可使用 BlueMap、squaremap、Dynmap、Pl3xMap、LiveAtlas、uNmINeD、Minecraft Overviewer 或 standalone WebChat。Fabric 1.18.2～26.2、NeoForge 1.20.2～26.2 与 Forge 1.18.2～26.2 exact-target 构建共用 core/standalone frontend，并支持 squaremap、Dynmap、LiveAtlas、uNmINeD、Overviewer 文件系统适配器。Pl3xMap 文件系统适配器也支持 Fabric；BlueMapAPI 集成可用于受支持的 Fabric/NeoForge 目标以及 Forge 26.1.2/26.2。
+在 Bukkit/Paper/Spigot 上可使用 BlueMap、squaremap、Dynmap、Pl3xMap、LiveAtlas、uNmINeD、Minecraft Overviewer 或 standalone WebChat。Fabric 1.18.2～26.3、NeoForge 1.20.2～26.3 与 Forge 1.18.2～26.2 exact-target 构建共用 core/standalone frontend，并支持 squaremap、Dynmap、LiveAtlas、uNmINeD、Overviewer 文件系统适配器。Pl3xMap 文件系统适配器也支持 Fabric；BlueMapAPI 集成可用于受支持的 Fabric/NeoForge 目标以及 Forge 26.1.2/26.2。
 
 ## 主要功能
 
 - 登录用户可在账号中保存多个视觉 UI 配置（默认 5 个，可由管理员调整），并支持在 KWC 服务器之间移动配置的严格 JSON 导入/导出
-- 登录用户的关键词/通知类型按账号同步，而窗口状态和 Web Push endpoint 保持设备本地；只要同一账号任意 KWC 页面正在实际查看准确的 DM/群聊会话，就会在整个账号范围内抑制该会话的浏览器通知、浏览器本地通知收件箱写入和 Web Push
+- 登录用户的关键词/通知类型按账号同步，而窗口状态和 Web Push endpoint 保持设备本地；只要同一账号任意 KWC 页面正在实际查看准确的 DM/群聊会话，就会在整个账号范围内抑制该会话的浏览器通知、账号共享通知收件箱写入和 Web Push
 - 管理员专用 Discord 关键词提醒：KWC 负责匹配、mention 和去重，Web Admin 仅选择 DiscordSRV 的逻辑频道
 - 可用于公共/群组及可选 DM 的 Unicode 内容过滤：block/mask/replace、N:1/1:N/N:N 替换、compact/interleave 规避检测
 - UTF-8 `filter-lists/*.txt` 批量过滤词列表，可为每个列表选择拦截/过滤，并支持自定义 block/mask/replace 规则；Web Admin 可导入、编辑、启用/禁用和删除 TXT 列表
 - Web Admin **Filter/Settings** 管理，以及游戏内 `/kchat filter` / `/kchat settings` 运维命令
-- 自定义规则写法与 Block/Mask/Replace 示例: [`docs/zh-CN/CONFIGURATION.md`](docs/zh-CN/CONFIGURATION.md#自定义过滤器快速用法)
+- 自定义规则写法与 Block/Mask/Replace 示例: [`docs/zh-CN/17-reference.md`](docs/zh-CN/17-reference.md)
 - 会话期限变更会按原始创建时间重算现有 USER/MODERATOR 或 ADMIN 会话，`0` 表示无限期
 - `upload.filename-mode: original` 可为新上传保留安全的 Unicode 原文件名，同名文件自动编号且不覆盖
 - BlueMap / squaremap / Dynmap / Pl3xMap / LiveAtlas / uNmINeD / Overviewer 内嵌聊天面板，或 standalone Web 聊天页面
@@ -70,8 +70,8 @@
 
 ## 配套插件集成
 
-- [**ImageEmojis-Bero**](https://github.com/KOKOTO-DEV/ImageEmojis-Bero) — Bukkit/Paper 系列可共用 `plugins/KOKOTO-WebChat/emojis`，Web/history/relay 保留 canonical token，游戏侧由 ImageEmojis 显示 glyph。`serverIp` + `webServerPort` 的资源包 HTTP 服务必须能被 Minecraft 客户端访问。详见 [`docs/zh-CN/IMAGEEMOJIS_BERO_1_9_0.md`](docs/zh-CN/IMAGEEMOJIS_BERO_1_9_0.md)；常规运维参考 [上游 ImageEmojis](https://github.com/MrQuackDuck/ImageEmojis)。
-- [**SimpleNicks-Bero**](https://github.com/KOKOTO-DEV/SimpleNicks-Bero) — 使用 `player-display.mode: "display-name"` 显示 Bukkit display name，同时保留真实 linked username/UUID identity。详见 [`docs/zh-CN/SIMPLENICKS_BERO.md`](docs/zh-CN/SIMPLENICKS_BERO.md)；常规运维参考 [上游 SimpleNicks](https://github.com/Simplexity-Development/SimpleNicks)。
+- [**ImageEmojis-Bero**](https://github.com/KOKOTO-DEV/ImageEmojis-Bero) — Bukkit/Paper 系列可共用 `plugins/KOKOTO-WebChat/emojis`，Web/history/relay 保留 canonical token，游戏侧由 ImageEmojis 显示 glyph。`serverIp` + `webServerPort` 的资源包 HTTP 服务必须能被 Minecraft 客户端访问。详见 [`docs/zh-CN/08-reactions-emojis.md`](docs/zh-CN/08-reactions-emojis.md)；常规运维参考 [上游 ImageEmojis](https://github.com/MrQuackDuck/ImageEmojis)。
+- [**SimpleNicks-Bero**](https://github.com/KOKOTO-DEV/SimpleNicks-Bero) — 使用 `player-display.mode: "display-name"` 显示 Bukkit display name，同时保留真实 linked username/UUID identity。详见 [`docs/zh-CN/07-profiles-presence-blocking.md`](docs/zh-CN/07-profiles-presence-blocking.md)；常规运维参考 [上游 SimpleNicks](https://github.com/Simplexity-Development/SimpleNicks)。
 
 ## 构建
 
@@ -82,28 +82,28 @@ mvn clean package
 ```
 
 ```text
-kwc-platform-bukkit/target/KOKOTO-WebChat-5.3.2-Bukkit-1.18-26.2.jar
+kwc-platform-bukkit/target/KOKOTO-WebChat-5.3.2-Bukkit-1.18-26.3.jar
 ```
 
 ### Fabric exact-target
 
-Fabric 按 Minecraft 版本构建 16 个 exact-target JAR，脚本会按 target 选择 JDK 17/21/25。
+Fabric 按 Minecraft 版本构建 17 个 exact-target JAR，脚本会按 target 选择 JDK 17/21/25。
 
 ```bat
 kwc-platform-fabric\build-all.bat
 ```
 
-Targets：`1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`。产物位于 `kwc-platform-fabric/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-Fabric-<Minecraft>.jar`。
+Targets：`1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`。产物位于 `kwc-platform-fabric/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-Fabric-<Minecraft>.jar`。
 
 ### NeoForge exact-target
 
-NeoForge 构建 12 个 exact-target JAR。1.20.2～1.20.6 使用 NeoGradle userdev，1.21.1 及后续 target 使用 ModDevGradle，并按 target 选择 JDK 17/21/25。
+NeoForge 构建 13 个 exact-target JAR。1.20.2～1.20.6 使用 NeoGradle userdev，1.21.1 及后续 target 使用 ModDevGradle，并按 target 选择 JDK 17/21/25。
 
 ```bat
 kwc-platform-neoforge\build-all.bat
 ```
 
-Targets：`1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`。产物位于 `kwc-platform-neoforge/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-NeoForge-<Minecraft>.jar`。
+Targets：`1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`。产物位于 `kwc-platform-neoforge/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-NeoForge-<Minecraft>.jar`。
 
 ### Forge exact-target
 
@@ -119,7 +119,7 @@ kwc-platform-forge\build-all.bat
 
 > **发布构建/验证工作流包含在 source 包中。** `validate-release-windows.bat` 及其所需的 PowerShell helper 会随 source 一起提供。单独的 `KWC-5.3.2-validation-tools.zip` 只包含开发专用的浏览器回归测试工具，普通构建和发布构建都不需要它。
 
-在源码根目录运行 `validate-release-windows.bat`，会依次构建 Bukkit、16 个 Fabric target、12 个 NeoForge target 和 16 个 Forge target。只有输出 `FINAL RELEASE BUILD PASS`、在 `release-5.3.2/` 收集到准确 45 个可发布 JAR，并生成 `SHA256SUMS.txt` 后，才判定实际构建也完成最终验证。
+在源码根目录运行 `validate-release-windows.bat`，会依次构建 Bukkit、17 个 Fabric target、13 个 NeoForge target 和 16 个 Forge target。只有输出 `FINAL RELEASE BUILD PASS`、在 `release-5.3.2/` 收集到准确 47 个可发布 JAR，并生成 `SHA256SUMS.txt` 后，才判定实际构建也完成最终验证。
 
 Windows 下进行重复构建时，同一脚本支持平台选择、增量缓存、平台并行构建和实时进度：
 
@@ -132,7 +132,7 @@ validate-release-windows.bat --forge --fast
 validate-release-windows.bat --parallel
 ```
 
-平台选项可以组合使用。`--bukkit` 只构建 Bukkit/Paper 产物及其所需的 Maven reactor 依赖模块。`--fast` 会跳过 `clean`，复用已有 Maven/Gradle 输出与 dependency cache，并启用 Gradle build cache。`--parallel` 保持所选 clean/fast 模式不变；如果选择了 Bukkit，会先构建 Bukkit，Bukkit 通过后分别打开 Fabric、NeoForge、Forge 的实时构建窗口并并行运行，因此 `validate-release-windows.bat --parallel` 仍是 clean 的 45-target 最终验证，成功时会输出 `FINAL RELEASE BUILD PASS`。主控制台会持续显示经过时间、总体完成 target 数、各平台完成数和当前 Minecraft target，各工作窗口显示实际构建日志，完整日志保留在 `validation-logs/`。部分构建或 `--fast` 构建写入 `build-5.3.2/`，不视为最终发布验证。源码根目录的 `mvn clean package` 仍然只是 Bukkit Maven 构建。
+平台选项可以组合使用。`--bukkit` 只构建 Bukkit/Paper 产物及其所需的 Maven reactor 依赖模块。`--fast` 会跳过 `clean`，复用已有 Maven/Gradle 输出与 dependency cache，并启用 Gradle build cache。`--parallel` 保持所选 clean/fast 模式不变；如果选择了 Bukkit，会先构建 Bukkit，Bukkit 通过后分别打开 Fabric、NeoForge、Forge 的实时构建窗口并并行运行，因此 `validate-release-windows.bat --parallel` 仍是 clean 的 47-target 最终验证，成功时会输出 `FINAL RELEASE BUILD PASS`。主控制台会持续显示经过时间、总体完成 target 数、各平台完成数和当前 Minecraft target，各工作窗口显示实际构建日志，完整日志保留在 `validation-logs/`。部分构建或 `--fast` 构建写入 `build-5.3.2/`，不视为最终发布验证。源码根目录的 `mvn clean package` 仍然只是 Bukkit Maven 构建。
 如果 Loader worker 因可明确识别的 Gradle cache/workspace 损坏或 cache 锁定错误而失败（例如无法读取 `caches/<Gradle>/transforms/.../metadata.bin`），验证 runner 不会自动删除可能仍被锁定的主 cache，而会改用 `.build-cache/gradle-recovery/` 下的全新隔离 cache 对该平台仅重试一次。源码编译错误以及普通 dependency/build 失败不会自动重试。即使恢复构建成功，原 cache 也保持不变，可在资源管理器、杀毒软件或其他进程释放文件锁后再手动清理。
 
 
@@ -142,7 +142,7 @@ validate-release-windows.bat --parallel
 2. 启动一次服务器，生成 `<KWC data dir>/config.yml`。`<KWC data dir>` 在 Bukkit 系为 `plugins/KOKOTO-WebChat`，在 Fabric/NeoForge/Forge 为 `config/KOKOTO-WebChat`。
 3. 新生成的 config 顶层默认为 `enabled: false`；在检查设置并选择启用前，只会生成配置；/kchat reload 仍可使用。
 4. 检查存储方式、保留期限、上传、预览、认证和对外公开设置后，再改为 `enabled: true`。
-5. 如果要嵌入 BlueMap，请设置 `adapters.bluemap.enabled: true`。在 Bukkit 系中，除非手动管理 BlueMap Web 文件，否则 `auto-install` 和 `auto-patch-webapp-conf` 保持为 `true`。Fabric/NeoForge 与 Forge 26.1.2/26.2 在存在 BlueMap mod 时通过 BlueMapAPI 注册；26 之前的 Forge target 不提供 BlueMap 集成。
+5. 如果要嵌入 BlueMap，请设置 `adapters.bluemap.enabled: true`。在 Bukkit 系中，除非手动管理 BlueMap Web 文件，否则 `auto-install` 和 `auto-patch-webapp-conf` 保持为 `true`。Fabric/NeoForge 26.1.2/26.2/26.3 与 Forge 26.1.2/26.2 在存在 BlueMap mod 时通过 BlueMapAPI 注册；26 之前的 Forge target 不提供 BlueMap 集成。
 6. squaremap 设置 `adapters.squaremap.enabled: true`，Dynmap 设置 `adapters.dynmap.enabled: true`。Dynmap 会读取 `configuration.txt` 的 `webpath`，管理 KWC 专用资源和 `index.html` 标记区块。
 7. 在 Bukkit/Paper 系或 Fabric 上使用 Pl3xMap 时设置 `adapters.pl3xmap.enabled: true`。KWC 会读取 Pl3xMap `config.yml` 中的 `settings.web-directory.path`，管理专用资源和 `index.html` 标记区块。当前 Pl3xMap 26.2 不提供 NeoForge 构建。
 8. 使用 LiveAtlas 时，在 Bukkit/Fabric/NeoForge/Forge 上设置 `adapters.liveatlas.enabled: true`。KWC 只修改已有 LiveAtlas `index.html` 的 Web 根目录；若由外部 Caddy/nginx 从独立目录提供，请在 `web-root` 指定服务器可访问的共享/挂载路径。同一个实际 Web 根目录不要同时启用 LiveAtlas 和后端专用 KWC adapter。
@@ -163,7 +163,7 @@ validate-release-windows.bat --parallel
 > **BMWC HTTPS 迁移：** BMWC 标准的 `/bmwc/api`、`/bmwc/chat` 公开布局会迁移到 KWC 的 `/chat` 布局。标准 BMWC API URL 设置会规范化为空的自动值，但 Caddy/nginx 文件不会自动修改，必须手动改为 `/chat` 前缀剥离方式。
 
 
-KOKOTO WebChat 5.2.0 已迁移到 Relay Protocol v2，使用显式 `groups -> peers`、group 级 shared secret、无需预先 handshake 的逐请求 peer 认证、HKDF-SHA256 方向性 key 与 AES-256-GCM hop-by-hop payload protection。Relay v1/BMWC endpoint 不再互操作，并返回 HTTP 426。详见 `docs/zh-CN/SERVER_RELAY.md`。
+KOKOTO WebChat 5.2.0 已迁移到 Relay Protocol v2，使用显式 `groups -> peers`、group 级 shared secret、无需预先 handshake 的逐请求 peer 认证、HKDF-SHA256 方向性 key 与 AES-256-GCM hop-by-hop payload protection。Relay v1/BMWC endpoint 不再互操作，并返回 HTTP 426。详见 `docs/zh-CN/13-relay-multi-server.md`。
 
 ## 4.7.0 表情批量上传与兼容范围
 
@@ -188,13 +188,13 @@ group-chat:
 
 4.6.3 还修复了私信/群聊实时刷新时视频和音频从头重新播放的问题。私聊消息列表现在与普通聊天一样按 stable key 保留现有消息，只更新新消息以及投递/已读元数据，因此已加载的媒体 DOM 会持续保持连接。
 
-详情见 `docs/zh-CN/UPGRADE.md`。
+详情见 `docs/zh-CN/15-upgrades-migration.md`。
 
 ### 4.6.2 私信与群聊投递状态和重试
 
 跨服务器私信在目标服务器确认消息已实际写入之前保持 `pending`；确认后才变为 `delivered`。路由、传输或超时失败会变为可重试的 `failed`，重试继续使用同一个 relay ID，因此即使只是 HTTP 响应丢失，也不会在接收端重复保存消息。Web 私信和群聊同样使用 client message ID，使浏览器在结果不确定时可以安全重试。没有服务器限定的私信名称只解析当前服务器玩家。私信与群聊的每一条消息都会在时间旁边显示已读状态。一对一私信在接收者阅读前显示 `未读`，阅读后显示 `✓`；群聊继续显示未读接收者人数，人数降至 0 时显示 `✓`。发送状态也使用短文本：处理中显示 `发送中`，失败时显示 `失败 · 重试`。
 
-建议所有交换跨服务器私信的服务器使用 KOKOTO WebChat 4.6.2 或更高版本。详见 `docs/zh-CN/UPGRADE.md`。
+建议所有交换跨服务器私信的服务器使用 KOKOTO WebChat 4.6.2 或更高版本。详见 `docs/zh-CN/15-upgrades-migration.md`。
 
 ## standalone URL
 
@@ -241,7 +241,7 @@ emoji:
   show-storage-limit: true
 ```
 
-更多内容见 `docs/zh-CN/CADDY_HTTPS.md`。
+更多内容见 `docs/zh-CN/14-https-hosting.md`。
 
 ## 常用设置
 
@@ -281,7 +281,7 @@ KOKOTO WebChat 会在 Web 历史和服务器中继 payload 中保留规范的表
 
 Web UI 会继续使用原始文件，因此 GIF 动画会保留。如果游戏侧表情插件监视同一个表情目录，它可以使用 PNG sidecar。添加或更改表情后，请运行该插件的 reload 命令。
 
-ImageEmojis-Bero 1.9.x 的共用目录、权限、命令转换、服务器中继及故障排除参见 [`docs/zh-CN/IMAGEEMOJIS_BERO_1_9_0.md`](docs/zh-CN/IMAGEEMOJIS_BERO_1_9_0.md)。
+ImageEmojis-Bero 1.9.x 的共用目录、权限、命令转换、服务器中继及故障排除参见 [`docs/zh-CN/08-reactions-emojis.md`](docs/zh-CN/08-reactions-emojis.md)。
 
 ## YouTube Shorts、TikTok 和 X/Twitter 预览
 
@@ -334,17 +334,21 @@ kwc.update.notify
 
 ## 文档
 
-- `docs/zh-CN/USER_MANUAL.md` - 所有功能的完整用户与运维手册
-- `docs/zh-CN/CONFIGURATION.md`
-- `docs/zh-CN/SERVER_RELAY.md` - Relay Protocol v2 公共聊天、跨服务器私信/已读 receipt、信任与 forwarding 规则
-- `docs/zh-CN/UPGRADE.md` - 截至 5.3.2 的统一升级与迁移指南
-- `docs/zh-CN/CADDY_HTTPS.md`
-- `docs/zh-CN/I18N.md`
-- `docs/zh-CN/INSTALL_TROUBLESHOOTING.md`
-- `docs/zh-CN/UPLOAD_SECURITY.md`
-- `docs/zh-CN/RELEASE_CHECKLIST.md`
-- `docs/zh-CN/STANDALONE_REVIEW.md`
-- `docs/zh-CN/OPERATIONS_SECURITY.md`
+- **按功能组织的文档入口：** [`docs/zh-CN/README.md`](docs/zh-CN/README.md) — 每个功能先说明使用方法，再按需要继续查看配置/运维与内部工作方式。
+- **英文 Wiki：** https://github.com/KOKOTO-DEV/KOKOTO-WebChat/wiki — 使用同样的功能优先结构。
+- **游戏内：** `/kchat docs [en|ko|ja|zh]` 打开多语言文档；`/kchat wiki [en|ko|ja|zh]` 默认打开英文 Wiki，指定非英语时打开对应语言文档。
+
+- `docs/zh-CN/README.md` - 所有功能的完整用户与运维手册
+- `docs/zh-CN/17-reference.md`
+- `docs/zh-CN/13-relay-multi-server.md` - Relay Protocol v2 公共聊天、跨服务器私信/已读 receipt、信任与 forwarding 规则
+- `docs/zh-CN/15-upgrades-migration.md` - 截至 5.3.2 的统一升级与迁移指南
+- `docs/zh-CN/14-https-hosting.md`
+- `docs/zh-CN/17-reference.md`
+- `docs/zh-CN/16-troubleshooting.md`
+- `docs/zh-CN/09-file-uploads.md`
+- `docs/zh-CN/17-reference.md`
+- `docs/zh-CN/12-standalone-adapters.md`
+- `docs/zh-CN/11-moderation-permissions.md`
 
 字体说明：已安装字体需要输入 CSS font-family 名称。聊天设置中的检测按钮可在不请求本地字体权限的情况下，估算当前浏览器是否可使用该名称。
 
@@ -388,13 +392,13 @@ DM 使用独立于公开聊天历史的专用存储。`direct-message.storage: a
 注意：`frontend.standalone.app-name` / `frontend.standalone.app-short-name` 可更改移动端主屏幕 Web App 名称，`web-push.notification-title` 可更改默认推送标题。`web-push.notification-title` 留空时使用 `frontend.standalone.app-name`。Android/桌面浏览器在 HTTPS 与 Push API 可用时，可从 BlueMap addon 或 standalone 页面启用推送。iOS/iPadOS 请使用已添加到主屏幕并作为 Web App 打开的页面，而不是普通浏览器标签页。
 
 
-- Pl3xMap integration: `docs/en/PL3XMAP_INTEGRATION.md`
+- Pl3xMap integration: `docs/en/12-standalone-adapters.md`
 
-- uNmINeD integration: `docs/en/UNMINED_INTEGRATION.md`
+- uNmINeD integration: `docs/en/12-standalone-adapters.md`
 
 ## Overviewer
 
-- Overviewer 集成: `docs/en/OVERVIEWER_INTEGRATION.md`
+- Overviewer 集成: `docs/en/12-standalone-adapters.md`
 
 ## Forge
 

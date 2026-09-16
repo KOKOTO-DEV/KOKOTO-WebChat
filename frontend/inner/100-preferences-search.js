@@ -1125,6 +1125,7 @@
         if (!page.some(msg => Number(msg && msg.id || 0) === id)) throw new Error("target_not_found");
         state.groupMessages = page;
         state.groupMessagesHasMore = page.length >= limit;
+        state.groupMessagesHasAfter = true;
         renderGroupChatMessages(page, {stickToBottom: false});
       } else {
         const res = await api(`/dm/messages?threadId=${encodeURIComponent(contextId)}&before=${encodeURIComponent(String(before))}&limit=${encodeURIComponent(String(limit))}`, {timeoutMs: 15000});
@@ -1133,6 +1134,7 @@
         if (!page.some(msg => Number(msg && msg.id || 0) === id)) throw new Error("target_not_found");
         state.dmMessages = page;
         state.dmMessagesHasMore = page.length >= limit;
+        state.dmMessagesHasAfter = true;
         renderDirectMessageMessages(page, {stickToBottom: false});
         state.dmUnread = Number(res && res.unread || state.dmUnread || 0);
         updateDirectMessageButton();

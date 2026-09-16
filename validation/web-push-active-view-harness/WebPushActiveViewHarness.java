@@ -17,7 +17,14 @@ import java.util.concurrent.*;
 public class WebPushActiveViewHarness {
   static class Host implements WebPushHost {
     final ConfigValues c = new ConfigValues();
-    Host(){ c.webPushEnabled=true; }
+    Host(){
+      c.webPushEnabled=true;
+      c.webPushNotifyNormalChat=true;
+      c.webPushNotifyGroupChat=true;
+      c.webPushNotifyMentions=true;
+      c.webPushNotifyReplies=true;
+      c.webPushNotifyKeywords=true;
+    }
     public ConfigValues config(){ return c; }
     public Path dataDirectory(){ return Paths.get("/tmp/kwc37-wp"); }
     public Account findAccountByUuid(String u){ return null; }
@@ -43,6 +50,30 @@ public class WebPushActiveViewHarness {
     Method meth=WebPushManager.class.getDeclaredMethod("suppressedByActivePrivateView", s.getClass(), WebPushManager.Payload.class);
     meth.setAccessible(true); return (Boolean)meth.invoke(m,s,p);
   }
+  static void set(Object target,String field,Object value) throws Exception {
+    Field f=target.getClass().getDeclaredField(field); f.setAccessible(true); f.set(target,value);
+  }
+  static boolean priority(WebPushManager m,Object s,WebPushManager.Payload p,String keyword) throws Exception {
+    Method meth=WebPushManager.class.getDeclaredMethod("isPriorityChatDelivery", s.getClass(), WebPushManager.Payload.class, String.class);
+    meth.setAccessible(true); return (Boolean)meth.invoke(m,s,p,keyword);
+  }
+  static boolean burst(WebPushManager m,String user,String room) throws Exception {
+    Method meth=WebPushManager.class.getDeclaredMethod("consumeGroupBurstSlot", String.class, String.class);
+    meth.setAccessible(true); return (Boolean)meth.invoke(m,user,room);
+  }
+  static boolean publicIdle(WebPushManager m,Object s) throws Exception {
+    Method meth=WebPushManager.class.getDeclaredMethod("consumePublicIdleSlot", s.getClass());
+    meth.setAccessible(true); return (Boolean)meth.invoke(m,s);
+  }
+  @SuppressWarnings("unchecked")
+  static void agePublicView(WebPushManager m,String user,long millisAgo) throws Exception {
+    Field f=WebPushManager.class.getDeclaredField("lastPublicViewAt"); f.setAccessible(true);
+    ((Map<String,Long>)f.get(m)).put(user.toLowerCase(Locale.ROOT), System.currentTimeMillis()-millisAgo);
+  }
+  static boolean allows(WebPushManager m,Object s,WebPushManager.Payload p,ConfigValues c) throws Exception {
+    Method meth=WebPushManager.class.getDeclaredMethod("allowsSubscription", s.getClass(), WebPushManager.Payload.class, ConfigValues.class);
+    meth.setAccessible(true); return (Boolean)meth.invoke(m,s,p,c);
+  }
   static void chk(boolean v,String n){ if(!v) throw new AssertionError(n); }
   public static void main(String[] args) throws Exception {
     WebPushManager m=new WebPushManager(new Host());
@@ -50,7 +81,7 @@ public class WebPushActiveViewHarness {
     Object dev1=sub("user-a","d_1234567890123456","https://push.example/a");
     Object dev2=sub("user-a","d_9999999999999999","https://push.example/b");
     register(m,dev1,"https://push.example/a"); register(m,dev2,"https://push.example/b");
-    m.updateActiveView(a,"d_1234567890123456","pv_client_123456",true,"dm-1","");
+    m.updateActiveView(a,"d_1234567890123456","pv_client_123456",true,false,"dm-1","");
     WebPushManager.Payload dm1=new WebPushManager.Payload(); dm1.type="dm"; dm1.dmThreadId="dm-1";
     WebPushManager.Payload dm2=new WebPushManager.Payload(); dm2.type="dm"; dm2.dmThreadId="dm-2";
     chk(suppress(m,dev1,dm1),"current DM should suppress desktop subscription");
@@ -61,30 +92,78 @@ public class WebPushActiveViewHarness {
     chk(!snap1.groupRoomExpiresAt.containsKey("group-7"),"group-7 should not exist before group view");
     chk(m.unsubscribe(a,"https://push.example/a","d_1234567890123456",false),"desktop unsubscribe should remove desktop Push subscription");
     chk(suppress(m,dev2,dm1),"desktop Push OFF must not clear its active viewing state");
-    m.updateActiveView(a,"d_1234567890123456","pv_client_654321",true,"","group-7");
+    m.updateActiveView(a,"d_1234567890123456","pv_client_654321",true,false,"","group-7");
     WebPushManager.Payload g=new WebPushManager.Payload(); g.type="group"; g.groupRoomId="group-7";
     chk(suppress(m,dev1,g),"second tab current group should suppress desktop");
     chk(suppress(m,dev2,g),"second tab current group should also suppress mobile");
     WebPushManager.ActivePrivateViewSnapshot snap2=m.activePrivateViewSnapshot("user-a");
     chk(snap2.dmThreadExpiresAt.containsKey("dm-1"),"snapshot should retain first active DM tab");
     chk(snap2.groupRoomExpiresAt.containsKey("group-7"),"snapshot should expose active group tab");
-    m.updateActiveView(a,"d_1234567890123456","pv_client_123456",false,"","");
+    m.updateActiveView(a,"d_1234567890123456","pv_client_123456",false,false,"","");
     chk(!suppress(m,dev1,dm1),"closed DM tab should no longer suppress DM");
     chk(suppress(m,dev1,g),"other active tab must remain active");
     WebPushManager.ActivePrivateViewSnapshot snap3=m.activePrivateViewSnapshot("user-a");
     chk(!snap3.dmThreadExpiresAt.containsKey("dm-1"),"snapshot should remove closed DM tab");
     chk(snap3.groupRoomExpiresAt.containsKey("group-7"),"snapshot should retain other active group tab");
-    m.updateActiveView(a,"d_1234567890123456","pv_client_654321",false,"","");
+    m.updateActiveView(a,"d_1234567890123456","pv_client_654321",false,false,"","");
     chk(!suppress(m,dev1,g),"closed group tab should notify");
     // A viewing browser does not need its own Web Push subscription. Its
     // authenticated foreground view still suppresses the account's phone Push.
-    m.updateActiveView(a,"d_not_subscribed_12345","pv_client_999999",true,"dm-1","");
+    m.updateActiveView(a,"d_not_subscribed_12345","pv_client_999999",true,false,"dm-1","");
     chk(suppress(m,dev2,dm1),"unsubscribed desktop viewer must suppress subscribed mobile Push");
-    m.updateActiveView(a,"d_not_subscribed_12345","pv_client_999999",false,"","");
+    m.updateActiveView(a,"d_not_subscribed_12345","pv_client_999999",false,false,"","");
     chk(!suppress(m,dev2,dm1),"closing unsubscribed desktop view should restore mobile Push");
     Account b=new Account(); b.uuid="user-b";
-    m.updateActiveView(b,"d_other_user_123456","pv_client_other12",true,"dm-1","");
+    m.updateActiveView(b,"d_other_user_123456","pv_client_other12",true,false,"dm-1","");
     chk(!suppress(m,dev2,dm1),"another account must never suppress this account's Push");
-    System.out.println("WEB_PUSH_ACTIVE_VIEW_PASS 19");
+
+    set(dev2,"notifyGroupChat",true);
+    set(dev2,"notifyMentions",true);
+    set(dev2,"notifyReplies",true);
+    set(dev2,"notifyKeywords",true);
+    WebPushManager.Payload ordinaryGroup=new WebPushManager.Payload(); ordinaryGroup.type="group"; ordinaryGroup.groupRoomId="group-burst"; ordinaryGroup.senderUuid="other-user";
+    chk(!priority(m,dev2,ordinaryGroup,""),"ordinary group message is burst-limited");
+    chk(priority(m,dev2,ordinaryGroup,"urgent"),"group keyword bypasses burst limit");
+    WebPushManager.Payload groupMention=new WebPushManager.Payload(); groupMention.type="group"; groupMention.groupRoomId="group-burst"; groupMention.senderUuid="other-user"; groupMention.mentionTargetUuids=Set.of("user-a");
+    chk(priority(m,dev2,groupMention,""),"group mention bypasses burst limit");
+    WebPushManager.Payload groupReply=new WebPushManager.Payload(); groupReply.type="group"; groupReply.groupRoomId="group-burst"; groupReply.senderUuid="other-user"; groupReply.replyTargetUuid="user-a";
+    chk(priority(m,dev2,groupReply,""),"group reply bypasses burst limit");
+    set(dev2,"notifyMentions",false);
+    chk(!priority(m,dev2,groupMention,""),"disabled mention preference does not bypass burst limit");
+    set(dev2,"notifyMentions",true);
+    set(dev2,"notifyReplies",false);
+    chk(!priority(m,dev2,groupReply,""),"disabled reply preference does not bypass burst limit");
+    set(dev2,"notifyReplies",true);
+
+    chk(burst(m,"user-a","group-burst"),"group burst slot 1 allowed");
+    chk(burst(m,"user-a","group-burst"),"group burst slot 2 allowed");
+    chk(burst(m,"user-a","group-burst"),"group burst slot 3 allowed");
+    chk(!burst(m,"user-a","group-burst"),"group burst slot 4 suppressed");
+    m.updateActiveView(a,"d_9999999999999999","pv_client_burst12",true,false,"","group-burst");
+    m.updateActiveView(a,"d_9999999999999999","pv_client_burst12",false,false,"","");
+    chk(burst(m,"user-a","group-burst"),"viewing group resets burst counter");
+
+    set(dev2,"normalChatIdleMinutes",30);
+    m.updateActiveView(a,"d_9999999999999999","pv_client_public12",true,true,"","");
+    chk(!publicIdle(m,dev2),"recently viewed public chat suppresses ordinary public push");
+    agePublicView(m,"user-a",31L*60L*1000L);
+    chk(publicIdle(m,dev2),"public idle threshold allows the first ordinary public push");
+    chk(!publicIdle(m,dev2),"public idle gate suppresses later ordinary public pushes until viewed again");
+    m.updateActiveView(a,"d_9999999999999999","pv_client_public12",true,true,"","");
+    agePublicView(m,"user-a",31L*60L*1000L);
+    chk(publicIdle(m,dev2),"viewing public chat resets the one-shot idle gate");
+
+    Host policyHost=new Host();
+    WebPushManager policyManager=new WebPushManager(policyHost);
+    Object policySub=sub("user-a","d_policy_123456789","https://push.example/policy");
+    set(policySub,"notifyGroupChat",false);
+    set(policySub,"notifyMentions",true);
+    set(policySub,"notifyReplies",true);
+    policyHost.c.webPushNotifyGroupChat=false;
+    chk(!allows(policyManager,policySub,ordinaryGroup,policyHost.c),"ordinary group push respects group toggle off");
+    chk(allows(policyManager,policySub,groupMention,policyHost.c),"group mention uses mention category even when broad group alerts are off");
+    chk(allows(policyManager,policySub,groupReply,policyHost.c),"group reply uses reply category even when broad group alerts are off");
+
+    System.out.println("WEB_PUSH_ACTIVE_VIEW_PASS 37");
   }
 }

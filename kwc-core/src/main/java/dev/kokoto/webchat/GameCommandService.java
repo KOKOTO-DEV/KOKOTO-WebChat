@@ -25,6 +25,8 @@ import java.util.function.Supplier;
  * KWC maintenance note: Command facade mapping in-game /kchat commands to the same DM/group policy used by web APIs. Pagination cursors are per-sender in-memory state rather than persisted data, and command authorization never bypasses final checks in WebChatServer/storage.
  */
 public final class GameCommandService {
+    private static final String DOCUMENTATION_REPOSITORY = "https://github.com/KOKOTO-DEV/KOKOTO-WebChat";
+    private static final String DOCUMENTATION_WIKI = DOCUMENTATION_REPOSITORY + "/wiki";
     public interface Sender {
         boolean isPlayer();
         UUID uuid();
@@ -62,12 +64,20 @@ public final class GameCommandService {
     public int execute(Sender sender, String rawArguments) {
         String raw = clean(rawArguments);
         ConfigValues c = host.configValues();
-        if (c == null) return fail(sender, "KOKOTO WebChat has not loaded a configuration yet.");
-        if (!c.pluginEnabled) return fail(sender, msg("disabledByConfig", "KOKOTO WebChat is disabled in config.yml."));
-        if (raw.isBlank()) return help(sender);
+        if (raw.isBlank()) {
+            if (c == null) return fail(sender, "KOKOTO WebChat has not loaded a configuration yet.");
+            if (!c.pluginEnabled) return fail(sender, msg("disabledByConfig", "KOKOTO WebChat is disabled in config.yml."));
+            return help(sender);
+        }
         String[] head = raw.split("\\s+", 2);
         String sub = head[0].toLowerCase(Locale.ROOT);
         String tail = head.length > 1 ? head[1] : "";
+        // Documentation links must remain available even when KWC is intentionally
+        // disabled for first-time configuration or recovery.
+        if (sub.equals("docs")) return docs(sender, tail, false);
+        if (sub.equals("wiki")) return docs(sender, tail, true);
+        if (c == null) return fail(sender, "KOKOTO WebChat has not loaded a configuration yet.");
+        if (!c.pluginEnabled) return fail(sender, msg("disabledByConfig", "KOKOTO WebChat is disabled in config.yml."));
         return switch (sub) {
             case "dm" -> dm(sender, tail);
             case "group", "gc" -> group(sender, tail);
@@ -89,7 +99,9 @@ public final class GameCommandService {
         sender.send("/kchat auth <code> - " + msg("helpAuth", "Link web account"));
         sender.send("/kchat password <newPassword> - " + msg("helpPassword", "Set web login password"));
         sender.send("/kchat status - " + msg("helpStatus", "Show runtime status"));
-        sender.send("/kchat game list | status [eventId] | join/vote/apply/withdraw - " + msg("helpGame", "List, view, or join events"));
+        sender.send("/kchat docs [en|ko|ja|zh] - " + msg("helpDocs", "Open documentation"));
+        sender.send("/kchat wiki [en|ko|ja|zh] - " + msg("helpWiki", "Open English Wiki"));
+        sender.send("/kchat game list | status [eventId] | join/cancel/vote/apply/withdraw - " + msg("helpGame", "List, view, or join events"));
         if (canManageGame(sender)) {
             gameCreateUsageLines(sender);
             sender.send("/kchat game autoend <eventId> <capacity|responses|time> <value>");
@@ -123,6 +135,37 @@ public final class GameCommandService {
         return 1;
     }
 
+    private int docs(Sender sender, String tail, boolean wikiRequested) {
+        ConfigValues c = host.configValues();
+        String requested = clean(tail);
+        // The Wiki itself is the English edition. An explicit non-English language
+        // on /kchat wiki redirects to the mirrored localized docs instead.
+        String language = wikiRequested && requested.isBlank()
+                ? "en"
+                : documentationLanguage(requested, c == null ? "" : c.uiLanguage);
+        String url = documentationUrl(language, wikiRequested);
+        String label = language.equals("ko") ? "한국어" : language.equals("ja") ? "日本語" : language.equals("zh-CN") ? "简体中文" : "English";
+        if (wikiRequested) return ok(sender, msg("wikiLink", "Wiki / documentation ({language}): {url}", "language", label, "url", url));
+        return ok(sender, msg("docsLink", "Documentation ({language}): {url}", "language", label, "url", url));
+    }
+
+    private static String documentationLanguage(String requested, String configured) {
+        String raw = clean(requested);
+        if (raw.isBlank()) raw = clean(configured);
+        String v = raw.toLowerCase(Locale.ROOT);
+        if (Set.of("ko","kr","ko-kr","korean","한국어").contains(v)) return "ko";
+        if (Set.of("ja","jp","ja-jp","japanese","日本語").contains(v)) return "ja";
+        if (Set.of("zh","cn","zh-cn","chinese","中文","简体中文").contains(v)) return "zh-CN";
+        return "en";
+    }
+
+    private static String documentationUrl(String language, boolean wikiRequested) {
+        String lang = clean(language);
+        if (wikiRequested && (lang.isBlank() || lang.equals("en"))) return DOCUMENTATION_WIKI;
+        if (!Set.of("en","ko","ja","zh-CN").contains(lang)) lang = "en";
+        return DOCUMENTATION_REPOSITORY + "/blob/main/docs/" + lang + "/README.md";
+    }
+
     private int game(Sender sender, String tail) {
         if (!requirePlayer(sender)) return 0;
         WebChatServer server = webServer.get();
@@ -149,6 +192,22 @@ public final class GameCommandService {
                     : server.joinChatGame(resolveGameId(server, sender, rest), sender.uuid().toString(), sender.username(), sender.displayName());
             if (!result.ok()) return fail(sender, gameError(result.error()));
             sender.send(result.error().equals("already_joined") ? msg("gameAlreadyJoined", "You already joined this event.") : msg("gameJoined", "You joined the event."));
+            sendGameStatus(sender, result.game());
+            return 1;
+        }
+        if (action.equals("cancel")) {
+            result = rest.isBlank() ? server.cancelChatGameParticipation(sender.uuid().toString())
+                    : server.cancelChatGameParticipation(resolveGameId(server, sender, rest), sender.uuid().toString());
+            if (!result.ok()) return fail(sender, gameError(result.error()));
+            sender.send(msg("gameParticipationCancelled", "Event participation cancelled."));
+            sendGameStatus(sender, result.game());
+            return 1;
+        }
+        if (action.equals("unvote")) {
+            result = rest.isBlank() ? server.cancelPollVote("", sender.uuid().toString())
+                    : server.cancelPollVote(resolveGameId(server, sender, rest), sender.uuid().toString());
+            if (!result.ok()) return fail(sender, gameError(result.error()));
+            sender.send(msg("gameVoteCancelled", "Your vote was cancelled."));
             sendGameStatus(sender, result.game());
             return 1;
         }
@@ -233,23 +292,30 @@ public final class GameCommandService {
             } else if (type.equals("poll")) {
                 boolean multiSelect = false;
                 int maxSelections = 1;
+                boolean allowCancel = true;
                 String pollArgs = createArgs;
-                String[] maybeMode = pollArgs.split("\\s+", 2);
-                if (maybeMode.length > 0 && maybeMode[0].equalsIgnoreCase("single")) {
-                    pollArgs = maybeMode.length > 1 ? maybeMode[1] : "";
-                } else if (maybeMode.length > 0 && maybeMode[0].toLowerCase(Locale.ROOT).startsWith("multi")) {
-                    multiSelect = true;
-                    maxSelections = 0;
+                for (int i = 0; i < 2; i++) {
+                    String[] maybeMode = pollArgs.split("\\s+", 2);
+                    if (maybeMode.length == 0) break;
                     String mode = maybeMode[0].toLowerCase(Locale.ROOT);
-                    if (mode.startsWith("multi:")) maxSelections = parseLimit(mode.substring("multi:".length()), -1);
-                    if (maxSelections < 0) return gameCreateUsage(sender);
+                    boolean consumed = true;
+                    if (mode.equals("single")) { multiSelect = false; maxSelections = 1; }
+                    else if (mode.startsWith("multi")) {
+                        multiSelect = true;
+                        maxSelections = 0;
+                        if (mode.startsWith("multi:")) maxSelections = parseLimit(mode.substring("multi:".length()), -1);
+                        if (maxSelections < 0) return gameCreateUsage(sender);
+                    } else if (mode.equals("cancel") || mode.equals("allow-cancel")) allowCancel = true;
+                    else if (mode.equals("no-cancel") || mode.equals("lock-vote")) allowCancel = false;
+                    else consumed = false;
+                    if (!consumed) break;
                     pollArgs = maybeMode.length > 1 ? maybeMode[1] : "";
                 }
                 String[] sections = pollArgs.split("\\s*\\|\\s*");
                 if (sections.length < 3) return gameCreateUsage(sender);
                 String title = sections[0];
                 String options = String.join("|", Arrays.copyOfRange(sections, 1, sections.length));
-                result = server.createPollChatGame(title, options, sender.displayName(), relayAnnouncements, 0, 0L, multiSelect, maxSelections);
+                result = server.createPollChatGame(title, options, sender.displayName(), relayAnnouncements, 0, 0L, multiSelect, maxSelections, allowCancel);
             } else if (type.equals("recruitment")) {
                 boolean allowMultipleApplications = false;
                 String confirmMode = "single";
@@ -361,7 +427,7 @@ public final class GameCommandService {
             return 1;
         }
         String manage = canManageGame(sender) ? "|autoend <eventId> ..." + (server.chatGameRelayTopologyConfigured() ? "|scope <eventId> <relay|local>" : "") + "|create ...|finish/draw/close/delete ..." : "";
-        return usage(sender, "/kchat game list|status [eventId]|participants [eventId]|join [eventId]|vote <eventId> <option[,option...]>|apply <eventId> <role>|withdraw [eventId] [role]" + manage);
+        return usage(sender, "/kchat game list|status [eventId]|participants [eventId]|join [eventId]|cancel [eventId]|vote <eventId> <option[,option...]>|unvote [eventId]|apply <eventId> <role>|withdraw [eventId] [role]" + manage);
     }
 
     private int gameCreateUsage(Sender sender) { gameCreateUsageLines(sender); return 0; }
@@ -371,7 +437,7 @@ public final class GameCommandService {
         String scope = server != null && server.chatGameRelayTopologyConfigured() ? " [relay|local]" : "";
         sender.send("/kchat game create firstcome" + scope + " <winners> <title>");
         sender.send("/kchat game create lottery" + scope + " <participants> <winners> <title>");
-        sender.send("/kchat game create poll" + scope + " [single|multi[:max]] <title> | <option1> | <option2> [| ...]");
+        sender.send("/kchat game create poll" + scope + " [single|multi[:max]] [cancel|no-cancel] <title> | <option1> | <option2> [| ...]");
         sender.send("/kchat game create recruitment" + scope + " [single-app|multi-app] [single|multi] <title> | <role>[:count] [| ...]");
     }
 
@@ -385,7 +451,7 @@ public final class GameCommandService {
         List<String> candidates = new ArrayList<>();
         ConfigValues c = host.configValues();
         if (tokens.isEmpty()) {
-            candidates.addAll(List.of("auth","password","status"));
+            candidates.addAll(List.of("auth","password","status","docs","wiki"));
             if (sender != null && sender.isPlayer()) {
                 candidates.add("game");
                 if (c != null && c.directMessageEnabled && has(sender,"kwc.dm")) candidates.add("dm");
@@ -398,6 +464,9 @@ public final class GameCommandService {
             return complete(candidates, prefix);
         }
         String root = tokens.get(0).toLowerCase(Locale.ROOT);
+        if ((root.equals("docs") || root.equals("wiki")) && tokens.size() == 1) {
+            return complete(List.of("en","ko","ja","zh","english","korean","japanese","chinese","한국어","日本語","中文","简体中文"), prefix);
+        }
         if (root.equals("filter") && has(sender,"kwc.admin.filter")) {
             if (tokens.size() == 1) return complete(List.of("status","list","enable","disable","scope","add","remove","test"), prefix);
             String action=tokens.get(1).toLowerCase(Locale.ROOT);
@@ -463,7 +532,7 @@ public final class GameCommandService {
         WebChatServer server = webServer.get();
         if (server == null || sender == null || !sender.isPlayer()) return List.of();
         if (tokens.size() == 1) {
-            candidates.addAll(List.of("list","status","participants","join","vote","apply","withdraw"));
+            candidates.addAll(List.of("list","status","participants","join","cancel","vote","unvote","apply","withdraw"));
             if (canManageGame(sender)) { candidates.addAll(List.of("create","finish","draw","close","delete","autoend")); if (server.chatGameRelayTopologyConfigured()) candidates.add("scope"); }
             return complete(candidates, prefix);
         }
@@ -474,7 +543,7 @@ public final class GameCommandService {
             if (tokens.size() == 3 && server.chatGameRelayTopologyConfigured()) return complete(List.of("relay","local"), prefix);
             return List.of();
         }
-        if (Set.of("status","participants","join","finish","draw","close","delete","withdraw","autoend","scope","vote","apply").contains(action)) {
+        if (Set.of("status","participants","join","cancel","finish","draw","close","delete","withdraw","autoend","scope","vote","unvote","apply").contains(action)) {
             if (tokens.size() == 2) {
                 for (Map<String,Object> g : games) if (gameMatchesAction(g, action)) candidates.add(shortGameId(g));
                 return complete(candidates, prefix);
@@ -537,9 +606,10 @@ public final class GameCommandService {
         String type=String.valueOf(g.getOrDefault("type","")), status=String.valueOf(g.getOrDefault("status",""));
         boolean open=status.equals("open") || status.equals("ready");
         return switch(action) {
-            case "vote" -> open && type.equals("poll");
+            case "vote","unvote" -> open && type.equals("poll");
             case "apply","withdraw" -> open && type.equals("recruitment");
             case "join" -> open && (type.equals("firstcome") || type.equals("lottery"));
+            case "cancel" -> open && (type.equals("firstcome") || type.equals("lottery"));
             case "draw" -> open && type.equals("lottery");
             case "finish","close","autoend" -> open;
             default -> true;
@@ -602,6 +672,7 @@ public final class GameCommandService {
             if ("open".equals(String.valueOf(game.get("status")))) {
                 boolean multi = Boolean.TRUE.equals(game.get("pollMultiSelect"));
                 sender.send("/kchat game vote " + shortGameId(game) + (multi ? " <option[,option...]>" : " <optionNumber>"));
+                if (!selected.isEmpty() && Boolean.TRUE.equals(game.get("pollAllowCancel"))) sender.send("/kchat game unvote " + shortGameId(game));
             }
             sendGamePolicyStatus(sender, game);
             return;
@@ -626,7 +697,10 @@ public final class GameCommandService {
         }
         List<?> participants = game.get("participants") instanceof List<?> list ? list : List.of();
         sender.send(participants.size() + "/" + game.getOrDefault("maxParticipants", 0) + " · " + msg("gameWinnerCount", "winners: {count}", "count", String.valueOf(game.getOrDefault("winnerCount", 0))) + " · " + gameStatusText(String.valueOf(game.getOrDefault("status", ""))));
-        if ("completed".equals(String.valueOf(game.get("status")))) sender.send("[KWC Game] " + gameWinners(game));
+        boolean joined = Boolean.TRUE.equals(game.get("joined"));
+        String status = String.valueOf(game.getOrDefault("status", ""));
+        if (joined && ("open".equals(status) || ("lottery".equals(type) && "ready".equals(status)))) sender.send("/kchat game cancel " + shortGameId(game));
+        if ("completed".equals(status)) sender.send("[KWC Game] " + gameWinners(game));
         sendGamePolicyStatus(sender, game);
     }
 
@@ -756,6 +830,8 @@ public final class GameCommandService {
             case "not_poll" -> msg("gameNotPoll", "This event is not a poll.");
             case "not_recruitment" -> msg("gameNotRecruitment", "This event is not recruitment.");
             case "vote_required" -> msg("gameVoteRequired", "Use the vote command for a poll.");
+            case "not_voted" -> msg("gameNotVoted", "You have not voted in this poll.");
+            case "vote_cancel_unavailable" -> msg("gameVoteCancelUnavailable", "Vote cancellation is disabled for this poll.");
             case "role_required" -> msg("gameRoleRequired", "Choose a recruitment role.");
             case "invalid_poll_options" -> msg("gameInvalidPollOptions", "A poll needs at least two unique options.");
             case "invalid_poll_option" -> msg("gameInvalidPollOption", "Choose a valid poll option number.");
@@ -767,6 +843,8 @@ public final class GameCommandService {
             case "invalid_auto_end_count" -> msg("gameInvalidAutoEndCount", "Automatic-end response count must be between 0 and 500.");
             case "invalid_auto_end_time" -> msg("gameInvalidAutoEndTime", "Automatic-end time must be in the future or disabled.");
             case "not_applied" -> msg("gameNotApplied", "You have not applied to this recruitment event.");
+            case "not_joined" -> msg("gameNotJoined", "You have not joined this event.");
+            case "participation_cancel_unavailable" -> msg("gameParticipationCancelUnavailable", "Participation cancellation is not available for this event type.");
             default -> msg("gameFailed", "Event action failed: {error}", "error", clean(error));
         };
     }

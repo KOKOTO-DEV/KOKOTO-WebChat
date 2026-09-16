@@ -33,12 +33,12 @@ if not exist "%GRADLE_USER_HOME%" mkdir "%GRADLE_USER_HOME%" >nul 2>&1
 if not exist "%TEMP%" mkdir "%TEMP%" >nul 2>&1
 
 set /a KWC_DONE=0
-set /a KWC_TOTAL=12
-for %%M in (1.20.2 1.20.4 1.20.6 1.21.1 1.21.3 1.21.4 1.21.5 1.21.8 1.21.10 1.21.11 26.1.2 26.2) do (
+set /a KWC_TOTAL=13
+for %%M in (1.20.2 1.20.4 1.20.6 1.21.1 1.21.3 1.21.4 1.21.5 1.21.8 1.21.10 1.21.11 26.1.2 26.2 26.3) do (
   call "%~dp0build-target.bat" %%M
   if errorlevel 1 exit /b 1
   set /a KWC_DONE+=1
   echo [KWC NeoForge] Progress: !KWC_DONE!/!KWC_TOTAL! completed.
 )
-echo [KWC NeoForge] ALL 12 TARGETS BUILT SUCCESSFULLY.
+echo [KWC NeoForge] ALL 13 TARGETS BUILT SUCCESSFULLY.
 exit /b 0

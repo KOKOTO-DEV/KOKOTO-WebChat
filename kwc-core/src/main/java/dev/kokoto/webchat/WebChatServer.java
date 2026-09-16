@@ -233,6 +233,7 @@ public class WebChatServer {
         httpServer.createExactContext(p + "/preferences/profile/export", this::handleUserProfileExport);
         httpServer.createExactContext(p + "/preferences/profile/import", this::handleUserProfileImport);
         httpServer.createExactContext(p + "/preferences/notifications", this::handleUserNotificationPreferences);
+        httpServer.createExactContext(p + "/preferences/notification-inbox", this::handleUserNotificationInbox);
         httpServer.createExactContext(p + "/preferences/typing", this::handleUserTypingPreferences);
         httpServer.createExactContext(p + "/preferences/presence", this::handleUserPresencePreferences);
         httpServer.createExactContext(p + "/preferences/profile-card", this::handleUserProfileCardPreferences);
@@ -691,6 +692,7 @@ public class WebChatServer {
                 body.getOrDefault("deviceId", ""),
                 body.getOrDefault("clientId", ""),
                 active,
+                Boolean.parseBoolean(String.valueOf(body.getOrDefault("publicChat", "false"))),
                 body.getOrDefault("dmThreadId", ""),
                 body.getOrDefault("groupRoomId", ""));
         broadcastNotificationViewState(ctx.account.uuid);
@@ -800,6 +802,44 @@ public class WebChatServer {
         if (!result.ok()) { sendJson(ex, 400, "{\"ok\":false,\"error\":" + JsonUtil.quote(result.error()) + "}"); return; }
         webPush.applyAccountPreferences(ctx.account, result.value());
         sendJson(ex, 200, JsonUtil.obj(Map.of("ok", true, "preferences", result.value())));
+    }
+
+    private void handleUserNotificationInbox(HttpExchange ex) throws IOException {
+        if (preflight(ex)) return;
+        SessionContext ctx = requireUserSession(ex);
+        if (ctx == null) return;
+        if ("GET".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 200, JsonUtil.obj(Map.of("ok", true, "inbox", userPreferences.notificationInbox(ctx.account))));
+            return;
+        }
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, "{\"ok\":false,\"error\":\"method_not_allowed\"}");
+            return;
+        }
+        Map<String,String> body = parsedBody(ex);
+        String action = String.valueOf(body.getOrDefault("action", "")).trim().toLowerCase(Locale.ROOT);
+        UserPreferenceStore.SaveResult result;
+        switch (action) {
+            case "add" -> result = userPreferences.addNotificationInboxItem(ctx.account, body);
+            case "merge-read" -> result = userPreferences.mergeNotificationInboxReadAt(
+                    ctx.account, parseLong(body.get("readAt"), 0L));
+            case "read-items" -> result = userPreferences.markNotificationInboxItemsRead(
+                    ctx.account, body.getOrDefault("ids", ""));
+            case "delete-items" -> result = userPreferences.deleteNotificationInboxItems(
+                    ctx.account, body.getOrDefault("ids", ""));
+            case "read" -> result = userPreferences.markNotificationInboxRead(ctx.account);
+            case "clear" -> result = userPreferences.clearNotificationInbox(ctx.account);
+            default -> {
+                sendJson(ex, 400, "{\"ok\":false,\"error\":\"invalid_notification_inbox_action\"}");
+                return;
+            }
+        }
+        if (!result.ok()) {
+            sendJson(ex, 500, "{\"ok\":false,\"error\":" + JsonUtil.quote(result.error()) + "}");
+            return;
+        }
+        broadcastNotificationInboxState(ctx.account.uuid, result.value());
+        sendJson(ex, 200, JsonUtil.obj(Map.of("ok", true, "inbox", result.value())));
     }
 
     private void handleUserTypingPreferences(HttpExchange ex) throws IOException {
@@ -941,9 +981,14 @@ public class WebChatServer {
                 PlayerIdentity identity = storage.findKnownPlayerByUuid(uuid);
                 Map<String,Object> item = new LinkedHashMap<>();
                 item.put("uuid", uuid);
-                item.put("username", identity == null ? "" : identity.username);
-                item.put("displayName", identity == null ? "" : identity.outputDisplayName());
-                item.put("label", identity == null ? uuid : identity.label());
+                // Personal-block management is plain-text UI. Never leak Minecraft legacy/hex
+                // formatting tokens from nickname/display-name storage into the blocked-user list.
+                String blockedUsername = identity == null ? "" : stripMinecraftFormatting(identity.username);
+                String blockedDisplayName = identity == null ? "" : stripMinecraftFormatting(identity.outputDisplayName());
+                String blockedLabel = identity == null ? uuid : stripMinecraftFormatting(identity.label());
+                item.put("username", stripControl(blockedUsername, 128));
+                item.put("displayName", stripControl(blockedDisplayName, 256));
+                item.put("label", stripControl(blockedLabel, 256));
                 items.add(item);
             }
             sendJson(ex, 200, JsonUtil.obj(Map.of("ok", true, "blockedUsers", items)));
@@ -2686,9 +2731,22 @@ public class WebChatServer {
     private String groupMessageJson(GroupMessage msg, String viewerUuid) {
         String base = msg == null ? "{}" : msg.toJson();
         if (msg != null && msg.eventType != null && !msg.eventType.isBlank()) return base;
+        if (!base.endsWith("}")) return base;
+        List<String> extras = new ArrayList<>();
+        String viewer = String.valueOf(viewerUuid == null ? "" : viewerUuid).trim().toLowerCase(Locale.ROOT);
+        if (msg != null && !viewer.isBlank()) {
+            extras.add("\"mentioned\":" + mentionTargetUuids(msg.body).contains(viewer));
+            boolean replyToMe = false;
+            if (msg.replyToId > 0L && host.groupChats() != null) {
+                GroupMessage target = host.groupChats().messageForUser(viewer, msg.replyToId);
+                replyToMe = target != null && viewer.equals(String.valueOf(target.senderUuid == null ? "" : target.senderUuid).trim().toLowerCase(Locale.ROOT));
+            }
+            extras.add("\"replyToMe\":" + replyToMe);
+        }
         String reactions = reactionSummaryJsonForKey(groupReactionMessageKey(msg), viewerUuid);
-        if ("[]".equals(reactions) || !base.endsWith("}")) return base;
-        return base.substring(0, base.length() - 1) + ",\"reactions\":" + reactions + "}";
+        if (!"[]".equals(reactions)) extras.add("\"reactions\":" + reactions);
+        if (extras.isEmpty()) return base;
+        return base.substring(0, base.length() - 1) + "," + String.join(",", extras) + "}";
     }
 
     private void notifyReactionAuthor(ChatMessage target, String actorUuid, String actorLabel, String reaction) {
@@ -7503,7 +7561,7 @@ public class WebChatServer {
         String gameId = stripControl(body.get("gameId"), 80).trim();
         String targetServerId = stripControl(body.get("targetServerId"), 64).trim();
         if (!targetServerId.isBlank() && !isLocalChatGameServer(targetServerId)) {
-            if (!"join".equals(action) && !"vote".equals(action) && !"apply".equals(action) && !"withdraw".equals(action)
+            if (!"join".equals(action) && !"cancel".equals(action) && !"vote".equals(action) && !"unvote".equals(action) && !"apply".equals(action) && !"withdraw".equals(action)
                     && !"status".equals(action) && !"snapshot".equals(action)) {
                 sendJson(ex, 403, "{\"ok\":false,\"error\":\"remote_game_manage_not_allowed\"}"); return;
             }
@@ -7525,11 +7583,15 @@ public class WebChatServer {
         ChatGameManager.Result result;
         if ("join".equals(action)) {
             result = joinChatGame(gameId, ctx.account.uuid, ctx.account.safeUsername(), host.displayNameForAccount(ctx.account));
+        } else if ("cancel".equals(action)) {
+            result = cancelChatGameParticipation(gameId, ctx.account.uuid);
         } else if ("vote".equals(action)) {
             List<Integer> selections = parsePollSelections(body.get("options"));
             result = selections.isEmpty()
                     ? voteChatGame(gameId, ctx.account.uuid, ctx.account.safeUsername(), host.displayNameForAccount(ctx.account), parsePositiveInt(body.get("option")))
                     : voteChatGameSelections(gameId, ctx.account.uuid, ctx.account.safeUsername(), host.displayNameForAccount(ctx.account), selections);
+        } else if ("unvote".equals(action)) {
+            result = cancelPollVote(gameId, ctx.account.uuid);
         } else if ("apply".equals(action)) {
             result = applyRecruitmentChatGame(gameId, ctx.account.uuid, ctx.account.safeUsername(), host.displayNameForAccount(ctx.account), stripControl(body.get("role"), 40));
         } else if ("withdraw".equals(action)) {
@@ -7547,7 +7609,8 @@ public class WebChatServer {
             if ("poll".equals(type)) {
                 boolean pollMultiSelect = Boolean.parseBoolean(String.valueOf(body.getOrDefault("pollMultiSelect", "false")));
                 int pollMaxSelections = Math.max(0, parsePositiveInt(body.get("pollMaxSelections")));
-                result = createPollChatGame(title, stripControl(body.get("pollOptions"), 1600), host.displayNameForAccount(ctx.account), relayAnnouncements, autoEndResponseCount, autoEndAt, pollMultiSelect, pollMaxSelections);
+                boolean pollAllowCancel = Boolean.parseBoolean(String.valueOf(body.getOrDefault("pollAllowCancel", "true")));
+                result = createPollChatGame(title, stripControl(body.get("pollOptions"), 1600), host.displayNameForAccount(ctx.account), relayAnnouncements, autoEndResponseCount, autoEndAt, pollMultiSelect, pollMaxSelections, pollAllowCancel);
             }
             else if ("recruitment".equals(type)) result = createRecruitmentChatGame(
                     title,
@@ -7657,6 +7720,9 @@ public class WebChatServer {
         if ("join".equals(action)) {
             if (gameId.isBlank() || remoteViewer.isBlank()) result = new ChatGameManager.Result(false, "invalid_user", null, false);
             else result = joinChatGame(gameId, remoteViewer, actorUsername, actorLabel);
+        } else if ("cancel".equals(action)) {
+            if (gameId.isBlank() || remoteViewer.isBlank()) result = new ChatGameManager.Result(false, "invalid_user", null, false);
+            else result = cancelChatGameParticipation(gameId, remoteViewer);
         } else if ("vote".equals(action)) {
             if (gameId.isBlank() || remoteViewer.isBlank()) result = new ChatGameManager.Result(false, "invalid_user", null, false);
             else {
@@ -7665,6 +7731,9 @@ public class WebChatServer {
                         ? voteChatGame(gameId, remoteViewer, actorUsername, actorLabel, parsePositiveInt(body.get("option")))
                         : voteChatGameSelections(gameId, remoteViewer, actorUsername, actorLabel, selections);
             }
+        } else if ("unvote".equals(action)) {
+            if (gameId.isBlank() || remoteViewer.isBlank()) result = new ChatGameManager.Result(false, "invalid_user", null, false);
+            else result = cancelPollVote(gameId, remoteViewer);
         } else if ("apply".equals(action)) {
             if (gameId.isBlank() || remoteViewer.isBlank()) result = new ChatGameManager.Result(false, "invalid_user", null, false);
             else result = applyRecruitmentChatGame(gameId, remoteViewer, actorUsername, actorLabel, stripControl(body.get("role"), 40));
@@ -7754,14 +7823,17 @@ public class WebChatServer {
         return result;
     }
     public ChatGameManager.Result createPollChatGame(String title, String pollOptions, String createdBy, boolean relayAnnouncements) {
-        return createPollChatGame(title, pollOptions, createdBy, relayAnnouncements, 0, 0L, false, 1);
+        return createPollChatGame(title, pollOptions, createdBy, relayAnnouncements, 0, 0L, false, 1, true);
     }
     public ChatGameManager.Result createPollChatGame(String title, String pollOptions, String createdBy, boolean relayAnnouncements, int autoEndResponseCount, long autoEndAt) {
-        return createPollChatGame(title, pollOptions, createdBy, relayAnnouncements, autoEndResponseCount, autoEndAt, false, 1);
+        return createPollChatGame(title, pollOptions, createdBy, relayAnnouncements, autoEndResponseCount, autoEndAt, false, 1, true);
     }
     public ChatGameManager.Result createPollChatGame(String title, String pollOptions, String createdBy, boolean relayAnnouncements, int autoEndResponseCount, long autoEndAt, boolean multiSelect, int maxSelections) {
+        return createPollChatGame(title, pollOptions, createdBy, relayAnnouncements, autoEndResponseCount, autoEndAt, multiSelect, maxSelections, true);
+    }
+    public ChatGameManager.Result createPollChatGame(String title, String pollOptions, String createdBy, boolean relayAnnouncements, int autoEndResponseCount, long autoEndAt, boolean multiSelect, int maxSelections, boolean allowCancel) {
         relayAnnouncements = chatGameRelayTopologyConfigured() && relayAnnouncements;
-        ChatGameManager.Result result = chatGames.createPoll(title, pollOptions, createdBy, relayAnnouncements, autoEndResponseCount, autoEndAt, multiSelect, maxSelections);
+        ChatGameManager.Result result = chatGames.createPoll(title, pollOptions, createdBy, relayAnnouncements, autoEndResponseCount, autoEndAt, multiSelect, maxSelections, allowCancel);
         if (result.changed()) {
             publishChatGameUpdate("create", result);
             announceChatGameCreated(result.game());
@@ -7803,6 +7875,18 @@ public class WebChatServer {
         }
         return result;
     }
+    public ChatGameManager.Result cancelChatGameParticipation(String uuid) {
+        ChatGameManager.Result result = chatGames.cancelParticipation(uuid);
+        if (result.changed()) publishChatGameUpdate("cancel", result);
+        return result;
+    }
+    public ChatGameManager.Result cancelChatGameParticipation(String gameId, String uuid) {
+        ChatGameManager.Result result = gameId == null || gameId.isBlank()
+                ? chatGames.cancelParticipation(uuid)
+                : chatGames.cancelParticipation(gameId, uuid);
+        if (result.changed()) publishChatGameUpdate("cancel", result);
+        return result;
+    }
     public ChatGameManager.Result voteChatGame(String gameId, String uuid, String username, String label, int option) {
         ChatGameManager.Result result = gameId == null || gameId.isBlank()
                 ? chatGames.vote(uuid, username, label, option)
@@ -7817,6 +7901,13 @@ public class WebChatServer {
             result = id.isBlank() ? new ChatGameManager.Result(false, "game_not_found", null, false) : chatGames.voteSelections(id, uuid, username, label, options);
         } else result = chatGames.voteSelections(gameId, uuid, username, label, options);
         return publishVoteResult(result);
+    }
+    public ChatGameManager.Result cancelPollVote(String gameId, String uuid) {
+        ChatGameManager.Result result = gameId == null || gameId.isBlank()
+                ? chatGames.cancelVote(uuid)
+                : chatGames.cancelVote(gameId, uuid);
+        if (result.changed()) publishChatGameUpdate("unvote", result);
+        return result;
     }
     private ChatGameManager.Result publishVoteResult(ChatGameManager.Result result) {
         if (result.changed()) {
@@ -11328,12 +11419,32 @@ public class WebChatServer {
         broadcastEvent("pins", "{\"ok\":true,\"pins\":[" + String.join(",", items) + "]}");
     }
 
+    private String personalBlockSenderId(ChatMessage msg) {
+        if (msg == null) return "";
+        String rawUuid = stripControl(msg.playerUuid, 96).trim().toLowerCase(Locale.ROOT);
+        if (rawUuid.isBlank()) return "";
+        RemotePlayerRef existing = RemotePlayerRef.parse(rawUuid);
+        if (existing != null) return existing.key;
+
+        String source = stripControl(msg.source, 32).trim().toLowerCase(Locale.ROOT);
+        if (!source.equals("game") && !source.equals("web")) return rawUuid;
+        String originServerId = RemotePlayerRef.normalizeServerId(stripControl(msg.originServerId, 64));
+        ConfigValues config = host.configValues();
+        String localServerId = RemotePlayerRef.normalizeServerId(config == null ? "" : config.serverRelayServerId);
+        boolean remoteOrigin = msg.relayHop > 0
+                || (!originServerId.isBlank() && (localServerId.isBlank() || !originServerId.equals(localServerId)));
+        if (!remoteOrigin || originServerId.isBlank()) return rawUuid;
+        String remoteKey = RemotePlayerRef.key(originServerId, rawUuid);
+        return remoteKey.isBlank() ? rawUuid : remoteKey;
+    }
+
     private void broadcast(ChatMessage msg) {
         if (msg == null) return;
+        String blockSenderId = personalBlockSenderId(msg);
         for (SseConnection client : sseHub.snapshot()) {
             try {
                 Account viewer = accountByUuid(client.accountUuid());
-                if (viewer != null && msg.playerUuid != null && !msg.playerUuid.isBlank() && userPreferences.isUserBlocked(viewer, msg.playerUuid)) continue;
+                if (viewer != null && !blockSenderId.isBlank() && userPreferences.isUserBlocked(viewer, blockSenderId)) continue;
                 client.sendRaw("event: chat\ndata: " + publicMessageJson(msg, client.accountUuid()) + "\n\n");
             } catch (IOException ignored) {
                 sseHub.remove(client);
@@ -11353,20 +11464,21 @@ public class WebChatServer {
         p.body = system ? String.valueOf(msg.message == null ? "" : msg.message) : notificationSender(msg.sender) + (msg.message == null || msg.message.isBlank() ? "" : ": " + msg.message);
         p.url = system ? "" : webPushNavigationUrlWithParams(Map.of("kwcMessage", String.valueOf(msg.id == null ? "" : msg.id)));
         p.tag = system ? "kwc-system" : "kwc-chat";
-        p.senderUuid = msg.playerUuid == null ? "" : msg.playerUuid;
+        String blockSenderId = personalBlockSenderId(msg);
+        p.senderUuid = blockSenderId;
         p.i18nKey = msg.i18nKey == null ? "" : msg.i18nKey;
         p.i18nArgs = msg.i18nArgs == null ? "" : msg.i18nArgs;
         p.systemKind = systemKindFor(msg);
         String replyTargetUuid = replyTargetUuidFor(msg);
         p.replyTargetUuid = replyTargetUuid;
         p.mentionTargetUuids = system ? Set.of() : mentionTargetUuids(msg.message);
-        if (system || msg.playerUuid == null || msg.playerUuid.isBlank()) {
+        if (system || blockSenderId.isBlank()) {
             webPush.sendToAll(p);
         } else {
             Set<String> recipients = new LinkedHashSet<>();
             for (Account account : storage.listAccounts()) {
                 if (account == null || account.uuid == null || account.uuid.isBlank()) continue;
-                if (userPreferences.isUserBlocked(account, msg.playerUuid)) continue;
+                if (userPreferences.isUserBlocked(account, blockSenderId)) continue;
                 recipients.add(account.uuid);
             }
             webPush.sendToUsers(recipients, p);
@@ -11434,14 +11546,15 @@ public class WebChatServer {
         ConfigValues c = host.configValues();
         if (c == null || !c.webPushEnabled || msg == null || targetUuid == null || targetUuid.isBlank()) return;
         Account targetAccount = accountByUuid(targetUuid);
-        if (targetAccount != null && msg.playerUuid != null && !msg.playerUuid.isBlank() && userPreferences.isUserBlocked(targetAccount, msg.playerUuid)) return;
+        String blockSenderId = personalBlockSenderId(msg);
+        if (targetAccount != null && !blockSenderId.isBlank() && userPreferences.isUserBlocked(targetAccount, blockSenderId)) return;
         WebPushManager.Payload p = new WebPushManager.Payload();
         p.type = "reply";
         p.title = notificationSender(msg.sender);
         p.body = msg.message == null ? "" : msg.message;
         p.url = webPushNavigationUrlWithParams(Map.of("kwcMessage", String.valueOf(msg.id == null ? "" : msg.id)));
         p.tag = "kwc-reply-" + targetUuid.replaceAll("[^A-Za-z0-9_-]", "");
-        p.senderUuid = msg.playerUuid == null ? "" : msg.playerUuid;
+        p.senderUuid = blockSenderId;
         p.replyTargetUuid = targetUuid;
         webPush.sendToUser(targetUuid, p);
     }
@@ -11489,6 +11602,16 @@ public class WebChatServer {
         p.tag = "kwc-group-" + roomId.replaceAll("[^A-Za-z0-9_-]", "");
         p.senderUuid = effectiveSenderUuid;
         p.groupRoomId = roomId;
+        if (message != null) {
+            p.mentionTargetUuids = mentionTargetUuids(message.body);
+            if (message.replyToId > 0L && host.groupChats() != null && !effectiveSenderUuid.isBlank()) {
+                GroupMessage replyTarget = host.groupChats().messageForUser(effectiveSenderUuid, message.replyToId);
+                if (replyTarget != null) {
+                    String targetUuid = String.valueOf(replyTarget.senderUuid == null ? "" : replyTarget.senderUuid).trim().toLowerCase(Locale.ROOT);
+                    if (!targetUuid.isBlank() && !targetUuid.equalsIgnoreCase(effectiveSenderUuid)) p.replyTargetUuid = targetUuid;
+                }
+            }
+        }
         webPush.sendToUsers(members, p);
     }
 
@@ -11688,6 +11811,7 @@ public class WebChatServer {
         payload.put("ok", true);
         payload.put("dmThreads", dmThreads);
         payload.put("groupRooms", groupRooms);
+        payload.put("publicChatExpiresAt", snapshot.publicChatExpiresAt);
         payload.put("serverTime", System.currentTimeMillis());
         return JsonUtil.obj(payload);
     }
@@ -11695,6 +11819,22 @@ public class WebChatServer {
     private void sendNotificationViewState(SseConnection client, String accountUuid) throws IOException {
         if (client == null) return;
         client.sendRaw("event: notification-view-state\ndata: " + notificationViewStateJson(accountUuid) + "\n\n");
+    }
+
+    private void broadcastNotificationInboxState(String accountUuid, Map<String,Object> inbox) {
+        String user = String.valueOf(accountUuid == null ? "" : accountUuid).trim().toLowerCase(Locale.ROOT);
+        if (user.isBlank()) return;
+        String json = JsonUtil.obj(Map.of("ok", true, "inbox", inbox == null ? Map.of() : inbox));
+        String data = "event: notification-inbox-state\ndata: " + json + "\n\n";
+        for (SseConnection client : sseHub.snapshot()) {
+            if (!user.equals(String.valueOf(client.accountUuid() == null ? "" : client.accountUuid()).trim().toLowerCase(Locale.ROOT))) continue;
+            try {
+                client.sendRaw(data);
+            } catch (IOException ex) {
+                sseHub.remove(client);
+                client.close();
+            }
+        }
     }
 
     private void broadcastNotificationViewState(String accountUuid) {

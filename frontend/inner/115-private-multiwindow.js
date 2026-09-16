@@ -10,6 +10,11 @@
     // when the iframe/page happens to have enough viewport space.
     const presentation = presentationCapabilities();
     return presentation.privateMultiWindowBase
+      // Smartphones and tablets must stay on the mobile single-pane path even
+      // when a large tablet viewport exceeds the desktop width/height gates.
+      // Their software keyboard changes visualViewport geometry, and detached
+      // private windows are intentionally a desktop-only presentation feature.
+      && !mobileKeyboardEnvironment()
       && window.innerWidth >= Number(state.privateMultiWindowMinWidth || 900)
       && window.innerHeight >= Number(state.privateMultiWindowMinHeight || 480);
   }
@@ -118,14 +123,14 @@
         policyOverride:state.groupPolicyOverride ? Object.assign({}, state.groupPolicyOverride) : null,
         pins:privateCloneMessages(state.groupPins), pinsCanPin:state.groupPinsCanPin === true,
         messages:privateCloneMessages(state.groupMessages), replyTarget:state.groupReplyTarget ? Object.assign({}, state.groupReplyTarget) : null,
-        messagesHasMore:state.groupMessagesHasMore === true
+        messagesHasMore:state.groupMessagesHasMore === true, messagesHasAfter:state.groupMessagesHasAfter === true
       };
     }
     return {
       threadId:String(state.dmActiveThreadId || ""), draftTarget:state.dmDraftTarget ? Object.assign({}, state.dmDraftTarget) : null,
       auditMode:state.dmAuditMode === true, auditThread:state.dmAuditThread ? Object.assign({}, state.dmAuditThread) : null,
       messages:privateCloneMessages(state.dmMessages), replyTarget:state.dmReplyTarget ? Object.assign({}, state.dmReplyTarget) : null,
-      messagesHasMore:state.dmMessagesHasMore === true
+      messagesHasMore:state.dmMessagesHasMore === true, messagesHasAfter:state.dmMessagesHasAfter === true
     };
   }
 
@@ -142,6 +147,7 @@
       state.groupMessages = privateCloneMessages(c.messages);
       state.groupReplyTarget = c.replyTarget ? Object.assign({}, c.replyTarget) : null;
       state.groupMessagesHasMore = c.messagesHasMore === true;
+      state.groupMessagesHasAfter = c.messagesHasAfter === true;
       return;
     }
     state.dmActiveThreadId = String(c.threadId || "");
@@ -151,6 +157,7 @@
     state.dmMessages = privateCloneMessages(c.messages);
     state.dmReplyTarget = c.replyTarget ? Object.assign({}, c.replyTarget) : null;
     state.dmMessagesHasMore = c.messagesHasMore === true;
+    state.dmMessagesHasAfter = c.messagesHasAfter === true;
   }
 
   function preparePrivateConversationSnapshot(section) {
@@ -447,10 +454,29 @@
     if (window.visualViewport) window.visualViewport.addEventListener("resize", syncSettled, {passive:true});
   }
 
-  // Mobile viewport guard. DM/group backdrops live on document.body, so a
-  // plain 100vh/100% can extend below the actually visible mobile viewport when
-  // browser chrome or the virtual keyboard changes height. Follow visualViewport
-  // directly and keep the composer inside the visible region.
+  // Mobile/single-pane DM/group surfaces must share the exact same final clipping
+  // surface as public chat, not merely the same outer #kwc-root. The public composer
+  // lives inside .kwc-panel, whose height/overflow contract is already physically
+  // verified to stay above the mobile software keyboard. Mounting private chat as a
+  // panel overlay makes DM/Group consume that identical live box. Desktop private
+  // multi-window stays detached under document.body.
+  function mountPrivateListSurface(wrap) {
+    if (!wrap) return document.body;
+    const root = document.getElementById("kwc-root");
+    const panel = root && (root.querySelector(":scope > .kwc-panel") || root.querySelector(".kwc-panel"));
+    if (panel && mobileKeyboardEnvironment() && !privateMultiWindowSupported()) {
+      wrap.classList.add("kwc-private-panel-mounted");
+      panel.appendChild(wrap);
+      return panel;
+    }
+    document.body.appendChild(wrap);
+    return document.body;
+  }
+
+  // The panel-mounted mobile path is authoritative. It deliberately avoids a second
+  // viewport calculation: public chat and private chat are bounded by the same
+  // .kwc-panel pixels. The remaining embedded/local branches are compatibility
+  // fallbacks for surfaces that cannot be panel-mounted.
   function installPrivateMobileViewportFit(wrap) {
     if (!wrap || wrap.dataset.kwcPrivateMobileViewportFit === "1") return;
     wrap.dataset.kwcPrivateMobileViewportFit = "1";
@@ -473,6 +499,23 @@
       if (modal.__kwcResizeZoneUpdate) modal.__kwcResizeZoneUpdate();
     };
 
+    const embeddedFrameOwnsVisibleGeometry = () => {
+      if (state.isStandalone || state.isPip) return false;
+      try { return !!(window.parent && window.parent !== window && window.frameElement); }
+      catch (_) { return false; }
+    };
+
+    const applyModalFill = () => {
+      modal.style.setProperty("position", "relative", "important");
+      modal.style.setProperty("left", "0", "important");
+      modal.style.setProperty("top", "0", "important");
+      modal.style.setProperty("width", "100%", "important");
+      modal.style.setProperty("height", "100%", "important");
+      modal.style.setProperty("max-width", "100%", "important");
+      modal.style.setProperty("max-height", "100%", "important");
+      modal.style.setProperty("margin", "0", "important");
+    };
+
     const sync = () => {
       if (!document.body.contains(wrap)) return;
       if (privateMultiWindowSupported()) {
@@ -484,48 +527,116 @@
         savedModalStyle = modal.getAttribute("style") || "";
         mobileActive = true;
       }
-      const viewport = window.visualViewport;
-      const width = Math.max(1, Math.round(Number(viewport && viewport.width) || Number(window.innerWidth) || document.documentElement.clientWidth || 1));
-      const height = Math.max(1, Math.round(Number(viewport && viewport.height) || Number(window.innerHeight) || document.documentElement.clientHeight || 1));
-      const left = Math.max(0, Math.round(Number(viewport && viewport.offsetLeft) || 0));
-      const top = Math.max(0, Math.round(Number(viewport && viewport.offsetTop) || 0));
       wrap.classList.add("kwc-private-mobile-viewport");
+
+      if (wrap.classList.contains("kwc-private-panel-mounted")) {
+        // Mobile DM/Group now lives inside the same .kwc-panel that contains the
+        // physically working public composer. The panel's own height + overflow
+        // clipping is therefore the sole authority while the keyboard is open.
+        wrap.style.setProperty("position", "absolute", "important");
+        wrap.style.setProperty("inset", "0", "important");
+        wrap.style.setProperty("left", "0", "important");
+        wrap.style.setProperty("top", "0", "important");
+        wrap.style.setProperty("right", "0", "important");
+        wrap.style.setProperty("bottom", "0", "important");
+        wrap.style.setProperty("width", "auto", "important");
+        wrap.style.setProperty("height", "auto", "important");
+        wrap.style.setProperty("max-width", "none", "important");
+        wrap.style.setProperty("max-height", "none", "important");
+        applyModalFill();
+        return;
+      }
+
+      if (embeddedFrameOwnsVisibleGeometry()) {
+        // The outer keyboard guard resizes/repositions the iframe to the parent
+        // visible viewport. Fill that live iframe box instead of copying a child
+        // VisualViewport pixel height that may still be stale during keyboard
+        // animation. Using top/bottom + left/right also avoids 100vh/100vw.
+        wrap.style.setProperty("position", "fixed", "important");
+        wrap.style.setProperty("inset", "0", "important");
+        wrap.style.setProperty("left", "0", "important");
+        wrap.style.setProperty("top", "0", "important");
+        wrap.style.setProperty("right", "0", "important");
+        wrap.style.setProperty("bottom", "0", "important");
+        wrap.style.setProperty("width", "auto", "important");
+        wrap.style.setProperty("height", "auto", "important");
+        wrap.style.setProperty("max-width", "none", "important");
+        wrap.style.setProperty("max-height", "none", "important");
+        applyModalFill();
+        return;
+      }
+
+      const visible = mobileVisibleViewportRect(window);
+      wrap.style.setProperty("position", "fixed", "important");
       wrap.style.setProperty("inset", "auto", "important");
-      wrap.style.setProperty("left", left + "px", "important");
-      wrap.style.setProperty("top", top + "px", "important");
+      wrap.style.setProperty("left", visible.left + "px", "important");
+      wrap.style.setProperty("top", visible.top + "px", "important");
       wrap.style.setProperty("right", "auto", "important");
       wrap.style.setProperty("bottom", "auto", "important");
-      wrap.style.setProperty("width", width + "px", "important");
-      wrap.style.setProperty("height", height + "px", "important");
-      wrap.style.setProperty("max-width", width + "px", "important");
-      wrap.style.setProperty("max-height", height + "px", "important");
-      modal.style.setProperty("position", "relative", "important");
-      modal.style.setProperty("left", "0", "important");
-      modal.style.setProperty("top", "0", "important");
-      modal.style.setProperty("width", "100%", "important");
-      modal.style.setProperty("height", "100%", "important");
-      modal.style.setProperty("max-width", "100%", "important");
-      modal.style.setProperty("max-height", "100%", "important");
-      modal.style.setProperty("margin", "0", "important");
+      wrap.style.setProperty("width", visible.width + "px", "important");
+      wrap.style.setProperty("height", visible.height + "px", "important");
+      wrap.style.setProperty("max-width", visible.width + "px", "important");
+      wrap.style.setProperty("max-height", visible.height + "px", "important");
+      applyModalFill();
     };
 
-    window.addEventListener("resize", sync, {passive:true});
-    window.addEventListener("orientationchange", sync, {passive:true});
+    const syncSettled = () => {
+      sync();
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(sync);
+      setTimeout(sync, 80);
+      setTimeout(sync, 260);
+    };
+
+    window.addEventListener("resize", syncSettled, {passive:true});
+    window.addEventListener("orientationchange", syncSettled, {passive:true});
     if (window.visualViewport) {
-      window.visualViewport.addEventListener("resize", sync, {passive:true});
+      window.visualViewport.addEventListener("resize", syncSettled, {passive:true});
       window.visualViewport.addEventListener("scroll", sync, {passive:true});
     }
+
+    const focusSync = event => {
+      if (!mobileKeyboardEnvironment()) return;
+      if (event && event.type === "focusin" && !mobileKeyboardEditable(event.target)) return;
+      syncSettled();
+    };
+    document.addEventListener("focusin", focusSync, true);
+    document.addEventListener("focusout", focusSync, true);
+
+    let parentViewportWindow = null;
+    try {
+      const parentWindow = window.parent;
+      if (embeddedFrameOwnsVisibleGeometry() && mobileKeyboardEnvironment() && parentWindow && parentWindow !== window) {
+        parentViewportWindow = parentWindow;
+        parentWindow.addEventListener("resize", syncSettled, {passive:true});
+        if (parentWindow.visualViewport) {
+          parentWindow.visualViewport.addEventListener("resize", syncSettled, {passive:true});
+          parentWindow.visualViewport.addEventListener("scroll", syncSettled, {passive:true});
+        }
+      }
+    } catch (_) {}
+
+    wrap.__kwcMobileViewportSync = syncSettled;
     wrap.__kwcMobileViewportCleanup = () => {
-      window.removeEventListener("resize", sync, {passive:true});
-      window.removeEventListener("orientationchange", sync, {passive:true});
+      window.removeEventListener("resize", syncSettled, {passive:true});
+      window.removeEventListener("orientationchange", syncSettled, {passive:true});
       if (window.visualViewport) {
-        window.visualViewport.removeEventListener("resize", sync, {passive:true});
+        window.visualViewport.removeEventListener("resize", syncSettled, {passive:true});
         window.visualViewport.removeEventListener("scroll", sync, {passive:true});
       }
+      document.removeEventListener("focusin", focusSync, true);
+      document.removeEventListener("focusout", focusSync, true);
+      if (parentViewportWindow) {
+        try {
+          parentViewportWindow.removeEventListener("resize", syncSettled, {passive:true});
+          if (parentViewportWindow.visualViewport) {
+            parentViewportWindow.visualViewport.removeEventListener("resize", syncSettled, {passive:true});
+            parentViewportWindow.visualViewport.removeEventListener("scroll", syncSettled, {passive:true});
+          }
+        } catch (_) {}
+      }
+      delete wrap.__kwcMobileViewportSync;
     };
-    sync();
-    setTimeout(sync, 80);
-    setTimeout(sync, 260);
+    syncSettled();
   }
 
   function syncPrivateConversationWindowTitle(type) {

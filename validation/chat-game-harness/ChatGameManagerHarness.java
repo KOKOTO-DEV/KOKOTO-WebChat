@@ -89,6 +89,37 @@ public final class ChatGameManagerHarness {
         try (var stream = Files.list(root.resolve("chat-games"))) { files = stream.filter(p -> p.getFileName().toString().endsWith(".properties")).count(); }
         check(files == 2, "deleted event properties file is removed while other history remains");
 
+        // 5.3.2 participation-cancellation coverage is isolated from the retained-list assertions above.
+        Path cancelRoot = Files.createTempDirectory("kwc-chat-game-cancel-");
+        ChatGameManager cancelGames = new ChatGameManager(cancelRoot);
+        ChatGameManager.Result cancellableFirst = cancelGames.create("firstcome", "Cancellable first", 99, 3, "admin");
+        String cancellableFirstId = String.valueOf(cancellableFirst.game().get("id"));
+        check(cancelGames.join(cancellableFirstId, "fc1", "first1", "First One").ok(), "first-come participant can join before capacity");
+        ChatGameManager.Result firstCancel = cancelGames.cancelParticipation(cancellableFirstId, "fc1");
+        check(firstCancel.ok() && firstCancel.changed() && Boolean.FALSE.equals(firstCancel.game().get("joined")), "open first-come participation can be cancelled");
+        check(((List<?>)firstCancel.game().get("participants")).isEmpty() && ((List<?>)firstCancel.game().get("winners")).isEmpty(), "first-come cancellation removes participant and provisional winner identity");
+        check(!cancelGames.cancelParticipation(cancellableFirstId, "fc1").ok() && "not_joined".equals(cancelGames.cancelParticipation(cancellableFirstId, "fc1").error()), "cancelling a missing participation is rejected");
+        cancelGames.join(cancellableFirstId, "fc1", "first1", "First One");
+        cancelGames.join(cancellableFirstId, "fc2", "first2", "First Two");
+        ChatGameManager.Result firstCompleted = cancelGames.join(cancellableFirstId, "fc3", "first3", "First Three");
+        check("completed".equals(firstCompleted.game().get("status")), "first-come still auto-completes when winner slots fill");
+        check(!cancelGames.cancelParticipation(cancellableFirstId, "fc1").ok(), "completed first-come participation cannot be cancelled");
+
+        ChatGameManager.Result cancellableLottery = cancelGames.create("lottery", "Cancellable lottery", 3, 1, "admin", false);
+        String cancellableLotteryId = String.valueOf(cancellableLottery.game().get("id"));
+        cancelGames.join(cancellableLotteryId, "lot1", "lottery1", "Lottery One");
+        cancelGames.join(cancellableLotteryId, "lot2", "lottery2", "Lottery Two");
+        ChatGameManager.Result lotteryReady = cancelGames.join(cancellableLotteryId, "lot3", "lottery3", "Lottery Three");
+        check("ready".equals(lotteryReady.game().get("status")), "full lottery reaches reversible ready state before draw");
+        ChatGameManager.Result lotteryCancel = cancelGames.cancelParticipation(cancellableLotteryId, "lot2");
+        check(lotteryCancel.ok() && "open".equals(lotteryCancel.game().get("status")), "lottery cancellation from ready reopens registration");
+        check(((List<?>)lotteryCancel.game().get("participants")).size() == 2 && Boolean.FALSE.equals(cancelGames.snapshot(cancellableLotteryId, "lot2").game().get("joined")), "lottery cancellation removes only the caller");
+        check(cancelGames.join(cancellableLotteryId, "lot4", "lottery4", "Lottery Four").ok(), "vacated lottery slot can be filled again");
+        check(cancelGames.draw(cancellableLotteryId).ok(), "lottery still draws normally after cancellation/refill");
+        check(!cancelGames.cancelParticipation(cancellableLotteryId, "lot1").ok(), "drawn lottery participation cannot be cancelled");
+        ChatGameManager cancelRestored = new ChatGameManager(cancelRoot);
+        check(Boolean.FALSE.equals(cancelRestored.snapshot(cancellableLotteryId, "lot2").game().get("joined")), "cancelled lottery participation remains absent after restart");
+
         // 5.3.1 poll + recruitment coverage is isolated so the legacy event-count assertions above stay stable.
         Path specialRoot = Files.createTempDirectory("kwc-chat-game-531-");
         ChatGameManager special = new ChatGameManager(specialRoot);
@@ -98,6 +129,12 @@ public final class ChatGameManagerHarness {
         check(special.vote(pollId, "p1", "player1", "Player One", 2).ok(), "poll vote accepted");
         check(Integer.valueOf(2).equals(special.snapshot(pollId, "p1").game().get("pollSelectedOption")), "viewer sees own selected option");
         check(special.vote(pollId, "p1", "player1", "Player One", 3).changed(), "poll vote may change while open");
+        check(Boolean.TRUE.equals(special.snapshot(pollId, "p1").game().get("pollAllowCancel")), "poll vote cancellation defaults on");
+        ChatGameManager.Result pollCancelled = special.cancelVote(pollId, "p1");
+        check(pollCancelled.ok() && pollCancelled.changed() && Integer.valueOf(0).equals(pollCancelled.game().get("voteCount")), "poll vote can be cancelled while open when enabled");
+        check(((List<?>)pollCancelled.game().get("pollSelectedOptions")).isEmpty(), "cancelled voter has no selected options");
+        check(!special.cancelVote(pollId, "p1").ok() && "not_voted".equals(special.cancelVote(pollId, "p1").error()), "cancelling a missing vote is rejected");
+        check(special.vote(pollId, "p1", "player1", "Player One", 3).ok(), "cancelled voter may vote again while poll remains open");
         check(Integer.valueOf(1).equals(special.snapshot(pollId, "").game().get("voteCount")), "changing a vote does not duplicate voter count");
         check(!special.vote(pollId, "p2", "player2", "Player Two", 9).ok(), "invalid poll option rejected");
         check(special.finish(pollId).ok(), "poll can be finalized");
@@ -115,6 +152,12 @@ public final class ChatGameManagerHarness {
         ChatGameManager.Result overLimit = special.vote(multiPollId, "mp1", "multi1", "Multi One", 3);
         check(!overLimit.ok() && "poll_selection_limit".equals(overLimit.error()), "multi-select maximum is enforced after de-duplication");
         check(Integer.valueOf(1).equals(special.snapshot(multiPollId, "").game().get("voteCount")), "multi-select response count remains unique-voter based");
+        ChatGameManager.Result lockedPoll = special.createPoll("Locked vote", "A|B", "admin", false, 0, 0L, false, 1, false);
+        check(lockedPoll.ok() && Boolean.FALSE.equals(lockedPoll.game().get("pollAllowCancel")), "poll cancellation policy can be disabled");
+        String lockedPollId = String.valueOf(lockedPoll.game().get("id"));
+        check(special.vote(lockedPollId, "lp1", "locked", "Locked", 1).ok(), "locked poll accepts votes");
+        ChatGameManager.Result lockedCancel = special.cancelVote(lockedPollId, "lp1");
+        check(!lockedCancel.ok() && "vote_cancel_unavailable".equals(lockedCancel.error()), "locked poll rejects vote cancellation");
 
         ChatGameManager.Result singleApplicationRecruitment = special.createRecruitment("Simple roles", "Role1|Role2|Role3", "admin", false);
         check(singleApplicationRecruitment.ok() && Integer.valueOf(3).equals(singleApplicationRecruitment.game().get("maxParticipants")), "recruitment roles without explicit capacity default to one slot each");
@@ -181,6 +224,7 @@ public final class ChatGameManagerHarness {
         ChatGameManager specialRestored = new ChatGameManager(specialRoot);
         check(Integer.valueOf(3).equals(specialRestored.snapshot(pollId, "p1").game().get("pollSelectedOption")), "poll vote persists across restart");
         check(((List<?>)specialRestored.snapshot(multiPollId, "mp1").game().get("pollSelectedOptions")).equals(List.of(1, 2)), "multi-select vote set persists across restart");
+        check(Boolean.FALSE.equals(specialRestored.snapshot(lockedPollId, "lp1").game().get("pollAllowCancel")), "disabled vote-cancel policy persists across restart");
         Map<String,Object> restoredSingle = specialRestored.snapshot(recruitmentId, "r2").game();
         check("single".equals(restoredSingle.get("recruitmentConfirmMode")) && "accepted".equals(applicationState(restoredSingle, "DPS")), "single-confirm applications and state persist across restart");
         Map<String,Object> restoredMulti = specialRestored.snapshot(multiRecruitmentId, "m1").game();

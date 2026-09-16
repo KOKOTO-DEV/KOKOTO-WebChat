@@ -148,19 +148,19 @@ function Consume-Log([object]$state) {
         } elseif ($state.Name -eq 'fabric') {
             if ($line -match '^\[KWC Fabric\] OK:\s*(.+?)\s*$') {
                 [void]$state.Completed.Add($matches[1])
-            } elseif ($line -match '^\[KWC Fabric\] ALL 16 TARGETS BUILT SUCCESSFULLY\.\s*$') {
+            } elseif ($line -match '^\[KWC Fabric\] ALL 17 TARGETS BUILT SUCCESSFULLY\.\s*$') {
                 $state.TerminalSuccess = $true
             }
         } elseif ($state.Name -eq 'neoforge') {
             if ($line -match '^\[KWC NeoForge\] OK:\s*(.+?)\s*$') {
                 [void]$state.Completed.Add($matches[1])
-            } elseif ($line -match '^\[KWC NeoForge\] ALL 12 TARGETS BUILT SUCCESSFULLY\.\s*$') {
+            } elseif ($line -match '^\[KWC NeoForge\] ALL 13 TARGETS BUILT SUCCESSFULLY\.\s*$') {
                 $state.TerminalSuccess = $true
             }
         } elseif ($state.Name -eq 'forge') {
             if ($line -match '^\[KWC Forge\] OK:\s*(?:Minecraft\s+)?(.+?)\s*$') {
                 [void]$state.Completed.Add($matches[1])
-            } elseif ($line -match '^\[KWC Forge\] ALL 16 TARGETS BUILT SUCCESSFULLY\.\s*$') {
+            } elseif ($line -match '^\[KWC Forge\] ALL 17 TARGETS BUILT SUCCESSFULLY\.\s*$') {
                 $state.TerminalSuccess = $true
             }
         }

@@ -37,6 +37,13 @@ check(server.includes("var out={dmThreadId:'',groupRoomId:'',publicChat:false};"
 check(server.includes("type!==\'test\'"), 'service-worker test push remains unsuppressed');
 check(server.includes('publicChat:target.publicChat===true'), 'service worker queries clients for public foreground state');
 check(server.includes("target.publicChat!==true"), 'service worker no longer rejects all non-private pushes before client query');
+check(notifications.includes('const replyToMe = message.replyToMe === true || messageRepliesToCurrentUser(message);'), 'group reply category bypass is resolved before burst suppression');
+check(notifications.includes('type: "reply", groupRoomId: roomId, groupMessageId: message.id || ""'), 'group reply notification targets exact group message');
+check(notifications.includes('const mention = !membershipEvent && messageMentionsCurrentUser(message);'), 'group mention category is resolved before burst suppression');
+check(notifications.includes('type: "mention", groupRoomId: roomId, groupMessageId: message.id || ""'), 'group mention notification targets exact group message');
+check(notifications.includes('const external = groupChatExternalBurstAllowed(roomId);'), 'ordinary group messages use room burst limiter');
+check(server.includes('p.mentionTargetUuids = mentionTargetUuids(message.body);'), 'group Web Push carries resolved mention targets');
+check(server.includes('p.replyTargetUuid = targetUuid;'), 'group Web Push carries resolved reply target');
 
 for (const rel of wrappers) {
   const text = read(rel);

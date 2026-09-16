@@ -950,18 +950,34 @@
       allowBottomStickDuringLock: true
     };
 
+    const adoptKeyboardLatestPosition = () => {
+      try {
+        if (typeof window.__kwcMobileKeyboardAdoptChatPosition === "function") window.__kwcMobileKeyboardAdoptChatPosition("public");
+      } catch (_) {}
+    };
+    const settleLatestAffordance = () => {
+      const latestBox = document.getElementById("kwc-messages");
+      if (!latestBox) return;
+      refreshScrollAffordances(latestBox);
+      adoptKeyboardLatestPosition();
+    };
+
     if (box) {
       renderVirtualMessages(options);
       // Latest button is an explicit jump. Render the current tail immediately,
       // then reload the real latest history page. This matters after reply-jump,
       // where state.messages may be a middle slice with unloaded newer records.
       stickToBottomStable(box);
-      refreshScrollAffordances(box);
+      settleLatestAffordance();
     } else {
       state.virtualPendingRenderOptions = options;
     }
 
     await loadHistory(false, {forceLatest: true, forceDuringScroll: true});
+    settleLatestAffordance();
+    requestAnimationFrame(settleLatestAffordance);
+    setTimeout(settleLatestAffordance, 80);
+    setTimeout(settleLatestAffordance, 260);
   }
 
   function assignMessageKey(msg) {
@@ -1040,6 +1056,10 @@
           if (index < 0) continue;
           const msg = state.messages[index];
           if (!msg) continue;
+          // display:none personal-block rows report zero geometry. Never overwrite a
+          // previously measured real height with the observer's synthetic 1px floor;
+          // that cached corruption makes unblock re-insertion collapse spacers/ranges.
+          if (el.classList.contains("kwc-personally-blocked") || isPersonallyBlockedMessage(msg)) continue;
           let marginBottom = 0;
           try { marginBottom = parseFloat(getComputedStyle(el).marginBottom || "0") || 0; } catch (_) {}
           let rect;
@@ -1079,7 +1099,10 @@
       });
     }
     state.virtualMessageResizeObserver.disconnect();
-    box.querySelectorAll(":scope > .kwc-msg").forEach(el => state.virtualMessageResizeObserver.observe(el));
+    box.querySelectorAll(":scope > .kwc-msg").forEach(el => {
+      if (el.classList.contains("kwc-personally-blocked")) return;
+      state.virtualMessageResizeObserver.observe(el);
+    });
   }
 
   function ensureVirtualSpacers(box) {
@@ -1480,6 +1503,7 @@
     for (const el of rendered) {
       const key = el.dataset.virtualKey;
       const msg = state.messages.find(m => m && m._kwcKey === key);
+      if (el.classList.contains("kwc-personally-blocked") || (msg && isPersonallyBlockedMessage(msg))) continue;
       const rect = el.getBoundingClientRect();
       const h = Math.max(1, Math.ceil(rect.height + parseFloat(getComputedStyle(el).marginBottom || "0")));
       if (msg) msg._kwcHeight = h;
@@ -1501,15 +1525,21 @@
     return Math.max(0, state.messages.length - 1);
   }
 
-  function captureScrollAnchor(box) {
+  function captureScrollAnchor(box, options = {}) {
     if (!box) return null;
     const viewport = box.getBoundingClientRect();
+    const excludedBlockId = normalizedPersonalBlockId(options.excludePersonalBlockId || "");
     const messages = Array.from(box.querySelectorAll(":scope > .kwc-msg"));
     for (const el of messages) {
+      if (el.classList.contains("kwc-personally-blocked")) continue;
+      const key = el.dataset && el.dataset.virtualKey;
+      if (!key) continue;
+      const index = messageIndexByVirtualKey(key);
+      const msg = index >= 0 ? state.messages[index] : null;
+      if (msg && isPersonallyBlockedMessage(msg)) continue;
+      if (excludedBlockId && msg && normalizedPersonalBlockId(messagePersonalBlockUuid(msg)) === excludedBlockId) continue;
       const rect = el.getBoundingClientRect();
       if (rect.bottom >= viewport.top + 1) {
-        const key = el.dataset && el.dataset.virtualKey;
-        if (!key) continue;
         return {
           key,
           offset: rect.top - viewport.top
@@ -1522,7 +1552,9 @@
   function restoreScrollAnchor(box, anchor, options = {}) {
     if (!box || !anchor || !anchor.key) return false;
     const el = box.querySelector(`:scope > .kwc-msg[data-virtual-key="${CSS.escape(anchor.key)}"]`);
-    if (!el) return false;
+    if (!el || el.classList.contains("kwc-personally-blocked")) return false;
+    const anchorIndex = messageIndexByVirtualKey(anchor.key);
+    if (anchorIndex >= 0 && isPersonallyBlockedMessage(state.messages[anchorIndex])) return false;
     const viewport = box.getBoundingClientRect();
     const rect = el.getBoundingClientRect();
     const desiredTop = viewport.top + Number(anchor.offset || 0);
@@ -1603,9 +1635,11 @@
     if (!box) return indices;
     const viewport = box.getBoundingClientRect();
     for (const el of box.querySelectorAll(":scope > .kwc-msg")) {
-      if (!el || !el.dataset) continue;
+      if (!el || !el.dataset || el.classList.contains("kwc-personally-blocked")) continue;
       const key = el.dataset.virtualKey;
       if (!key) continue;
+      const index = messageIndexByVirtualKey(key);
+      if (index >= 0 && isPersonallyBlockedMessage(state.messages[index])) continue;
       let rect;
       try {
         rect = el.getBoundingClientRect();
@@ -1616,7 +1650,6 @@
       // temporarily lag. Keep messages that are physically visible or close to
       // the viewport in the render range until the observer updates the height.
       if (!rectIntersectsViewport(rect, viewport, margin)) continue;
-      const index = messageIndexByVirtualKey(key);
       if (index >= 0) indices.add(index);
     }
     return indices;
@@ -1627,7 +1660,10 @@
     if (!box) return result;
     const viewport = box.getBoundingClientRect();
     for (const el of box.querySelectorAll(":scope > .kwc-msg")) {
-      if (!el || !el.dataset) continue;
+      if (!el || !el.dataset || el.classList.contains("kwc-personally-blocked")) continue;
+      const key = el.dataset.virtualKey;
+      const index = key ? messageIndexByVirtualKey(key) : -1;
+      if (index >= 0 && isPersonallyBlockedMessage(state.messages[index])) continue;
       let rect;
       try {
         rect = el.getBoundingClientRect();
@@ -1648,9 +1684,8 @@
       if (margin <= 0 && visibleHeight <= 0) continue;
       result.count++;
       result.totalHeight += Math.max(0, visibleHeight);
-      const key = el.dataset.virtualKey || "";
-      if (!result.firstKey) result.firstKey = key;
-      result.lastKey = key;
+      if (!result.firstKey) result.firstKey = key || "";
+      result.lastKey = key || "";
     }
     return result;
   }
@@ -1759,6 +1794,7 @@
       renderAllMessages(box);
       if (preserveBottomAfterRender) stickToBottomStable(box);
       else if (options.preserveScroll !== false) setScrollTopPreserved(box, prevScrollTop);
+      scheduleVisiblePublicNotificationRead();
       return;
     }
 
@@ -1932,6 +1968,7 @@
     // re-render a wider rescue range instead of waiting for another scroll.
     if (!options.latestJump) maybeScheduleBlankRescueRender(box, options);
     refreshScrollAffordances(box);
+    scheduleVisiblePublicNotificationRead();
   }
 
   function scheduleVirtualRender(options = {}) {

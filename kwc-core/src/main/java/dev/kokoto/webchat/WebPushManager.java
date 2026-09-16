@@ -98,6 +98,7 @@ public class WebPushManager {
         String userAgent = "";
         String deviceId = "";
         boolean notifyNormalChat;
+        int normalChatIdleMinutes = 30;
         boolean notifyDm;
         boolean notifyGroupChat;
         boolean notifyMentions;
@@ -118,6 +119,7 @@ public class WebPushManager {
         String userUuid = "";
         String deviceId = "";
         String clientId = "";
+        boolean publicChat;
         String dmThreadId = "";
         String groupRoomId = "";
         long updatedAt;
@@ -130,10 +132,12 @@ public class WebPushManager {
     public static class ActivePrivateViewSnapshot {
         public final Map<String, Long> dmThreadExpiresAt;
         public final Map<String, Long> groupRoomExpiresAt;
+        public final long publicChatExpiresAt;
 
-        ActivePrivateViewSnapshot(Map<String, Long> dmThreadExpiresAt, Map<String, Long> groupRoomExpiresAt) {
+        ActivePrivateViewSnapshot(Map<String, Long> dmThreadExpiresAt, Map<String, Long> groupRoomExpiresAt, long publicChatExpiresAt) {
             this.dmThreadExpiresAt = Collections.unmodifiableMap(new LinkedHashMap<>(dmThreadExpiresAt));
             this.groupRoomExpiresAt = Collections.unmodifiableMap(new LinkedHashMap<>(groupRoomExpiresAt));
+            this.publicChatExpiresAt = Math.max(0L, publicChatExpiresAt);
         }
     }
 
@@ -144,6 +148,9 @@ public class WebPushManager {
     private final SecureRandom random = new SecureRandom();
     private final Map<String, Long> keywordCooldownUntil = new ConcurrentHashMap<>();
     private final Map<String, ActiveView> activeViews = new ConcurrentHashMap<>();
+    private final Map<String, Long> lastPublicViewAt = new ConcurrentHashMap<>();
+    private final Set<String> publicIdleAlertSent = ConcurrentHashMap.newKeySet();
+    private final Map<String, Integer> groupBurstCounts = new ConcurrentHashMap<>();
     private static final long KEYWORD_PUSH_COOLDOWN_MILLIS = 60_000L;
     // Any signed-in KWC browser refreshes an active private-conversation view every
     // 4 seconds, independently of whether that browser itself subscribes to Push.
@@ -195,6 +202,7 @@ public class WebPushManager {
         s.deviceId = cleanDeviceId(body == null ? "" : body.get("deviceId"));
         ConfigValues c = host.config();
         s.notifyNormalChat = (c == null || c.webPushNotifyNormalChat) && readBool(body, "notifyNormalChat", c != null && c.webPushNotifyNormalChat);
+        s.normalChatIdleMinutes = readIdleMinutes(body == null ? null : body.get("normalChatIdleMinutes"), 30);
         s.notifyDm = (c == null || c.webPushNotifyDm) && readBool(body, "notifyDm", c == null || c.webPushNotifyDm);
         s.notifyGroupChat = (c == null || c.webPushNotifyGroupChat) && readBool(body, "notifyGroupChat", c == null || c.webPushNotifyGroupChat);
         s.notifyMentions = (c == null || c.webPushNotifyMentions) && readBool(body, "notifyMentions", c == null || c.webPushNotifyMentions);
@@ -232,6 +240,7 @@ public class WebPushManager {
         for (Subscription target : byEndpoint.values()) {
             if (target == null || target.userUuid == null || !user.equals(target.userUuid.trim().toLowerCase(Locale.ROOT))) continue;
             target.notifyNormalChat = allowed(c == null || c.webPushNotifyNormalChat, boolPref(prefs, "normalChat", target.notifyNormalChat));
+            target.normalChatIdleMinutes = intPref(prefs, "normalChatIdleMinutes", target.normalChatIdleMinutes);
             target.notifyDm = allowed(c == null || c.webPushNotifyDm, boolPref(prefs, "dm", target.notifyDm));
             target.notifyGroupChat = allowed(c == null || c.webPushNotifyGroupChat, boolPref(prefs, "groupChat", target.notifyGroupChat));
             target.notifyMentions = allowed(c == null || c.webPushNotifyMentions, boolPref(prefs, "mentions", target.notifyMentions));
@@ -257,9 +266,22 @@ public class WebPushManager {
         return Boolean.parseBoolean(String.valueOf(value));
     }
 
+    private static int intPref(Map<String,Object> prefs, String key, int fallback) {
+        Object value = prefs.get(key);
+        return readIdleMinutes(value == null ? null : String.valueOf(value), fallback);
+    }
+
+    private static int readIdleMinutes(String raw, int fallback) {
+        int value;
+        try { value = Integer.parseInt(String.valueOf(raw == null ? "" : raw).trim()); }
+        catch (Exception ignored) { return fallback; }
+        return value == 15 || value == 30 || value == 60 || value == 120 ? value : fallback;
+    }
+
     private void copyNotificationPreferences(Subscription source, Subscription target) {
         if (source == null || target == null) return;
         target.notifyNormalChat = source.notifyNormalChat;
+        target.normalChatIdleMinutes = source.normalChatIdleMinutes;
         target.notifyDm = source.notifyDm;
         target.notifyGroupChat = source.notifyGroupChat;
         target.notifyMentions = source.notifyMentions;
@@ -356,7 +378,7 @@ public class WebPushManager {
     // 브라우저 heartbeat가 보고한 현재 DM/group attention을 계정+device+client 단위 TTL 상태로 갱신한다. 이 상태는 Push subscription 존재 여부와 분리되어야 Push를 끈 PC가 같은 계정 휴대폰의 중복 알림도 억제할 수 있다.
     // Updates TTL-based DM/group attention keyed by account+device+client from browser heartbeats. It remains independent of Push subscription state so a PC with Push disabled can still suppress duplicate alerts on the same account’s phone.
     public void updateActiveView(Account account, String deviceId, String clientId, boolean active,
-                                 String dmThreadId, String groupRoomId) {
+                                 boolean publicChat, String dmThreadId, String groupRoomId) {
         if (account == null || account.uuid == null || account.uuid.isBlank()) return;
         String user = clean(account.uuid, 80).toLowerCase(Locale.ROOT);
         String device = cleanDeviceId(deviceId);
@@ -374,17 +396,25 @@ public class WebPushManager {
         }
         String dm = clean(dmThreadId, 160);
         String group = clean(groupRoomId, 160);
-        if (dm.isBlank() && group.isBlank()) {
+        boolean publicVisible = publicChat && dm.isBlank() && group.isBlank();
+        if (dm.isBlank() && group.isBlank() && !publicVisible) {
             activeViews.remove(key);
             return;
         }
+        long now = System.currentTimeMillis();
+        if (publicVisible) {
+            lastPublicViewAt.put(user, now);
+            publicIdleAlertSent.remove(user);
+        }
+        if (!group.isBlank()) groupBurstCounts.remove(groupBurstKey(user, group));
         ActiveView view = new ActiveView();
         view.userUuid = user;
         view.deviceId = device;
         view.clientId = client;
+        view.publicChat = publicVisible;
         view.dmThreadId = dm;
         view.groupRoomId = group;
-        view.updatedAt = System.currentTimeMillis();
+        view.updatedAt = now;
         activeViews.put(key, view);
         trimActiveViewsForDevice(user, device);
     }
@@ -393,7 +423,8 @@ public class WebPushManager {
         String user = clean(userUuid, 80).toLowerCase(Locale.ROOT);
         Map<String, Long> dm = new LinkedHashMap<>();
         Map<String, Long> group = new LinkedHashMap<>();
-        if (user.isBlank()) return new ActivePrivateViewSnapshot(dm, group);
+        long publicExpiresAt = 0L;
+        if (user.isBlank()) return new ActivePrivateViewSnapshot(dm, group, publicExpiresAt);
         long now = System.currentTimeMillis();
         for (Map.Entry<String, ActiveView> e : new ArrayList<>(activeViews.entrySet())) {
             ActiveView view = e.getValue();
@@ -410,8 +441,9 @@ public class WebPushManager {
             if (view.groupRoomId != null && !view.groupRoomId.isBlank()) {
                 group.merge(view.groupRoomId, expiresAt, Math::max);
             }
+            if (view.publicChat) publicExpiresAt = Math.max(publicExpiresAt, expiresAt);
         }
-        return new ActivePrivateViewSnapshot(dm, group);
+        return new ActivePrivateViewSnapshot(dm, group, publicExpiresAt);
     }
 
     public void clearActiveViews(Account account, String deviceId) {
@@ -539,6 +571,46 @@ public class WebPushManager {
         sendToUsers(all, payload);
     }
 
+    private String groupBurstKey(String userUuid, String roomId) {
+        return clean(userUuid, 80).toLowerCase(Locale.ROOT) + "|" + clean(roomId, 160);
+    }
+
+    private boolean isPriorityChatDelivery(Subscription s, Payload payload, String matchedKeyword) {
+        if (s == null || payload == null) return false;
+        if (matchedKeyword != null && !matchedKeyword.isBlank()) return true;
+        String type = clean(payload.type, 40).toLowerCase(Locale.ROOT);
+        if (!"chat".equals(type) && !"group".equals(type) && !"group-chat".equals(type)) return false;
+        String replyTarget = clean(payload.replyTargetUuid, 80).toLowerCase(Locale.ROOT);
+        if (!replyTarget.isBlank() && replyTarget.equals(clean(s.userUuid, 80).toLowerCase(Locale.ROOT)) && s.notifyReplies) return true;
+        if (payload.mentionTargetUuids != null && s.notifyMentions) {
+            for (String value : payload.mentionTargetUuids) {
+                if (value != null && value.equalsIgnoreCase(s.userUuid)) return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean consumePublicIdleSlot(Subscription s) {
+        if (s == null) return false;
+        String user = clean(s.userUuid, 80).toLowerCase(Locale.ROOT);
+        if (user.isBlank()) return false;
+        long now = System.currentTimeMillis();
+        long fallback = s.updatedAt > 0L ? s.updatedAt : now;
+        long lastViewed = lastPublicViewAt.getOrDefault(user, fallback);
+        long threshold = Math.max(15, s.normalChatIdleMinutes) * 60_000L;
+        if (now - lastViewed < threshold) return false;
+        return publicIdleAlertSent.add(user);
+    }
+
+    private boolean consumeGroupBurstSlot(String userUuid, String roomId) {
+        String key = groupBurstKey(userUuid, roomId);
+        if (key.endsWith("|")) return true;
+        int current = Math.max(0, groupBurstCounts.getOrDefault(key, 0));
+        if (current >= 3) return false;
+        groupBurstCounts.put(key, current + 1);
+        return true;
+    }
+
     // 수신 계정별 preference와 active-view 억제를 먼저 적용한 뒤 실제 endpoint 암호화/전송을 수행한다. 억제 판단을 send 이후로 미루면 이미 OS Push가 표시될 수 있다.
     // Applies account preferences and active-view suppression before encrypting/sending to endpoints. Suppression cannot be deferred until after send because the OS notification may already have been delivered.
     public void sendToUsers(Set<String> userUuids, Payload payload) {
@@ -561,10 +633,23 @@ public class WebPushManager {
             targets.add(s);
         }
         if (targets.isEmpty()) return;
+        Map<String, Boolean> publicIdleDecisions = new HashMap<>();
+        Map<String, Boolean> groupBurstDecisions = new HashMap<>();
         for (Subscription s : targets) {
             try {
                 String matchedKeyword = matchedKeyword(s, payload);
                 if (!matchedKeyword.isBlank() && keywordCooldownActive(s, payload, matchedKeyword)) continue;
+                String type = clean(payload.type, 40).toLowerCase(Locale.ROOT);
+                String userKey = clean(s.userUuid, 80).toLowerCase(Locale.ROOT);
+                if ("chat".equals(type) && !isPriorityChatDelivery(s, payload, matchedKeyword)) {
+                    boolean allowed = publicIdleDecisions.computeIfAbsent(userKey, key -> consumePublicIdleSlot(s));
+                    if (!allowed) continue;
+                }
+                if (("group".equals(type) || "group-chat".equals(type)) && !isPriorityChatDelivery(s, payload, matchedKeyword)) {
+                    String decisionKey = userKey + "|" + clean(payload.groupRoomId, 160);
+                    boolean allowed = groupBurstDecisions.computeIfAbsent(decisionKey, key -> consumeGroupBurstSlot(s.userUuid, payload.groupRoomId));
+                    if (!allowed) continue;
+                }
                 String json = payloadJson(s, payload, matchedKeyword);
                 sendOne(s, json, Math.max(30, c.webPushTtlSeconds));
                 if (!matchedKeyword.isBlank()) markKeywordCooldown(s, payload, matchedKeyword);
@@ -589,12 +674,18 @@ public class WebPushManager {
         if (c.webPushNotifyKeywords && s.notifyKeywords && !matchedKeyword(s, payload).isBlank()) return true;
         String replyTarget = payload.replyTargetUuid == null ? "" : payload.replyTargetUuid.trim().toLowerCase(Locale.ROOT);
         boolean isReplyTarget = !replyTarget.isBlank() && replyTarget.equalsIgnoreCase(s.userUuid);
-        boolean isMentionTarget = "chat".equals(type) && payload.mentionTargetUuids != null
+        boolean messageType = "chat".equals(type) || "group".equals(type) || "group-chat".equals(type);
+        boolean isMentionTarget = messageType && payload.mentionTargetUuids != null
                 && payload.mentionTargetUuids.stream().anyMatch(v -> v != null && v.equalsIgnoreCase(s.userUuid));
         if ("reply".equals(type)) {
             return c.webPushNotifyReplies && s.notifyReplies;
         }
-        if (isReplyTarget && c.webPushNotifyReplies && s.notifyReplies) return false;
+        if (isReplyTarget && c.webPushNotifyReplies && s.notifyReplies) {
+            // Public chat emits a dedicated reply payload to avoid duplicate Push,
+            // while group chat has only the group-message payload and must let the
+            // reply category bypass the room's ordinary burst suppression.
+            return "group".equals(type) || "group-chat".equals(type);
+        }
         if (isMentionTarget) {
             return c.webPushNotifyMentions && s.notifyMentions;
         }
@@ -1161,6 +1252,7 @@ public class WebPushManager {
                 s.deviceId = cleanDeviceId(m.get("deviceId"));
                 ConfigValues c = host.config();
                 s.notifyNormalChat = (c == null || c.webPushNotifyNormalChat) && readBool(m, "notifyNormalChat", c != null && c.webPushNotifyNormalChat);
+                s.normalChatIdleMinutes = readIdleMinutes(m.get("normalChatIdleMinutes"), 30);
                 s.notifyDm = (c == null || c.webPushNotifyDm) && readBool(m, "notifyDm", c == null || c.webPushNotifyDm);
                 s.notifyGroupChat = (c == null || c.webPushNotifyGroupChat) && readBool(m, "notifyGroupChat", c == null || c.webPushNotifyGroupChat);
                 s.notifyMentions = (c == null || c.webPushNotifyMentions) && readBool(m, "notifyMentions", c == null || c.webPushNotifyMentions);
@@ -1195,6 +1287,7 @@ public class WebPushManager {
                 m.put("userAgent", s.userAgent);
                 m.put("deviceId", s.deviceId);
                 m.put("notifyNormalChat", s.notifyNormalChat);
+                m.put("normalChatIdleMinutes", s.normalChatIdleMinutes);
                 m.put("notifyDm", s.notifyDm);
                 m.put("notifyGroupChat", s.notifyGroupChat);
                 m.put("notifyMentions", s.notifyMentions);

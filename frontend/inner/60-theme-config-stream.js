@@ -1072,6 +1072,7 @@
       const shouldLoadOlder = box.scrollTop <= preloadThreshold;
       const shouldLoadNewer = !!state.historyHasAfter && bottomGapPx(box) <= preloadThreshold;
       refreshScrollAffordances(box);
+      scheduleVisiblePublicNotificationRead();
       if (!programmaticScroll) {
         if (shouldLoadOlder) markHistoryEndTopUserIntent(box, "scroll-top");
         if (isAtHistoryBottomRequestZone(box)) {
@@ -1486,6 +1487,7 @@
       // the page recovers without requiring a manual browser refresh.
       await loadConfig();
       await loadEmojis({force: true, retryOnFailure: true});
+      if (authenticatedSession()) await loadNotificationInboxState();
       await loadHistory(false, {skipIfUnchanged: false});
     } catch (e) {
       console.warn("KOKOTO WebChat stream reconnect refresh failed", reason, e);
@@ -1565,6 +1567,11 @@
     es.addEventListener("notification-view-state", e => {
       markStreamActivity();
       try { applyAccountNotificationViewState(JSON.parse(e.data || "{}")); } catch (_) {}
+    });
+    es.addEventListener("notification-inbox-state", e => {
+      markStreamActivity();
+      try { applyNotificationInboxState(JSON.parse(e.data || "{}")); } catch (_) {}
+      publishStandalonePipStream("notification-inbox-state", e.data || "");
     });
     es.addEventListener("typing-config", () => {
       markStreamActivity();

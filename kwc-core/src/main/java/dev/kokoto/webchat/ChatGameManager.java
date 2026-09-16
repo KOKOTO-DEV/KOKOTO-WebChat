@@ -61,6 +61,7 @@ public final class ChatGameManager {
         // several distinct option indexes, optionally capped by pollMaxSelections.
         boolean pollMultiSelect;
         int pollMaxSelections = 1; // 0 = unlimited, only meaningful when pollMultiSelect=true
+        boolean pollAllowCancel = true;
         final List<String> pollOptions = new ArrayList<>();
         final LinkedHashMap<String,LinkedHashSet<Integer>> pollVotes = new LinkedHashMap<>();
 
@@ -129,14 +130,18 @@ public final class ChatGameManager {
     }
 
     public synchronized Result createPoll(String title, String rawOptions, String createdBy, boolean relayAnnouncements) {
-        return createPoll(title, rawOptions, createdBy, relayAnnouncements, 0, 0L, false, 1);
+        return createPoll(title, rawOptions, createdBy, relayAnnouncements, 0, 0L, false, 1, true);
     }
 
     public synchronized Result createPoll(String title, String rawOptions, String createdBy, boolean relayAnnouncements, int autoEndResponseCount, long autoEndAt) {
-        return createPoll(title, rawOptions, createdBy, relayAnnouncements, autoEndResponseCount, autoEndAt, false, 1);
+        return createPoll(title, rawOptions, createdBy, relayAnnouncements, autoEndResponseCount, autoEndAt, false, 1, true);
     }
 
     public synchronized Result createPoll(String title, String rawOptions, String createdBy, boolean relayAnnouncements, int autoEndResponseCount, long autoEndAt, boolean multiSelect, int maxSelections) {
+        return createPoll(title, rawOptions, createdBy, relayAnnouncements, autoEndResponseCount, autoEndAt, multiSelect, maxSelections, true);
+    }
+
+    public synchronized Result createPoll(String title, String rawOptions, String createdBy, boolean relayAnnouncements, int autoEndResponseCount, long autoEndAt, boolean multiSelect, int maxSelections, boolean allowCancel) {
         title = plain(title);
         if (!validTitle(title)) return fail("invalid_title", "");
         if (autoEndResponseCount < 0 || autoEndResponseCount > 500) return fail("invalid_auto_end_count", "");
@@ -149,6 +154,7 @@ public final class ChatGameManager {
         next.pollOptions.addAll(options);
         next.pollMultiSelect = multiSelect;
         next.pollMaxSelections = multiSelect ? maxSelections : 1;
+        next.pollAllowCancel = allowCancel;
         // Polls intentionally have no participant capacity or winner count.
         next.maxParticipants = 0;
         next.winnerCount = 0;
@@ -214,6 +220,30 @@ public final class ChatGameManager {
         return changed(game, uuid);
     }
 
+    /** Cancels the caller's first-come/lottery participation while registration is still reversible. */
+    public synchronized Result cancelParticipation(String uuid) {
+        Game game = defaultCancellableParticipationGame(uuid);
+        return game == null ? fail("game_not_found", uuid) : cancelParticipation(game.id, uuid);
+    }
+
+    public synchronized Result cancelParticipation(String gameId, String uuid) {
+        Game game = games.get(clean(gameId));
+        uuid = userKey(uuid);
+        if (game == null) return fail("game_not_found", uuid);
+        if (!game.type.equals("firstcome") && !game.type.equals("lottery")) return fail(game, "participation_cancel_unavailable", uuid);
+        boolean reversible = game.status.equals("open") || (game.type.equals("lottery") && game.status.equals("ready"));
+        if (!reversible) return fail(game, "game_not_open", uuid);
+        if (!game.participants.containsKey(uuid)) return fail(game, "not_joined", uuid);
+        game.participants.remove(uuid);
+        game.participantUsernames.remove(uuid);
+        game.winners.removeIf(uuid::equals);
+        // Lottery uses READY only as a reversible full-registration state before drawing.
+        // Once a participant cancels, reopen the event so the vacant slot can be filled.
+        if (game.type.equals("lottery") && game.status.equals("ready") && game.participants.size() < game.maxParticipants) game.status = "open";
+        save(game);
+        return changed(game, uuid);
+    }
+
     public synchronized Result vote(String uuid, String username, String label, int optionIndex) {
         Game game = defaultOpenGameOfType("poll");
         return game == null ? fail("game_not_found", uuid) : vote(game.id, uuid, username, label, optionIndex);
@@ -267,6 +297,26 @@ public final class ChatGameManager {
         putIdentity(game, uuid, username, label);
         game.pollVotes.put(uuid, next);
         applyCountAutomaticEnd(game);
+        save(game);
+        return changed(game, uuid);
+    }
+
+    public synchronized Result cancelVote(String uuid) {
+        Game game = defaultOpenGameOfType("poll");
+        return game == null ? fail("game_not_found", uuid) : cancelVote(game.id, uuid);
+    }
+
+    public synchronized Result cancelVote(String gameId, String uuid) {
+        Game game = games.get(clean(gameId));
+        uuid = userKey(uuid);
+        if (game == null) return fail("game_not_found", uuid);
+        if (!game.type.equals("poll")) return fail(game, "not_poll", uuid);
+        if (!game.status.equals("open")) return fail(game, "game_not_open", uuid);
+        if (!game.pollAllowCancel) return fail(game, "vote_cancel_unavailable", uuid);
+        if (!game.pollVotes.containsKey(uuid)) return fail(game, "not_voted", uuid);
+        game.pollVotes.remove(uuid);
+        game.participants.remove(uuid);
+        game.participantUsernames.remove(uuid);
         save(game);
         return changed(game, uuid);
     }
@@ -649,6 +699,18 @@ public final class ChatGameManager {
         return games.values().stream().max(Comparator.comparingLong(g -> g.createdAt)).orElse(null);
     }
 
+    private Game defaultCancellableParticipationGame(String uuid) {
+        String user = userKey(uuid);
+        List<Game> ordered = new ArrayList<>(games.values());
+        Collections.reverse(ordered);
+        for (Game game : ordered) {
+            if (!(game.type.equals("firstcome") || game.type.equals("lottery"))) continue;
+            boolean reversible = game.status.equals("open") || (game.type.equals("lottery") && game.status.equals("ready"));
+            if (reversible && game.participants.containsKey(user)) return game;
+        }
+        return null;
+    }
+
     private Game defaultJoinableGame() {
         return games.values().stream().filter(g -> "open".equals(g.status) && ("firstcome".equals(g.type) || "lottery".equals(g.type)))
                 .max(Comparator.comparingLong(g -> g.createdAt)).orElse(null);
@@ -730,6 +792,7 @@ public final class ChatGameManager {
             out.put("pollSelectedOption", selected.isEmpty() ? 0 : selected.get(0)); // 5.3.1 compatibility
             out.put("pollMultiSelect", game.pollMultiSelect);
             out.put("pollMaxSelections", game.pollMaxSelections);
+            out.put("pollAllowCancel", game.pollAllowCancel);
             out.put("voteCount", game.pollVotes.size());
         }
 
@@ -827,6 +890,7 @@ public final class ChatGameManager {
         if (game.type.equals("poll")) {
             p.setProperty("pollMultiSelect", String.valueOf(game.pollMultiSelect));
             p.setProperty("pollMaxSelections", String.valueOf(game.pollMaxSelections));
+            p.setProperty("pollAllowCancel", String.valueOf(game.pollAllowCancel));
         }
         if (!game.pollVotes.isEmpty()) p.setProperty("pollVotesV2", encodeIntSetMap(game.pollVotes));
         if (!game.recruitmentRoles.isEmpty()) p.setProperty("recruitmentRoles", encodeIntMap(game.recruitmentRoles));
@@ -881,6 +945,7 @@ public final class ChatGameManager {
                 decodeStringList(p.getProperty("pollOptions", ""), loaded.pollOptions);
                 loaded.pollMultiSelect = Boolean.parseBoolean(p.getProperty("pollMultiSelect", "false"));
                 loaded.pollMaxSelections = loaded.pollMultiSelect ? Math.max(0, integer(p.getProperty("pollMaxSelections"), 0)) : 1;
+                loaded.pollAllowCancel = Boolean.parseBoolean(p.getProperty("pollAllowCancel", "true"));
                 if (!p.getProperty("pollVotesV2", "").isBlank()) decodeIntSetMap(p.getProperty("pollVotesV2", ""), loaded.pollVotes);
                 else {
                     LinkedHashMap<String,Integer> legacyVotes = new LinkedHashMap<>();

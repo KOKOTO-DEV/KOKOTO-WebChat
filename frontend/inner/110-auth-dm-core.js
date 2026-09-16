@@ -380,7 +380,31 @@
 
   function messagePersonalBlockUuid(message) {
     if (!message || typeof message !== "object") return "";
-    return String(message.senderUuid || message.playerUuid || message.uuid || message.actorUuid || "").trim();
+    const raw = String(message.senderUuid || message.playerUuid || message.uuid || message.actorUuid || "").trim();
+    if (!raw) return "";
+    const normalized = normalizedPersonalBlockId(raw);
+    // Relay DM/group payloads already use the server-scoped remote~server~uuid key.
+    if (normalized.startsWith("remote~")) return normalized;
+
+    // Public Relay messages intentionally keep the player's real UUID in playerUuid and
+    // carry the owning server separately in originServerId. Profile/block management,
+    // however, stores remote users under RemotePlayerRef.key(server, uuid). Reconstruct
+    // that same canonical key here so a block made from a remote profile also hides
+    // current/history public messages from that remote server.
+    const originServerId = String(message.originServerId || "").trim();
+    const source = String(message.source || "").trim().toLowerCase();
+    const playerUuid = String(message.playerUuid || "").trim().toLowerCase();
+    if (originServerId && playerUuid && (source === "game" || source === "web") && !playerUuid.includes("~") && !playerUuid.includes(":")) {
+      const localServerId = String(state.config && state.config.serverRelayServerId || "").trim();
+      const remoteOrigin = Number(message.relayHop || 0) > 0 || !localServerId || originServerId.toLowerCase() !== localServerId.toLowerCase();
+      if (remoteOrigin) {
+        let serverId = originServerId.toLowerCase().replace(/[^a-z0-9._-]/g, "-");
+        while (serverId.includes("--")) serverId = serverId.replace(/--/g, "-");
+        serverId = serverId.replace(/^-+|-+$/g, "").slice(0, 64);
+        if (serverId) return normalizedPersonalBlockId(`remote~${serverId}~${playerUuid}`);
+      }
+    }
+    return normalized;
   }
 
   function isPersonallyBlockedMessage(message) {
@@ -396,8 +420,16 @@
     try {
       const res = await api("/preferences/blocked-users", {timeoutMs: 8000});
       const items = Array.isArray(res && res.blockedUsers) ? res.blockedUsers : [];
-      state.blockedUsers = items;
-      state.blockedUserUuids = Array.from(new Set(items.map(item => normalizedPersonalBlockId(item && item.uuid)).filter(Boolean)));
+      // Block-management labels are plain UI text, not chat sender rendering. Normalize
+      // escaped/entity Minecraft legacy sequences as a client-side safety net for old
+      // servers, cached responses, or previously persisted decorated nicknames.
+      state.blockedUsers = items.map(item => ({
+        ...(item || {}),
+        username: plainLegacyText(item && item.username),
+        displayName: plainLegacyText(item && item.displayName),
+        label: plainLegacyText(item && (item.label || item.displayName || item.username))
+      }));
+      state.blockedUserUuids = Array.from(new Set(state.blockedUsers.map(item => normalizedPersonalBlockId(item && item.uuid)).filter(Boolean)));
       purgePersonallyBlockedTypingEntries();
       return items;
     } catch (_) { return state.blockedUsers || []; }
@@ -410,6 +442,15 @@
     try {
       const res = await api("/preferences/blocked-users", {method:"POST", body:JSON.stringify({uuid:id, blocked:blocked === true})});
       if (!res || res.ok === false) throw new Error(res && res.error || "block_failed");
+
+      // Capture the public viewport before changing the personal-block state. Capturing
+      // afterwards can select a row that is about to disappear (block) or a still-hidden
+      // row whose state has already changed (unblock), which destabilizes virtual scroll.
+      const publicBox = document.getElementById("kwc-messages");
+      const keepBottom = !!(publicBox && isAutoFollowBottom(publicBox) && !state.historyHasAfter);
+      const publicAnchor = keepBottom ? null : captureScrollAnchor(publicBox, {
+        excludePersonalBlockId: blocked === true ? normalized : ""
+      });
 
       // Apply the successful server write to every currently rendered surface immediately.
       // A verification GET still follows, but the user must not need a page reload to see the block.
@@ -425,9 +466,6 @@
       }
 
       purgePersonallyBlockedTypingEntries();
-      const publicBox = document.getElementById("kwc-messages");
-      const keepBottom = !!(publicBox && isAutoFollowBottom(publicBox) && !state.historyHasAfter);
-      const publicAnchor = keepBottom ? null : captureScrollAnchor(publicBox);
       renderVirtualMessages({
         stickToBottom: keepBottom,
         preserveScroll: !keepBottom,
@@ -473,7 +511,7 @@
     }
     box.innerHTML = items.map(item => {
       const uuid = String(item && item.uuid || "");
-      const label = String(item && (item.label || item.displayName || item.username) || uuid);
+      const label = plainLegacyText(String(item && (item.label || item.displayName || item.username) || uuid)).trim() || uuid;
       return `<div class="kwc-pref-blocked-user"><span>${esc(label)}</span><button type="button" class="kwc-button" data-kwc-unblock-user="${esc(uuid)}">${esc(t("presence.unblockUser", "Unblock"))}</button></div>`;
     }).join("");
     box.querySelectorAll("[data-kwc-unblock-user]").forEach(button => {

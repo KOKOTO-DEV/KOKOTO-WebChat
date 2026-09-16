@@ -6,11 +6,11 @@
 
 [PNG](docs/assets/architecture-5.3.0.png) · [SVG](docs/assets/architecture-5.3.0.svg)
 
-> ビジュアル資料、アニメーションフロー、編集可能な図の source、参照規格一覧は `docs/assets/`、`docs/en/VISUAL_DOCUMENTATION.md`、`docs/en/REFERENCES.md` に含まれています。
+> ビジュアル資料、アニメーションフロー、編集可能な図の source、参照規格一覧は `docs/assets/`、`docs/en/17-reference.md`、`docs/en/17-reference.md` に含まれています。
 
 ## 5.3.2 リリース
 
-5.3.2 は Relay Protocol 2.2 と config schema 5.3.0 を維持したまま、5.3.1 の Event/UI 動作を改善します。Poll は重複集計のない single/multi-select と voter ごとの選択上限をサポートします。Recruitment は operator 定義の role 名を使い、定員省略時は1人、複数 role 応募は既定で禁止し必要に応じて許可でき、single-confirm / multi-confirm policy を独立して選択できます。Android/iOS の public/DM/Group attachment と管理者 multi-emoji upload は逐次転送前に picker file を snapshot し、mobile map add-on は software keyboard を閉じた後に keyboard 前の frame geometry を正確に復元します。最小化 public chat は drag を許可しつつ最小化座標を保存せず、通常位置と scroll anchor を復元し、resize hitbox は無効のままです。personal block は public/DM/Group typing と public history layout に即時反映され、account 保存 emoji Favorites は通常の config/SSE refresh や一時的な read failure で空になりません。DM/Group cleanup-preview counter は削除しますが、実際の retention/lock/cleanup/exclusion は維持します。PC map add-on + PiP、PC Standalone + PiP、mobile map add-on、mobile Standalone は同じ canonical feature/config/state path を使用し、mobile PiP は supported matrix に含めません。
+5.3.2 は Relay Protocol 2.2 と config schema 5.3.0 を維持したまま、5.3.1 の Event/UI 動作を改善します。Poll は重複集計のない single/multi-select と voter ごとの選択上限をサポートします。Recruitment は operator 定義の role 名を使い、定員省略時は1人、複数 role 応募は既定で禁止し必要に応じて許可でき、single-confirm / multi-confirm policy を独立して選択できます。Android/iOS の public/DM/Group attachment と管理者 multi-emoji upload は逐次転送前に picker file を snapshot し、public chat は `VisualViewport`、`innerHeight`、document viewport の変化が一致しない mobile browser 向けの visible-viewport 補正を維持します。スマートフォン/タブレットの single-pane DM/Group は detached body backdrop や `#kwc-root` の sibling overlay ではなく、public composer が実際に入っている同じ `.kwc-panel` 内の overlay として mount され、private composer も public chat と完全に同じ実際の visible panel 境界に制約されます。map add-on は入力終了後に keyboard 前の frame geometry を正確に復元します。最小化 public chat は drag を許可しつつ最小化座標を保存せず、通常位置と scroll anchor を復元し、resize hitbox は無効のままです。personal block は public/DM/Group typing と public history layout に即時反映され、Relay user も origin server + UUID identity で同じ block policy を受けます。account 保存 emoji Favorites は通常の config/SSE refresh や一時的な read failure で空になりません。account 共通の通知 inbox は未読/既読行を明確に区別し、inbox や room を開くだけでは通知を消費しません。既定 ON の **対象メッセージを読んだら通知一覧からその通知を削除** により、実際に表示した target message に対応する通知だけを削除し、この既定 ON オプションは一般の Chat 設定ではなく通知 inbox 下部に表示され、無効にするとその行を **既読** として残します。DM/Group の history 閲覧も public chat と同じ **最新メッセージへ移動** control と共通の history-end 案内を使い、過去の search result へ移動した後も latest page へ正しく戻れます。DM/Group cleanup-preview counter は削除しますが、実際の retention/lock/cleanup/exclusion は維持します。PC map add-on + PiP、PC Standalone + PiP、mobile map add-on、mobile Standalone は同じ canonical feature/config/state path を使用し、mobile PiP は supported matrix に含めません。
 
 
 ## 5.3.0 リリース
@@ -37,17 +37,17 @@
 
 5.2.0 以降、updater は canonical Modrinth `kokoto-webchat` project のみを照会します。旧 BMWC project URL は実際の update source または現在の配布先として使用しません。
 
-Bukkit/Paper/Spigot では BlueMap、squaremap、Dynmap、Pl3xMap、LiveAtlas、uNmINeD、Minecraft Overviewer、または standalone WebChat を利用できます。Fabric 1.18.2〜26.2、NeoForge 1.20.2〜26.2、Forge 1.18.2〜26.2 の exact-target build は共通 core/standalone frontend を使用し、squaremap、Dynmap、LiveAtlas、uNmINeD、Overviewer の filesystem adapter に対応します。Pl3xMap filesystem adapter は Fabric でも利用でき、BlueMapAPI 連携は対応する Fabric/NeoForge と Forge 26.1.2/26.2 target で利用できます。
+Bukkit/Paper/Spigot では BlueMap、squaremap、Dynmap、Pl3xMap、LiveAtlas、uNmINeD、Minecraft Overviewer、または standalone WebChat を利用できます。Fabric 1.18.2〜26.3、NeoForge 1.20.2〜26.3、Forge 1.18.2〜26.2 の exact-target build は共通 core/standalone frontend を使用し、squaremap、Dynmap、LiveAtlas、uNmINeD、Overviewer の filesystem adapter に対応します。Pl3xMap filesystem adapter は Fabric でも利用でき、BlueMapAPI 連携は対応する Fabric/NeoForge 26.1.2/26.2/26.3 と Forge 26.1.2/26.2 target で利用できます。
 
 ## 主な機能
 
 - ログインユーザーごとに複数の表示 UI プロファイルをアカウントへ保存（既定 5、管理者が変更可能）。KWC サーバー間移動用の厳格な JSON import/export に対応
-- ログインユーザーのキーワード/通知種別をアカウント単位で同期し、ウィンドウ状態と Web Push endpoint は端末ローカルのまま保持。同じアカウントの KWC 画面のどれかが正確な DM/グループ会話を実際に閲覧中なら、その会話のブラウザー通知・ブラウザーローカル通知 inbox・Web Push をアカウント全体で抑止
+- ログインユーザーのキーワード/通知種別をアカウント単位で同期し、ウィンドウ状態と Web Push endpoint は端末ローカルのまま保持。同じアカウントの KWC 画面のどれかが正確な DM/グループ会話を実際に閲覧中なら、その会話のブラウザー通知・アカウント共通通知 inbox・Web Push をアカウント全体で抑止
 - KWC が検出・mention・重複除去を担当し、Web Admin で DiscordSRV の logical channel を選択する管理者専用 Discord キーワード通知
 - 公開/グループ、任意の DM に共通適用できる Unicode 対応コンテンツフィルター: block/mask/replace、N:1・1:N・N:N 置換、compact/interleave 回避検出
 - UTF-8 `filter-lists/*.txt` の一括フィルター単語リスト（リストごとにブロック/フィルタリングを選択）とカスタム block/mask/replace ルール。Web Admin から TXT の取込・編集・有効/無効・削除が可能
 - Web Admin の **Filter/Settings** とゲーム内 `/kchat filter` / `/kchat settings` 運用コマンド
-- カスタムルールの作成方法と Block/Mask/Replace の例: [`docs/ja/CONFIGURATION.md`](docs/ja/CONFIGURATION.md#カスタムフィルターの簡単な使い方)
+- カスタムルールの作成方法と Block/Mask/Replace の例: [`docs/ja/17-reference.md`](docs/ja/17-reference.md)
 - セッション期間変更時、既存 USER/MODERATOR または ADMIN セッションを作成時刻基準で再計算し、`0` は無期限
 - `upload.filename-mode: original` で新規アップロードの安全な Unicode 元ファイル名を保持し、同名を上書きせず番号付け
 - BlueMap / squaremap / Dynmap / Pl3xMap / LiveAtlas / uNmINeD / Overviewer 内チャットパネル、または standalone Web チャットページ
@@ -70,8 +70,8 @@ Bukkit/Paper/Spigot では BlueMap、squaremap、Dynmap、Pl3xMap、LiveAtlas、
 
 ## 連携プラグイン
 
-- [**ImageEmojis-Bero**](https://github.com/KOKOTO-DEV/ImageEmojis-Bero) — Bukkit/Paper 系で `plugins/KOKOTO-WebChat/emojis` を共有し、Web/history/relay は canonical token、game は ImageEmojis glyph を利用できます。`serverIp` + `webServerPort` の resource-pack HTTP service は Minecraft client から到達可能である必要があります。詳細: [`docs/ja/IMAGEEMOJIS_BERO_1_9_0.md`](docs/ja/IMAGEEMOJIS_BERO_1_9_0.md)。一般運用は [upstream ImageEmojis](https://github.com/MrQuackDuck/ImageEmojis)。
-- [**SimpleNicks-Bero**](https://github.com/KOKOTO-DEV/SimpleNicks-Bero) — `player-display.mode: "display-name"` で Bukkit display name を表示し、実 linked username/UUID identity は別に保持します。詳細: [`docs/ja/SIMPLENICKS_BERO.md`](docs/ja/SIMPLENICKS_BERO.md)。一般運用は [upstream SimpleNicks](https://github.com/Simplexity-Development/SimpleNicks)。
+- [**ImageEmojis-Bero**](https://github.com/KOKOTO-DEV/ImageEmojis-Bero) — Bukkit/Paper 系で `plugins/KOKOTO-WebChat/emojis` を共有し、Web/history/relay は canonical token、game は ImageEmojis glyph を利用できます。`serverIp` + `webServerPort` の resource-pack HTTP service は Minecraft client から到達可能である必要があります。詳細: [`docs/ja/08-reactions-emojis.md`](docs/ja/08-reactions-emojis.md)。一般運用は [upstream ImageEmojis](https://github.com/MrQuackDuck/ImageEmojis)。
+- [**SimpleNicks-Bero**](https://github.com/KOKOTO-DEV/SimpleNicks-Bero) — `player-display.mode: "display-name"` で Bukkit display name を表示し、実 linked username/UUID identity は別に保持します。詳細: [`docs/ja/07-profiles-presence-blocking.md`](docs/ja/07-profiles-presence-blocking.md)。一般運用は [upstream SimpleNicks](https://github.com/Simplexity-Development/SimpleNicks)。
 
 ## ビルド
 
@@ -82,28 +82,28 @@ mvn clean package
 ```
 
 ```text
-kwc-platform-bukkit/target/KOKOTO-WebChat-5.3.2-Bukkit-1.18-26.2.jar
+kwc-platform-bukkit/target/KOKOTO-WebChat-5.3.2-Bukkit-1.18-26.3.jar
 ```
 
 ### Fabric exact-target
 
-Fabric は Minecraft version 別の 16 exact-target JAR として build します。script が target ごとに JDK 17/21/25 を選択します。
+Fabric は Minecraft version 別の 17 exact-target JAR として build します。script が target ごとに JDK 17/21/25 を選択します。
 
 ```bat
 kwc-platform-fabric\build-all.bat
 ```
 
-Targets: `1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`. 生成物は `kwc-platform-fabric/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-Fabric-<Minecraft>.jar` です。
+Targets: `1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`. 生成物は `kwc-platform-fabric/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-Fabric-<Minecraft>.jar` です。
 
 ### NeoForge exact-target
 
-NeoForge は 12 exact-target JAR として build します。1.20.2〜1.20.6 は NeoGradle userdev、1.21.1 以降は ModDevGradle を使用し、target ごとに JDK 17/21/25 を選択します。
+NeoForge は 13 exact-target JAR として build します。1.20.2〜1.20.6 は NeoGradle userdev、1.21.1 以降は ModDevGradle を使用し、target ごとに JDK 17/21/25 を選択します。
 
 ```bat
 kwc-platform-neoforge\build-all.bat
 ```
 
-Targets: `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`. 生成物は `kwc-platform-neoforge/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-NeoForge-<Minecraft>.jar` です。
+Targets: `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`. 生成物は `kwc-platform-neoforge/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-NeoForge-<Minecraft>.jar` です。
 
 ### Forge exact-target
 
@@ -119,7 +119,7 @@ script が target ごとに JDK 17/21/25 を選択し、各 target の `build/li
 
 > **release build/validation workflow は source package に含まれています。** `validate-release-windows.bat` と、それが必要とする PowerShell helper は source に同梱されています。別の `KWC-5.3.2-validation-tools.zip` には開発専用の browser regression tool のみが含まれ、通常 build / release build には不要です。
 
-source root で `validate-release-windows.bat` を実行すると、Bukkit、Fabric 16 target、NeoForge 12 target、Forge 16 target を連続 build します。`FINAL RELEASE BUILD PASS` が表示され、`release-5.3.2/` に配布用 JAR が正確に 45 個集まり、`SHA256SUMS.txt` が生成された場合のみ実 build まで最終検証済みと判定します。
+source root で `validate-release-windows.bat` を実行すると、Bukkit、Fabric 17 target、NeoForge 13 target、Forge 16 target を連続 build します。`FINAL RELEASE BUILD PASS` が表示され、`release-5.3.2/` に配布用 JAR が正確に 47 個集まり、`SHA256SUMS.txt` が生成された場合のみ実 build まで最終検証済みと判定します。
 
 Windows の反復 build では、同じ script で platform 選択、incremental cache、platform 並列 build、live progress を使用できます。
 
@@ -132,7 +132,7 @@ validate-release-windows.bat --forge --fast
 validate-release-windows.bat --parallel
 ```
 
-platform option は組み合わせ可能です。`--bukkit` は Bukkit/Paper artifact と必要な Maven reactor dependency だけを build します。`--fast` は `clean` を省略し、既存の Maven/Gradle 出力と dependency cache を再利用して Gradle build cache を有効化します。`--parallel` は選択した build mode を維持し、Bukkit が選択されている場合は Bukkit を先に build し、PASS 後に Fabric/NeoForge/Forge をそれぞれ別の live build window で並列実行します。そのため `validate-release-windows.bat --parallel` は clean 45-target 最終検証として扱われ、成功時は `FINAL RELEASE BUILD PASS` を表示します。main console には経過時間、全体完了 target 数、platform 別完了数と現在の Minecraft target が表示され、各 worker window には実際の build log が表示されます。詳細 log は `validation-logs/` に残ります。部分 build または `--fast` build は `build-5.3.2/` に出力され、最終 release validation にはなりません。source root の `mvn clean package` は引き続き Bukkit 専用 Maven build です。
+platform option は組み合わせ可能です。`--bukkit` は Bukkit/Paper artifact と必要な Maven reactor dependency だけを build します。`--fast` は `clean` を省略し、既存の Maven/Gradle 出力と dependency cache を再利用して Gradle build cache を有効化します。`--parallel` は選択した build mode を維持し、Bukkit が選択されている場合は Bukkit を先に build し、PASS 後に Fabric/NeoForge/Forge をそれぞれ別の live build window で並列実行します。そのため `validate-release-windows.bat --parallel` は clean 47-target 最終検証として扱われ、成功時は `FINAL RELEASE BUILD PASS` を表示します。main console には経過時間、全体完了 target 数、platform 別完了数と現在の Minecraft target が表示され、各 worker window には実際の build log が表示されます。詳細 log は `validation-logs/` に残ります。部分 build または `--fast` build は `build-5.3.2/` に出力され、最終 release validation にはなりません。source root の `mvn clean package` は引き続き Bukkit 専用 Maven build です。
 Loader worker が Gradle cache/workspace の破損または cache lock と明確に判定できるエラー（例: `caches/<Gradle>/transforms/.../metadata.bin` の読み取り失敗）で終了した場合、検証 runner は lock されている可能性がある既存 cache を自動削除しません。代わりに `.build-cache/gradle-recovery/` 配下の新しい分離 cache を使って、その platform を 1 回だけ再試行します。ソースのコンパイルエラーや通常の dependency/build failure は自動再試行しません。復旧ビルドが成功しても元の cache は変更しないため、Explorer・antivirus・他プロセスの lock が解除された後に必要に応じて手動で整理できます。
 
 
@@ -142,7 +142,7 @@ Loader worker が Gradle cache/workspace の破損または cache lock と明確
 2. サーバーを一度起動して `<KWC data dir>/config.yml` を生成します。`<KWC data dir>` は Bukkit 系では `plugins/KOKOTO-WebChat`、Fabric/NeoForge/Forge では `config/KOKOTO-WebChat` です。
 3. 新規生成された config は最上位の `enabled: false` から始まります。設定確認前は config 生成以外の機能は開始されませんが、`/kchat reload` は使用できます。
 4. 保存方式、保持期間、アップロード、プレビュー、認証、公開設定を確認してから `enabled: true` に変更します。
-5. BlueMap 埋め込みで使う場合は `adapters.bluemap.enabled: true` にします。Bukkit 系では BlueMap Web ファイルを手動管理しない限り `auto-install` と `auto-patch-webapp-conf` を `true` のままにします。Fabric/NeoForge と Forge 26.1.2/26.2 は BlueMap mod がある場合 BlueMapAPI で登録し、26 より前の Forge target は BlueMap 連携を提供しません。
+5. BlueMap 埋め込みで使う場合は `adapters.bluemap.enabled: true` にします。Bukkit 系では BlueMap Web ファイルを手動管理しない限り `auto-install` と `auto-patch-webapp-conf` を `true` のままにします。Fabric/NeoForge 26.1.2/26.2/26.3 と Forge 26.1.2/26.2 は BlueMap mod がある場合 BlueMapAPI で登録し、26 より前の Forge target は BlueMap 連携を提供しません。
 6. squaremap は `adapters.squaremap.enabled: true`、Dynmap は `adapters.dynmap.enabled: true` にします。Dynmap では `configuration.txt` の `webpath` を読み、KWC 専用 asset と `index.html` の marker block を管理します。
 7. Pl3xMap は Bukkit/Paper 系または Fabric で `adapters.pl3xmap.enabled: true` にします。KWC は Pl3xMap `config.yml` の `settings.web-directory.path` を読み、専用 asset と `index.html` marker block を管理します。現在の Pl3xMap 26.2 は NeoForge build を公開していません。
 8. LiveAtlas を使う場合は Bukkit/Fabric/NeoForge/Forge で `adapters.liveatlas.enabled: true` にします。既存 LiveAtlas `index.html` のある Web root だけを更新し、外部 Web server の共有/マウント directory を使う場合は `web-root` を指定します。同じ物理 Web root で LiveAtlas adapter と backend 固有 adapter を同時に有効化しないでください。
@@ -163,7 +163,7 @@ Loader worker が Gradle cache/workspace の破損または cache lock と明確
 > **BMWC HTTPS migration:** BMWC の標準 `/bmwc/api`、`/bmwc/chat` 公開構成は KWC の `/chat` 構成へ移行します。標準 BMWC API URL 設定は空の自動値へ正規化されますが、Caddy/nginx file は自動変更されないため `/chat` prefix stripping 構成へ手動変更してください。
 
 
-KOKOTO WebChat 5.2.0 は明示的な `groups -> peers`、group 単位 shared secret、handshake 前提なしの request 単位 peer 認証、HKDF-SHA256 directional key、AES-256-GCM hop-by-hop payload protection を使用する Relay Protocol v2 に移行しました。Relay v1/BMWC endpoint は相互運用せず HTTP 426 を返します。詳細は `docs/ja/SERVER_RELAY.md` を参照してください。
+KOKOTO WebChat 5.2.0 は明示的な `groups -> peers`、group 単位 shared secret、handshake 前提なしの request 単位 peer 認証、HKDF-SHA256 directional key、AES-256-GCM hop-by-hop payload protection を使用する Relay Protocol v2 に移行しました。Relay v1/BMWC endpoint は相互運用せず HTTP 426 を返します。詳細は `docs/ja/13-relay-multi-server.md` を参照してください。
 
 ## 4.7.0 絵文字の複数アップロードと互換範囲
 
@@ -188,13 +188,13 @@ group-chat:
 
 4.6.3 では DM / グループチャットのライブ更新中に動画・音声が先頭から再生される問題も修正します。プライベートチャットのメッセージ一覧は通常チャットと同様に stable key で既存メッセージを維持し、新規メッセージと配信/既読メタデータだけを更新するため、読み込み済みメディア DOM が保持されます。
 
-詳細は `docs/ja/UPGRADE.md` を参照してください。
+詳細は `docs/ja/15-upgrades-migration.md` を参照してください。
 
 ### 4.6.2 DM / グループチャットの配信状態と再試行
 
 他サーバーへの DM は、宛先サーバーが実際に保存したことを確認するまで `pending` のままです。保存確認後に `delivered` となり、経路・通信・タイムアウトなどの失敗時は `failed` となって同じ relay ID で再試行できます。これにより応答だけが失われた場合でも受信側に同じメッセージを重複保存しません。Web DM とグループチャットも client message ID を使い、不確実な HTTP 応答後の再送を重複なく処理します。サーバー指定のない DM 名は現在サーバーのプレイヤーだけを解決します。DM と group chat のすべての message は時刻の横に既読状態を表示します。1 対 1 DM は受信者が読む前は `未読`、読んだ後は `✓`、group chat は未読受信者数を数字で表示し 0 人になると `✓` になります。送信状態も短く `送信中`、失敗時は `失敗 · 再試行` のみ表示します。
 
-サーバー間 DM を交換するすべてのサーバーでは KOKOTO WebChat 4.6.2 以降を推奨します。詳細は `docs/ja/UPGRADE.md` を参照してください。
+サーバー間 DM を交換するすべてのサーバーでは KOKOTO WebChat 4.6.2 以降を推奨します。詳細は `docs/ja/15-upgrades-migration.md` を参照してください。
 
 ## standalone の URL
 
@@ -241,7 +241,7 @@ emoji:
   show-storage-limit: true
 ```
 
-詳細は `docs/ja/CADDY_HTTPS.md` を参照してください。
+詳細は `docs/ja/14-https-hosting.md` を参照してください。
 
 ## よく使う設定
 
@@ -294,7 +294,7 @@ GIF/JPG/JPEG/WEBP 絵文字をアップロードすると、PNG のみを読む�
 
 Web UI は元ファイルを使い続けるため、GIF アニメーションは維持されます。同じ絵文字ディレクトリを監視するゲーム側絵文字プラグインは PNG sidecar を利用できます。絵文字の追加や変更後は、そのプラグインの reload コマンドを実行してください。
 
-ImageEmojis-Bero 1.9.x の共有フォルダー、権限、command 変換、relay、troubleshooting は [`docs/ja/IMAGEEMOJIS_BERO_1_9_0.md`](docs/ja/IMAGEEMOJIS_BERO_1_9_0.md) を参照してください。
+ImageEmojis-Bero 1.9.x の共有フォルダー、権限、command 変換、relay、troubleshooting は [`docs/ja/08-reactions-emojis.md`](docs/ja/08-reactions-emojis.md) を参照してください。
 
 ## YouTube Shorts、TikTok、X/Twitter プレビュー
 
@@ -347,17 +347,21 @@ kwc.update.notify
 
 ## ドキュメント
 
-- `docs/ja/USER_MANUAL.md` - 全機能のユーザー・運用総合マニュアル
-- `docs/ja/CONFIGURATION.md`
-- `docs/ja/SERVER_RELAY.md` - Relay Protocol v2 公開チャット・サーバー間 DM/既読 receipt・trust/forwarding 規則
-- `docs/ja/UPGRADE.md` - 5.3.2 までの統合アップグレード / 移行ガイド
-- `docs/ja/CADDY_HTTPS.md`
-- `docs/ja/I18N.md`
-- `docs/ja/INSTALL_TROUBLESHOOTING.md`
-- `docs/ja/UPLOAD_SECURITY.md`
-- `docs/ja/RELEASE_CHECKLIST.md`
-- `docs/ja/STANDALONE_REVIEW.md`
-- `docs/ja/OPERATIONS_SECURITY.md`
+- **機能別ドキュメントの入口:** [`docs/ja/README.md`](docs/ja/README.md) — 各機能の使い方を先に確認し、必要に応じて設定・運用、内部動作へ進めます。
+- **英語 Wiki:** https://github.com/KOKOTO-DEV/KOKOTO-WebChat/wiki — 同じ機能中心の構成を使う標準 Wiki です。
+- **ゲーム内:** `/kchat docs [en|ko|ja|zh]` で多言語 docs、`/kchat wiki [en|ko|ja|zh]` で英語 Wiki または指定言語の docs を表示できます。
+
+- `docs/ja/README.md` - 全機能のユーザー・運用総合マニュアル
+- `docs/ja/17-reference.md`
+- `docs/ja/13-relay-multi-server.md` - Relay Protocol v2 公開チャット・サーバー間 DM/既読 receipt・trust/forwarding 規則
+- `docs/ja/15-upgrades-migration.md` - 5.3.2 までの統合アップグレード / 移行ガイド
+- `docs/ja/14-https-hosting.md`
+- `docs/ja/17-reference.md`
+- `docs/ja/16-troubleshooting.md`
+- `docs/ja/09-file-uploads.md`
+- `docs/ja/17-reference.md`
+- `docs/ja/12-standalone-adapters.md`
+- `docs/ja/11-moderation-permissions.md`
 
 フォント補足: インストール済みフォントは CSS の font-family 名で入力する必要があります。チャット設定の確認ボタンで、権限要求なしに現在のブラウザーで利用できそうか推定できます。
 
@@ -386,13 +390,13 @@ SQLite 履歴ストレージを使用している場合、チャットパネル�
 注: `frontend.standalone.app-name` / `frontend.standalone.app-short-name` でモバイルのホーム画面 Web アプリ名を変更でき、`web-push.notification-title` で既定の Push 通知タイトルを変更できます。`web-push.notification-title` が空の場合は `frontend.standalone.app-name` が使われます。Android/デスクトップブラウザーでは HTTPS と Push API が利用できれば BlueMap addon と standalone ページのどちらからでも Push を有効化できます。iOS/iPadOS では通常のブラウザータブではなく、ホーム画面に追加して Web アプリとして開いたページを使用してください。
 
 
-- Pl3xMap integration: `docs/en/PL3XMAP_INTEGRATION.md`
+- Pl3xMap integration: `docs/en/12-standalone-adapters.md`
 
-- uNmINeD integration: `docs/en/UNMINED_INTEGRATION.md`
+- uNmINeD integration: `docs/en/12-standalone-adapters.md`
 
 ## Overviewer
 
-- Overviewer integration: `docs/en/OVERVIEWER_INTEGRATION.md`
+- Overviewer integration: `docs/en/12-standalone-adapters.md`
 
 ## Forge
 

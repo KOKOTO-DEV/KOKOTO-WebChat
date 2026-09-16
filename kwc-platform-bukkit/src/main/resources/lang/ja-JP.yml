@@ -581,6 +581,7 @@ web:
     showTypingIndicatorHelp: '他のユーザーの入力中状態を自分の画面に表示します。この設定は KWC アカウントに保存され、無効にしても自分の入力中状態の送信は停止しません。'
     presenceSettings: 'プライバシーとオンライン状態'
     profileButton: 'プロフィール'
+    helpButton: 'ヘルプ'
     presenceStatus: 'オンライン状態'
     presenceStatusHelp: 'オフラインは実際のゲーム/Web接続状態を他のユーザーから隠します。取り込み中は接続状態を維持したまま忙しい状態として表示します。'
     blockedUsers: 'ブロックしたユーザー'
@@ -608,6 +609,9 @@ web:
     notifyTypes: '通知の種類'
     notifyTypesHelp: 'ログインユーザーの通知種類はアカウント共通で、ブラウザ通知と Web Push の両方に適用されます。'
     notifyNormalChat: '通常チャット'
+    notifyNormalChatIdleAfter: '通常チャットを最後に確認してから通知'
+    notifyNormalChatIdleMinutesOption: '{minutes}分'
+    notifyNormalChatIdleHoursOption: '{hours}時間'
     notifyDm: 'DM'
     notifyGroupChat: 'グループチャット'
     notifyReplies: '返信'
@@ -617,6 +621,7 @@ web:
     notifySystemAll: 'すべて'
     notifySystemJoinLeave: '参加/退出のみ'
     notifySystemOff: 'オフ'
+    notifyRemoveReadInboxItems: '対象メッセージを読んだら通知一覧からその通知を削除'
     notifyKeywords: 'キーワード通知'
     notifyKeywordsList: 'キーワード通知ワード'
     notifyKeywordsHelp: 'カンマまたは改行で区切ります。ログインユーザーはこの KWC サーバー内の複数ブラウザでキーワードが同期され、ゲストはこのブラウザにのみ保存されます。'
@@ -823,6 +828,7 @@ web:
   receipt:
     read: '受信者既読'
     readAll: '全受信者既読'
+    read: '既読'
     unread: '未読'
     unreadCount: '未読受信者: {count}人'
   group:
@@ -915,6 +921,8 @@ web:
     inbox: '通知一覧'
     empty: '未確認の通知はありません。'
     clear: '通知を消去'
+    markAllRead: 'すべて既読にする'
+    unread: '未読'
     replyTitle: '{sender} からの返信'
 
   notification:
@@ -968,6 +976,10 @@ web:
     helpAuth: Web アカウントを連携
     helpPassword: Web ログインパスワードを設定
     helpStatus: 実行状態を表示
+    helpDocs: 'ドキュメントを開く'
+    helpWiki: '英語 Wiki を開く'
+    docsLink: 'ドキュメント ({language}): {url}'
+    wikiLink: 'Wiki / ドキュメント ({language}): {url}'
     helpReload: 設定を再読み込み
     helpAdmin: 管理者アカウントとロールを管理
     helpGuest: ゲスト/IP ミュートを管理
@@ -979,6 +991,9 @@ web:
     gameUnavailable: 'イベントサービスを利用できません。'
     gameAlreadyJoined: 'このイベントにはすでに参加しています。'
     gameJoined: 'イベントに参加しました。'
+    gameParticipationCancelled: 'イベントへの参加を取り消しました。'
+    gameNotJoined: 'このイベントには参加していません。'
+    gameParticipationCancelUnavailable: 'このイベント形式では参加を取り消せません。'
     gameClosed: 'イベントを閉じました。'
     gameDeleted: 'イベント削除: {title}'
     gameNone: 'イベントはありません。'
@@ -998,6 +1013,9 @@ web:
     gameTypeFirstCome: '先着順'
     gameTypeLottery: '抽選'
     gameAlreadyVoted: 'その項目にはすでに投票しています。'
+    gameVoteCancelled: '投票を取り消しました。'
+    gameNotVoted: 'この投票には投票していません。'
+    gameVoteCancelUnavailable: 'この投票では投票の取り消しは許可されていません。'
     gameVoted: '投票を記録しました。'
     gameRecruitmentWaiting: 'その役割は満員のため、待機列 #{position} に登録しました。'
     gameRecruitmentAccepted: '募集への参加が確定しました。'
@@ -1194,6 +1212,7 @@ web:
     create: イベント作成
     join: 参加
     joined: 参加済み
+    cancelParticipation: '参加取消'
     finish: 募集を締め切って結果を確定
     finishLottery: 募集を締め切って抽選
     refresh: 更新
@@ -1214,6 +1233,10 @@ web:
     pollOptions: 投票項目
     pollOptionsHelp: 1行に1項目ずつ入力してください。2項目以上必要です。
     pollOptionsPlaceholder: "選択肢 A\n選択肢 B"
+    pollAllowCancel: 投票の取り消しを許可
+    pollCancelAllowed: 投票の取り消し可
+    pollCancelBlocked: 投票の取り消し不可
+    cancelVote: 投票を取り消す
     pollAllowMultiple: 複数選択を許可
     pollMaxSelections: 1人あたりの最大選択数
     pollMaxSelectionsHelp: '0 は無制限です。同じ選択肢が同一ユーザーに重複集計されることはありません。'
@@ -1253,8 +1276,12 @@ web:
     chat.recruitmentCreated: '募集開始: {title} (定員 {participants}人、役割 {roles}個)'
     chat.pollResults: '投票結果: {title} - {results}'
     chat.recruitmentResults: '募集確定: {title} - 確定 {accepted}人、待機 {waiting}人'
+    error.not_joined: 'このイベントには参加していません。'
+    error.participation_cancel_unavailable: 'このイベント形式では参加を取り消せません。'
     error.not_poll: '投票イベントではありません。'
     error.not_recruitment: '募集イベントではありません。'
+    error.not_voted: 'この投票には投票していません。'
+    error.vote_cancel_unavailable: 'この投票では投票の取り消しは許可されていません。'
     error.vote_required: '投票項目を選択してください。'
     error.role_required: '募集の役割を選択してください。'
     error.invalid_poll_options: '異なる投票項目を2つ以上入力してください。'

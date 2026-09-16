@@ -1,24 +1,41 @@
+# Changelog
+
 ## 5.3.2
 
 5.3.2 is compared directly with the 5.3.1 release baseline. It keeps the 5.3.0 configuration schema and Relay Protocol 2.2 while refining Poll/Recruitment Events, mobile file handling, minimized/mobile window behavior, personal blocking, and emoji-favorites stability.
 
 ### Added
 
+- **Feature-first multilingual documentation and in-product help**: the English Wiki and `docs/en`, `docs/ko`, `docs/ja`, and `docs/zh-CN` now share a feature-first navigation model. Each feature guide starts with normal use, then configuration/operation, then implementation notes. The Web account panel adds a localized **Help** button beside **Profile** that opens the current UI language documentation. Game commands `/kchat docs [en|ko|ja|zh]` and `/kchat wiki [en|ko|ja|zh]` expose the same entry points; `/kchat wiki` defaults to the English Wiki while explicit non-English languages use the localized docs mirror.
 - **Poll multi-select mode**: Poll creation can choose single-select or multi-select voting. Multi-select Polls may optionally limit the number of choices per voter; `0` means unlimited. Choices are de-duplicated per voter, response-count automatic end continues to count unique voters, persisted selections survive restart, and existing 5.3.1 single-choice Poll data remains readable.
+- **Participant/vote cancellation**: Lottery participants may withdraw while registration is still open/ready, First-come participants may withdraw only while the event is still open before capacity auto-completes it, and Poll creation now has a default-ON **Allow vote cancellation** policy. An allowed Poll voter may fully withdraw the current single/multi selection before close and vote again later; counts and unique-voter auto-end state are updated immediately. Web, Minecraft (`/kchat game leave` / `/kchat game unvote`), API, persistence, and Relay action handling use the same lifecycle rules.
 
 ### Changed
 
-- **Recruitment application and confirmation policies**: When multi-role application is enabled, Recruitment can use either **single confirmation** (one confirmed role per user) or **multiple confirmation** (several confirmed roles per user). Role-specific withdrawal and waiting-queue rebalance preserve the user's other applications.
+- **Recruitment application and confirmation policies**: multiple-role application is disabled by default, preserving the 5.3.1 one-active-role behavior; applying to another role changes the existing application. Operators may allow applications to several different roles while duplicate application to the same role remains blocked. When multi-role application is enabled, Recruitment can use either **single confirmation** (one confirmed role per user) or **multiple confirmation** (several confirmed roles per user). Role-specific withdrawal and waiting-queue rebalance preserve the user's other applications.
 - **Private-chat cleanup preview removed**: the unreliable DM/Group cleanup-preview counters and preview workflow are removed. Retention periods, locks, actual cleanup, and automatic-delete exclusion remain available.
 
 ### Fixed
 
 - **Mobile multi-file upload omissions**: on Android/iOS, public-chat, DM, Group, and administrator-emoji multi-file selections are materialized into stable browser `File` snapshots immediately after the picker returns and before sequential upload begins. Later provider/content-URI-backed files no longer silently disappear while an earlier file is uploading; per-file read/upload failures remain visible.
 - **Minimized-window movement, restore position, and scroll stability**: minimized public chat keeps resize hit targets disabled so the `+` restore control remains clickable, while the minimized window itself is draggable. Minimized drag coordinates are transient and never overwrite the normal saved window position; restoring returns to the pre-minimize normal coordinates. Public-chat scroll state is anchored across minimize/restore so repeated collapsing no longer walks visible history upward.
-- **Mobile virtual-keyboard viewport handling**: mobile map add-ons temporarily fit the chat iframe to the parent `VisualViewport` while the software keyboard is open and restore the exact pre-keyboard frame geometry after close. Mobile Standalone follows its own visible viewport, and bottom-follow state is preserved when the public chat was already following the newest messages.
-- **Blocked-user typing and history layout**: personal blocks now suppress public, DM, and Group typing indicators, purge already-visible typing state immediately, give blocked public messages zero virtual-scroll height, and preserve the current public-history anchor across block/unblock re-rendering.
+- **Mobile virtual-keyboard viewport and scroll-anchor handling**: public chat keeps its cross-browser visible-viewport guard across `VisualViewport`, `innerHeight`/`innerWidth`, and the document viewport, including exact embedded-frame restoration after editing. On smartphones/tablets, single-pane DM and Group overlays share the public `.kwc-panel`, and keyboard focus now captures the active public/DM/Group conversation anchor as one keyboard session. If that conversation was already at the newest messages, every keyboard viewport step keeps the message box/composer following the bottom and restores the bottom state when the keyboard closes; if the reader was browsing older history, the existing message anchor and on-screen offset are preserved instead of forcing a jump to latest. Temporary keyboard-driven scroll changes are not persisted as the normal conversation position. Mobile devices never enter desktop private multi-window solely because of a large screen.
+- **Mobile Jump-to-latest keyboard follow state**: public, DM, and Group chat now rebase the active keyboard-session anchor when the user manually scrolls while the composer remains focused. Using **Jump to latest** may intentionally adopt the bottom as the new keyboard baseline, but scrolling upward afterward immediately cancels that sticky follow state, so later focus/viewport synchronization cannot drag the reader back to the newest message. Jump-to-latest buttons are also re-evaluated after the settled mobile layout so they disappear once the actual latest position is reached.
+- **Event creation option alignment**: Poll multi-select/cancellation controls keep a compact left-aligned option layout. In Automatic end, each condition label stays on the left while its associated value control uses the remaining row space: the response-count field keeps its compact existing width at the right edge, and the date/time field is shortened to fit its native value instead of leaving an oversized control. Labels are vertically centered with their inputs, and the rows still wrap naturally at genuinely narrow mobile/PiP widths.
+- **DM/Group history navigation parity**: private conversations now expose the same localized **Jump to latest** affordance used by public chat when the reader moves away from the newest messages. A search jump that opens an older retained-history slice records that newer messages are outside the current slice, so **Jump to latest** reloads the current latest page before returning to the bottom. DM/Group top and bottom history limits continue to use the shared localized `history.end` feedback in both single-pane and desktop Standalone child-window presentations.
+- **Blocked-user names, Relay identity, typing, and history layout**: personal-block management strips Minecraft legacy/hex formatting from displayed names, and relayed users now use the same server-scoped `remote~server~UUID` identity for profile block state, live public-chat delivery, retained history filtering, and Web Push suppression. Blocked users no longer appear in public, DM, or Group typing indicators, already-visible typing state is purged immediately, and blocked public messages contribute zero virtual-scroll height. Block/unblock transitions preserve a visible non-blocked anchor and keep hidden rows out of height/viewport measurement so unblocking no longer corrupts the visible history layout.
+- **Account-wide notification inbox and notification throttling**: signed-in users share notification-inbox contents, unread/read state, clear operations, badge count, and inbox lifecycle preference across PC and mobile browsers for the same KWC account. Opening the inbox or merely opening a DM/Group room does not consume that room's stored alerts. Public, DM, and Group notifications are acknowledged only when the exact target message is actually visible; unread and read rows are visually distinguished. By default, **Remove inbox notification after viewing its message** is enabled, so viewing the target removes only that notification from the inbox. Its checkbox is placed at the bottom of the notification inbox itself, immediately above the bulk actions, rather than in general Chat settings; users may disable it there to retain the row as **Read** instead. **Mark all read** remains an explicit non-destructive bulk action, while **Clear notifications** removes the complete inbox. Ordinary public-chat external notifications now use account-wide idle gating: after the public chat has not actually been viewed for the selected 15/30/60/120-minute interval (default 30), only the first ordinary message emits browser/Web Push attention until public chat is viewed again. Ordinary Group external notifications use a per-room burst gate: the first three unseen messages may emit browser/Web Push attention, while later messages continue to accumulate as unread inbox items without ringing until that room is actually viewed. Group/public keyword alerts, @mentions, and replies use their own category preferences and bypass these ordinary-message gates.
 - **Account emoji favorites refresh stability**: account-backed favorites are no longer cleared by ordinary config/SSE refreshes. A transient favorites preference read failure keeps the last successfully loaded set; logout and actual storage-mode changes remain intentional reset/reload boundaries.
 
+### Compatibility
+
+- Bukkit/Paper/Spigot: Minecraft 1.18–26.2
+- Fabric: 17 exact targets, Minecraft 1.18.2–26.3
+- NeoForge: 13 exact targets, Minecraft 1.20.2–26.3
+- Forge: 16 exact targets, Minecraft 1.18.2–26.2
+- Deployable release matrix: **47 artifacts**. Fabric and NeoForge 26.3 are active exact targets; Forge 26.3 remains preparation-only and excluded pending an exact upstream Forge pin.
+- Relay wire compatibility remains protocol major 2; KWC 5.3.2 continues to use revision **2.2**.
+- Configuration schema/reference remains **5.3.0** because 5.3.2 adds no new operator configuration keys.
 
 ## 5.3.1
 
@@ -46,147 +63,154 @@
 - **Group-room creation window ownership**: in Standalone multi-window mode, creating a new group room now opens the creation form from the Group chats list/hub instead of attaching it to whichever group conversation child window is currently active. Room-local settings and management dialogs continue to stay with their owning conversation window.
 - **Bukkit command dispatch parity**: restored the documented `/kchat filter` and `/kchat settings` top-level dispatch paths and added the missing `game` surface to Bukkit command usage metadata.
 
+### Compatibility
+
+- Bukkit/Paper/Spigot: Minecraft 1.18–26.2
+- Fabric: 17 exact targets, Minecraft 1.18.2–26.3
+- NeoForge: 13 exact targets, Minecraft 1.20.2–26.3
+- Forge: 16 exact targets, Minecraft 1.18.2–26.2
+- Deployable release matrix: **47 artifacts**. Fabric and NeoForge 26.3 are active exact targets; Forge 26.3 remains preparation-only and excluded pending an exact upstream Forge pin.
+- Relay wire compatibility remains protocol major 2; KWC 5.3.1 continues to use revision **2.2**.
+- Configuration schema/reference remains **5.3.0** because 5.3.1 adds no new operator configuration keys.
 
 ## 5.3.0
 
-KOKOTO WebChat 5.3.0 expands **5.2.1** with improved DM/group management, Chat Events, user profiles and presence, blocking and moderation, Relay features, and desktop multi-window UI.
+KOKOTO WebChat 5.3.0은 **5.2.1**을 기준으로 DM/그룹 관리, Chat Event, 사용자 프로필과 접속 상태, 차단/모더레이션, Relay 기능과 데스크톱 UI를 확장합니다.
 
 ### Added
 
 #### Chat Events
 
-- Multiple **First come** and **Lottery** events can run at the same time.
-- Events can be created, joined, completed, deleted, and inspected from both the Web UI and `/kchat game`.
-- For First come events, the **number of winners is also the participant capacity**. Registration closes automatically and the event completes as soon as all slots are filled.
-- Lottery events allow the participant capacity and number of winners to be configured separately.
-- Event announcements can be limited to the current server or sent across Relay-connected servers.
-- Relay event links are routed back to the exact server where the event was created.
-- Participant and winner names follow the global **Display Name / Real Name** setting.
-- Event result announcements display winners as **Display Name (Real Name)** when the two names differ.
+- 여러 개의 **선착순(First come)** 및 **추첨(Lottery)** 이벤트를 동시에 운영할 수 있습니다.
+- Web UI와 `/kchat game`에서 생성, 참가, 종료, 삭제 및 참가자/당첨자 확인을 지원합니다.
+- 선착순 이벤트는 **당첨 인원이 곧 정원**이며, 정원이 차면 자동으로 모집을 종료하고 이벤트를 완료합니다.
+- 추첨 이벤트는 참가 인원과 당첨 인원을 별도로 설정합니다.
+- 이벤트 공지는 현재 서버만 또는 Relay 서버까지 전송하도록 선택할 수 있습니다.
+- Relay 이벤트 링크는 이벤트가 생성된 원본 서버로 정확히 라우팅됩니다.
+- 참가자와 당첨자 이름은 전역 **표시명 / 실제 이름** 전환 설정을 따릅니다.
+- 이벤트 결과는 채팅에 `🏆 표시명 (실제이름)` 형식으로 표시되며, 표시명과 실제 이름이 같거나 실제 이름이 없으면 괄호를 생략합니다.
 
-#### Full DM and Group History Search
+#### DM 및 그룹 전체 기록 검색
 
-- DM and group conversations can be searched across stored history, including messages that are not currently loaded on screen.
-- Search results can jump directly to the corresponding message position.
-- Searching does not mark conversations as read.
+- DM과 그룹 채팅에서 현재 화면에 로드되지 않은 과거 저장 기록까지 검색할 수 있습니다.
+- 검색 결과에서 해당 메시지 위치로 바로 이동할 수 있습니다.
+- 검색만으로 대화를 읽음 처리하지 않습니다.
 
-#### Actual Message Deletion
+#### 메시지 실제 삭제
 
-- The previous DM **Hide for me** behavior has been removed for newly deleted messages.
-- Users can delete only the DM messages they sent themselves, and deletion removes the message from both sides of the conversation.
-- Messages sent by other users cannot be deleted by ordinary users.
-- Cross-server DM deletion is handled through Relay and verifies deletion authority against the original sender.
-- A policy for ordinary users deleting their own public-chat messages has been added.
-- Group rooms can optionally allow ordinary members to delete their own messages.
-- Reply metadata referencing a deleted message is cleaned up as part of deletion.
-- Ordinary-user self-deletion is disabled by default with `moderation.allow-user-self-message-delete=false`.
-- `moderation.self-message-delete-window-minutes` can optionally restrict how long after sending a message ordinary users may delete it. `0` means no time limit.
+- DM의 기존 **나에게만 숨김** 방식이 제거되었습니다.
+- 사용자는 자신이 보낸 DM만 삭제할 수 있으며, 삭제하면 양쪽 대화에서 제거됩니다.
+- 다른 사용자가 보낸 DM은 삭제할 수 없습니다.
+- 서버 간 DM 삭제도 Relay를 통해 원본 발신자 권한을 확인하여 처리합니다.
+- 공개채팅 일반 사용자의 자기 메시지 삭제 정책을 추가했습니다.
+- `moderation.allow-user-self-message-delete`의 기본값은 `false`이며, `moderation.self-message-delete-window-minutes`로 삭제 가능 시간 범위를 설정할 수 있습니다. `0`은 시간 제한 없음입니다.
+- 그룹 채팅은 방 정책에 따라 일반 회원 자기 메시지 삭제를 허용할 수 있습니다.
+- 삭제된 메시지를 참조하던 Reply 정보도 함께 정리됩니다.
 
-#### Group Roles and Pinned Messages
+#### 그룹 채팅 권한 및 고정 메시지
 
-- Added per-group **owner / admin / member** roles.
-- Group admin privileges apply only inside that group and do not grant global KWC administrator privileges.
-- The owner can assign or remove group admins.
-- Group-specific pinned messages are supported.
-- All members can view pinned messages, while owners and admins can pin, unpin, and reorder them.
-- Pinning, message deletion, and ordinary-member self-deletion can be controlled independently for each group.
-- Deleting the original message does not remove its stored pin snapshot. The snapshot remains until it is explicitly unpinned or the room is deleted.
+- 그룹별 **owner / admin / member** 역할을 추가했습니다.
+- 그룹 admin 권한은 해당 그룹 안에서만 적용되며 KWC 전체 관리자 권한을 부여하지 않습니다.
+- owner는 그룹 admin을 지정하거나 해제할 수 있습니다.
+- 그룹별 고정 메시지를 지원합니다.
+- 모든 멤버가 고정 메시지를 볼 수 있고 owner/admin이 고정, 해제 및 순서 변경을 할 수 있습니다.
+- 방별로 고정 메시지, 메시지 삭제, 일반 회원 자기 메시지 삭제 기능을 설정할 수 있습니다.
+- 원본 메시지가 삭제되어도 고정 메시지 snapshot은 명시적으로 고정 해제하거나 방을 삭제할 때까지 유지됩니다.
 
-#### User Profiles and Presence
+#### 사용자 프로필 및 접속 상태
 
-- User profiles can be opened by clicking a user name.
-- Minecraft Heads are used as the default profile image with a local fallback image.
-- Custom PNG, JPEG, and WebP profile images are supported.
-- Profiles support an About/status message of up to 280 characters.
-- **Game and Web presence are tracked separately.**
-- Compact user lists show one representative state using the priority Game → Web → Offline.
-- Users can set their visible status to **Online / Busy / Offline**.
-- When a user selects Offline, their underlying Game/Web connection state is not exposed to other users.
-- Administrators can optionally include offline accounts in the user list.
+- 사용자 이름을 클릭하여 프로필을 열 수 있습니다.
+- Minecraft Head를 기본 프로필 이미지로 사용하며 로컬 fallback 이미지를 지원합니다.
+- PNG/JPEG/WebP 사용자 프로필 이미지를 별도로 설정할 수 있습니다.
+- 최대 280자의 소개/상태 메시지를 지원합니다.
+- **Game / Web 접속 상태를 별도로 관리**합니다.
+- 간단한 사용자 목록에서는 Game → Web → Offline 순으로 대표 상태 하나를 표시합니다.
+- 사용자는 자신의 표시 상태를 **Online / Busy / Offline**으로 설정할 수 있습니다.
+- Offline 상태에서는 다른 사용자에게 실제 Game/Web 연결 상태가 노출되지 않습니다.
+- 관리자 사용자 목록에서 오프라인 계정을 선택적으로 표시할 수 있습니다.
 
-#### User Blocking
+#### 사용자 차단
 
-- Any logged-in user can personally block another user.
-- Messages and related notifications from blocked users are hidden from that user's public chat, DM, and group views.
-- Blocking is tied to the actual account identity and cannot be bypassed by changing the display name.
-- Blocking and unblocking take effect immediately from profiles and the blocked-user management screen.
+- 모든 로그인 사용자가 다른 사용자를 개인적으로 차단할 수 있습니다.
+- 차단된 사용자의 공개채팅, DM/그룹 표시 및 관련 알림을 자신의 화면에서 숨깁니다.
+- 차단은 실제 계정 identity 기준으로 적용되며 표시명 변경으로 우회할 수 없습니다.
+- 프로필 및 차단 사용자 관리 화면에서 차단/해제가 즉시 반영됩니다.
 
-#### Administrator and Moderator Permissions
+#### 관리자 및 모더레이터 권한
 
-- Per-user chat and file-upload restrictions are supported.
-- Administrators can remove custom user profile images.
-- Administrators can change users between USER, MODERATOR, and ADMIN roles.
-- Individual MODERATOR accounts can be granted specific administrative capabilities.
-- Permissions such as online-user management, message deletion, mute, public pin management, user restrictions, and profile-image management can be enabled independently.
+- 사용자별 채팅 금지와 파일 업로드 금지를 지원합니다.
+- 관리자가 사용자의 커스텀 프로필 이미지를 제거할 수 있습니다.
+- 관리자가 USER / MODERATOR / ADMIN 역할을 변경할 수 있습니다.
+- 각 MODERATOR별로 관리 기능을 세부적으로 허용할 수 있습니다.
+- 온라인 사용자 관리, 메시지 삭제, mute, 공개 고정 메시지 관리, 사용자 제한 및 프로필 이미지 관리 등의 권한을 개별 설정할 수 있습니다.
 
 #### CAPTCHA
 
-- CAPTCHA now supports `off`, `math`, `text`, and `mixed` modes.
-- Math CAPTCHA supports `easy`, `normal`, and `hard` difficulty levels.
-- No external CAPTCHA service is required.
+- 기존 수학 문제 외에 `off`, `math`, `text`, `mixed` 모드를 지원합니다.
+- 수학 문제에는 `easy`, `normal`, `hard` 난이도를 지원합니다.
+- 외부 CAPTCHA 서비스 없이 사용할 수 있습니다.
 
-#### @Mention Autocomplete
+#### @멘션 자동완성
 
-- `@` mention autocomplete is available in public chat, DM, and group message inputs.
-- Users can be searched by both display name and real account name.
-- Keyboard, mouse, touch, and IME composition input are supported.
-- When possible, the selected user is inserted using the real Minecraft account name to provide a stable mention token.
+- 공개채팅, DM, 그룹 입력창에서 `@` 사용자 자동완성을 지원합니다.
+- 표시명과 실제 계정명으로 검색할 수 있습니다.
+- 키보드, 마우스, 터치 입력과 IME 조합 입력을 지원합니다.
+- 선택한 사용자는 가능한 경우 실제 Minecraft 계정명을 기준으로 안정적인 멘션 토큰을 삽입합니다.
 
-#### Image Privacy
+#### 이미지 개인정보 보호
 
-- Image metadata is stripped before normal uploads and custom profile images are stored.
-- JPEG EXIF/IPTC/comments, PNG text/EXIF metadata, and WebP EXIF/XMP metadata are removed.
+- 일반 업로드 및 프로필 이미지 저장 전에 이미지 메타데이터를 제거합니다.
+- JPEG EXIF/IPTC/comment, PNG text/EXIF, WebP EXIF/XMP 정보를 제거합니다.
 
 ### Relay Protocol 2.2
 
-- Relay Protocol revision has been extended to **2.2** while retaining protocol major version 2 compatibility.
-- Added the `delete` capability for cross-server DM deletion.
-- Added the `game` capability for remote Chat Event routing.
-- Added the `profile` capability for remote public-profile lookup.
-- Each Relay peer can independently configure **send / receive policies** for:
+- Relay Protocol revision을 **2.2**로 확장했으며 protocol major 2 호환성은 유지합니다.
+- 서버 간 DM 삭제를 위한 `delete` capability를 추가했습니다.
+- Chat Event 원격 라우팅을 위한 `game` capability를 추가했습니다.
+- 원격 사용자 공개 프로필 조회를 위한 `profile` capability를 추가했습니다.
+- Relay peer마다 다음 항목의 **송신 / 수신 정책을 독립적으로 설정**할 수 있습니다.
   - public-chat
   - event
   - dm
   - profile
-- Event Relay traffic uses the dedicated `server-relay.sources.event` policy instead of the general system-event policy.
-- Public-chat reactions and typing indicators follow the public-chat policy.
-- DM reactions, typing indicators, read state, and deletion follow the dm policy.
+- 이벤트 Relay는 일반 system 이벤트와 분리된 `server-relay.sources.event` 정책을 사용합니다.
+- 공개채팅 reaction/typing은 public-chat 정책을, DM reaction/typing/read/delete는 dm 정책을 따릅니다.
 
 ### Desktop UI and Multi-window
 
-- In **Standalone desktop mode**, multiple DM and group conversations can be opened simultaneously as independent windows.
-- Movement, resizing, maximization, and restoration behavior has been unified across public chat, DM/group lists, and individual DM/group windows.
-- Double-clicking a window title toggles maximize/restore.
-- The resize-lock feature has been removed in favor of normal freeform resizing.
-- Files can be dragged and dropped directly onto an individual DM or group window.
-- The exact DM/group conversation under the drop target is confirmed before the file is uploaded.
-- Stacking behavior prevents the public-chat window from being accidentally dragged or resized through a foreground DM/group window.
-- Resize hit areas extend slightly both inside and outside the visible window edge for easier grabbing without covering the normal scrollbar area.
-- Resizing is available immediately after page refresh instead of waiting for configuration/bootstrap recovery to finish.
+- **Standalone 모드의 충분히 큰 데스크톱 화면에서만** DM 및 그룹 대화를 여러 개의 독립 창으로 동시에 열 수 있습니다.
+- 공개채팅, DM 목록, 그룹 목록, 개별 DM/그룹 창의 이동/크기 조절/최대화 동작을 통일했습니다.
+- 창 제목 더블클릭으로 최대화/복원이 가능합니다.
+- resize-lock 기능은 제거하고 일반적인 자유 크기 조절 방식으로 통일했습니다.
+- 개별 DM/그룹 창에 직접 파일을 Drag & Drop하여 업로드할 수 있습니다.
+- 파일을 놓은 정확한 DM/그룹 대화를 확인한 뒤 해당 대화로 업로드합니다.
+- 전경 DM/그룹 창 뒤에 가려진 공개채팅을 잘못 드래그하거나 resize할 수 없도록 stacking 처리를 보강했습니다.
 
-### UI and Usability
+### UI and usability
 
-- Public-chat header controls shrink progressively as available space decreases and wrap to a second row only when necessary.
-- The controls immediately return to one row when enough space becomes available again.
-- Minimized public chat keeps its title visible together with the `+` restore button in a compact **124×48** layout.
-- Minimization is available in supported embedded adapter environments as well as Standalone, including narrow/mobile layouts.
-- Refreshing or reconnecting restores the conversation position the user was previously viewing.
-- Automatic scrolling to the newest message occurs only when the current view is **less than approximately two rendered text lines from the bottom**. If the user is reading further up, new messages do not forcibly pull the view downward.
-- The online-user button correctly displays the number of logged-in Web users, including `0`.
-- The Display Name / Real Name setting is applied consistently to public/group pin attribution and Chat Event participant/winner lists.
-- DM/group title dragging and double-click maximization no longer interfere with each other.
-- DM/group windows and related popups have improved placement on mobile and narrow screens.
+- 공개채팅 헤더 버튼이 공간에 맞춰 단계적으로 축소되고 필요한 경우에만 두 줄로 전환됩니다.
+- 다시 공간이 확보되면 즉시 한 줄로 복귀합니다.
+- 새로고침 또는 재연결 후 가능한 경우 공개채팅/DM/그룹에서 사용자가 보고 있던 메시지 위치와 화면 내 offset을 복원합니다.
+- 최신 메시지 자동 추종은 고정 px 기준 대신 현재 line-height를 사용하며, **최하단까지 남은 거리가 2줄 미만일 때만** 자동으로 최신 메시지를 따라갑니다.
+- resize 영역은 창 바깥쪽으로 넓히면서 안쪽에는 작은 overlap만 유지해 스크롤바 조작을 방해하지 않도록 했고, 새로고침/config 복구 직후에도 즉시 resize할 수 있습니다.
+- 최소화된 공개채팅은 지원되는 맵 어댑터와 Standalone에서 **제목 + `+` 복원 버튼이 남는 124×48 compact 형태**를 사용합니다.
+- 맵/애드온 환경에서는 모바일 및 작은 화면에서도 최소화 버튼을 사용할 수 있습니다.
+- 사용자 수 버튼은 로그인된 Web 사용자 수를 표시하며 0명도 정상 표시합니다.
+- 표시명 / 실제 이름 전환을 공개/그룹 고정 사용자 및 Chat Event 참가자/당첨자까지 일관되게 적용합니다.
+- DM/그룹 제목 드래그와 더블클릭 최대화가 서로 충돌하지 않도록 조정했습니다.
+- 모바일 및 좁은 화면에서 DM/그룹과 각종 팝업의 배치를 보강했습니다.
 
 ### Changed
 
 - `direct-message.confirm-hide` → `direct-message.confirm-delete`
 - `group-chat.confirm-hide` → `group-chat.confirm-delete`
-- Existing 5.2.x boolean values are migrated automatically.
-- DM/group conversations no longer create new per-message **hide-for-me** state.
-- Previously stored hidden state remains read-compatible so existing users do not suddenly see messages they had already hidden.
-- The configuration schema/reference has been updated to **5.3.0**.
-- User-facing game command documentation now consistently uses `/kchat`; the `/kc` and `/kwc` aliases remain available.
-- Frontend maintainability sources are now split into 18 ordered fragments under `frontend/inner/`, with the root `inner.js` and eight map/Standalone wrappers generated through a deterministic build process.
+- 기존 5.2.x boolean 값은 자동 마이그레이션됩니다.
+- DM/그룹에서는 새 **메시지 단위 hide-for-me 상태를 더 이상 생성하지 않습니다.**
+- 이전 버전에서 저장된 hidden 상태는 기존 사용자의 화면이 갑자기 바뀌지 않도록 읽기 호환만 유지합니다.
+- 공개채팅 삭제 확인 문구는 기존 **Hide** 표현 대신 **Delete**를 사용하며, 기존 내장 번역값은 사용자 커스텀 번역을 덮어쓰지 않는 범위에서 갱신됩니다.
+- Configuration schema/reference를 **5.3.0**으로 갱신했습니다.
+- 사용자에게 표시되는 게임 명령 안내는 `/kchat`으로 통일했으며 `/kc`, `/kwc` alias는 계속 사용할 수 있습니다.
+- 프런트엔드 유지보수 소스를 `frontend/inner/`의 18개 fragment로 분리하고, root `inner.js`와 8개 map/standalone wrapper를 deterministic build로 생성하도록 변경했습니다.
 
 ## 5.2.1
 
@@ -288,8 +312,8 @@ KOKOTO WebChat 5.3.0 expands **5.2.1** with improved DM/group management, Chat E
 - Fixed Forge 1.18.2–1.19.4 runtime dependency packaging.
 - Fixed Forge/NeoForge runtime Minecraft target reporting so exact-target JARs no longer report a hard-coded `26.2` value.
 - Bukkit/Paper/Spigot: Minecraft 1.18–26.2
-- Fabric: 16 exact targets, Minecraft 1.18.2–26.2
-- NeoForge: 12 exact targets, Minecraft 1.20.2–26.2
+- Fabric: 17 exact targets, Minecraft 1.18.2–26.3
+- NeoForge: 13 exact targets, Minecraft 1.20.2–26.3
 - Forge: 16 exact targets, Minecraft 1.18.2–26.2
 - Mod-loader targets use Java 17/21/25 according to Minecraft version; Bukkit uses Java 17.
 
@@ -332,8 +356,8 @@ KOKOTO WebChat 5.3.0 expands **5.2.1** with improved DM/group management, Chat E
 ### Compatibility
 
 - Bukkit/Paper/Spigot: Minecraft **1.18–26.2**
-- Fabric: **16 exact targets**, Minecraft **1.18.2–26.2**
-- NeoForge: **12 exact targets**, Minecraft **1.20.2–26.2**
+- Fabric: **17 exact targets**, Minecraft **1.18.2–26.3**
+- NeoForge: **13 exact targets**, Minecraft **1.20.2–26.3**
 - Forge: **16 exact targets**, Minecraft **1.18.2–26.2**
 - Target Java is selected by Minecraft generation: Java **17 / 21 / 25** as applicable.
 

@@ -581,6 +581,7 @@ web:
     showTypingIndicatorHelp: '다른 사용자의 입력 중 상태를 내 화면에 표시합니다. 이 설정은 KWC 계정에 저장되며, 꺼도 내 입력 중 상태 전송은 중지되지 않습니다.'
     presenceSettings: '개인정보 및 접속 상태'
     profileButton: '프로필'
+    helpButton: '도움말'
     presenceStatus: '온라인 상태'
     presenceStatusHelp: '오프라인은 다른 사용자에게 실제 게임/Web 접속 상태를 숨깁니다. 바쁨은 접속 상태를 유지하면서 바쁨으로 표시합니다.'
     blockedUsers: '차단한 사용자'
@@ -608,6 +609,9 @@ web:
     notifyTypes: '알림 종류'
     notifyTypesHelp: '로그인 사용자의 알림 종류 설정은 계정 공통이며 브라우저 알림과 Web Push에 함께 적용됩니다.'
     notifyNormalChat: '일반 채팅'
+    notifyNormalChatIdleAfter: '일반 채팅을 마지막으로 확인한 뒤 알림'
+    notifyNormalChatIdleMinutesOption: '{minutes}분'
+    notifyNormalChatIdleHoursOption: '{hours}시간'
     notifyDm: 'DM'
     notifyGroupChat: '그룹채팅'
     notifyReplies: '답글'
@@ -617,6 +621,7 @@ web:
     notifySystemAll: '전체'
     notifySystemJoinLeave: '입장/퇴장만'
     notifySystemOff: '끄기'
+    notifyRemoveReadInboxItems: '대상 메시지를 읽으면 알림함에서 해당 알림 삭제'
     notifyKeywords: '키워드 알림'
     notifyKeywordsList: '키워드 알림 단어'
     notifyKeywordsHelp: '쉼표 또는 줄바꿈으로 구분합니다. 로그인 사용자는 이 KWC 서버의 여러 브라우저에서 키워드가 동기화되며, 게스트는 현재 브라우저에만 저장됩니다.'
@@ -823,6 +828,7 @@ web:
   receipt:
     read: '수신자 읽음'
     readAll: '모든 수신자 읽음'
+    read: '읽음'
     unread: '미확인'
     unreadCount: '미확인 수신자: {count}명'
   group:
@@ -915,6 +921,8 @@ web:
     inbox: '알림함'
     empty: '놓친 알림이 없습니다.'
     clear: '알림 비우기'
+    markAllRead: '모두 읽음'
+    unread: '읽지 않음'
     replyTitle: '{sender}님의 답글'
 
   notification:
@@ -968,6 +976,10 @@ web:
     helpAuth: 웹 계정 연동
     helpPassword: 웹 로그인 비밀번호 설정
     helpStatus: 실행 상태 보기
+    helpDocs: '문서 열기'
+    helpWiki: '영문 Wiki 열기'
+    docsLink: '문서 ({language}): {url}'
+    wikiLink: 'Wiki / 문서 ({language}): {url}'
     helpReload: 설정 다시 불러오기
     helpAdmin: 관리자 계정과 역할 관리
     helpGuest: 게스트/IP 뮤트 관리
@@ -979,6 +991,9 @@ web:
     gameUnavailable: '이벤트 서비스를 사용할 수 없습니다.'
     gameAlreadyJoined: '이미 이 이벤트에 참가했습니다.'
     gameJoined: '이벤트에 참가했습니다.'
+    gameParticipationCancelled: '이벤트 참가를 취소했습니다.'
+    gameNotJoined: '이 이벤트에 참가하지 않았습니다.'
+    gameParticipationCancelUnavailable: '이 이벤트 방식에서는 참가 취소를 할 수 없습니다.'
     gameClosed: '이벤트를 닫았습니다.'
     gameDeleted: '이벤트 삭제: {title}'
     gameNone: '이벤트가 없습니다.'
@@ -998,6 +1013,9 @@ web:
     gameTypeFirstCome: '선착순'
     gameTypeLottery: '추첨'
     gameAlreadyVoted: '이미 해당 항목에 투표했습니다.'
+    gameVoteCancelled: '투표를 취소했습니다.'
+    gameNotVoted: '이 투표에 참여하지 않았습니다.'
+    gameVoteCancelUnavailable: '이 투표에서는 투표 취소가 허용되지 않습니다.'
     gameVoted: '투표가 반영되었습니다.'
     gameRecruitmentWaiting: '해당 역할의 정원이 가득 차 대기열 #{position}번으로 등록되었습니다.'
     gameRecruitmentAccepted: '모집 참가가 확정되었습니다.'
@@ -1194,6 +1212,7 @@ web:
     create: 이벤트 생성
     join: 참가
     joined: 참가 완료
+    cancelParticipation: '참가 취소'
     finish: 모집 마감 및 결과 확정
     finishLottery: 모집 마감 및 추첨
     refresh: 새로고침
@@ -1214,6 +1233,10 @@ web:
     pollOptions: 투표 항목
     pollOptionsHelp: 한 줄에 한 항목씩 입력하세요. 최소 2개가 필요합니다.
     pollOptionsPlaceholder: "선택지 A\n선택지 B"
+    pollAllowCancel: 투표 취소 허용
+    pollCancelAllowed: 투표 취소 허용
+    pollCancelBlocked: 투표 취소 불가
+    cancelVote: 투표 취소
     pollAllowMultiple: 복수 선택 허용
     pollMaxSelections: 1인당 최대 선택 수
     pollMaxSelectionsHelp: '0은 제한 없음입니다. 같은 선택지는 한 사람에게 중복 집계되지 않습니다.'
@@ -1253,8 +1276,12 @@ web:
     chat.recruitmentCreated: '모집 시작: {title} (정원 {participants}명, 역할 {roles}개)'
     chat.pollResults: '투표 결과: {title} - {results}'
     chat.recruitmentResults: '모집 확정: {title} - 확정 {accepted}명, 대기 {waiting}명'
+    error.not_joined: '이 이벤트에 참가하지 않았습니다.'
+    error.participation_cancel_unavailable: '이 이벤트 방식에서는 참가 취소를 할 수 없습니다.'
     error.not_poll: '투표 이벤트가 아닙니다.'
     error.not_recruitment: '모집 이벤트가 아닙니다.'
+    error.not_voted: '이 투표에 참여하지 않았습니다.'
+    error.vote_cancel_unavailable: '이 투표에서는 투표 취소가 허용되지 않습니다.'
     error.vote_required: '투표 항목을 선택하세요.'
     error.role_required: '모집 역할을 선택하세요.'
     error.invalid_poll_options: '서로 다른 투표 항목을 2개 이상 입력하세요.'
