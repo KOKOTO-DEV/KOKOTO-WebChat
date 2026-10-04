@@ -12,7 +12,7 @@
 
 ### サーバー間 Relay
 
-KOKOTO WebChat 5.3.2 は Relay v2 trust/暗号化モデルを維持する **Relay Protocol 2.2** を使用します。public chat、cross-server 1:1 DM/read/delete/reaction/typing、remote event の参照/参加、remote public profile 参照を 2.x capability で処理し、group chat room は local のままです。各 peer は `public-chat`, `event`, `dm`, `profile` の送信/受信を独立して許可または拒否できます。
+KOKOTO WebChat 5.3.3 は Relay v2 trust/暗号化モデルを維持する **Relay Protocol 2.2** を使用します。public chat、cross-server 1:1 DM/read/delete/reaction/typing、remote event の参照/参加、remote public profile 参照を 2.x capability で処理し、group chat room は local のままです。各 peer は `public-chat`, `event`, `dm`, `profile` の送信/受信を独立して許可または拒否できます。
 
 Relay v2 は `groups -> peers` 構造です。各 group は 1 つの shared secret を持ち、peer は server ID、API URL、enabled state のみを持ちます。初回設定では 1 台のサーバーで `shared-secret: ""` のまま起動/リロードし、その `config.yml` に生成された値を同じ group の他サーバーへコピーします。既存の空でない secret は自動再生成されず、32 文字未満の手動 secret は invalid のままです。両側は同じ group で相互に peer 登録する必要があり、同一 peer ID を複数 local group に登録できません。
 

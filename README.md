@@ -6,11 +6,11 @@
 
 [PNG](docs/assets/architecture-5.3.0.png) · [SVG](docs/assets/architecture-5.3.0.svg)
 
-> Visual manuals, animated flows, editable diagram sources, and standards references are included under `docs/assets/`, `docs/en/17-reference.md`, and `docs/en/17-reference.md`.
+> Visual manuals, animated flows, editable diagram sources, and standards references are included under `docs/assets/`, `docs/AUTHORING.md`, and `docs/en/17-reference.md`.
 
-## 5.3.2 release
+## 5.3.3 release
 
-5.3.2 refines the 5.3.1 Event and presentation stack without changing Relay Protocol 2.2 or the 5.3.0 configuration schema. Polls add duplicate-safe single/multi-select voting with an optional per-voter maximum. Recruitment keeps operator-defined role names, defaults omitted capacity to 1, blocks multiple role applications by default, optionally allows multi-role applications, and separates single-confirm from multi-confirm behavior. On Android/iOS, public/DM/Group attachments and administrator emoji batches snapshot picker-backed files before sequential transfer; public chat keeps cross-browser visible-viewport handling across `VisualViewport`, `innerHeight`, and the document viewport; on smartphones/tablets, single-pane DM/Group surfaces are mounted as overlays inside the same `.kwc-panel` that contains the public composer, instead of a detached body backdrop or a sibling overlay under `#kwc-root`, so private composers are clipped by the exact same physically verified visible panel; map add-ons still restore exact pre-keyboard frame geometry after editing. Minimized public chat remains draggable without persisting minimized coordinates, restores the pre-minimize normal position and scroll anchor, and keeps resize hit targets disabled. Personal blocks now suppress public/DM/Group typing state, apply consistently to Relay users by origin-server + UUID identity, and preserve public-history layout across block/unblock, while account-backed emoji favorites survive ordinary config/SSE refreshes and transient read failures. The account-wide notification inbox now distinguishes unread/read rows, does not consume alerts merely because the inbox or a room was opened, and by default removes only the notification whose exact target message is actually viewed; the default-on lifecycle checkbox is shown at the bottom of the notification inbox itself; users can disable it there to retain the row as **Read** instead. DM/Group history browsing also uses the public-chat **Jump to latest** affordance and the same localized history-end feedback, including clean return to the latest page after jumping to an older search result. Misleading DM/Group cleanup-preview counters are removed while actual retention/lock/cleanup/exclusion behavior remains. Desktop map add-ons + PiP, desktop Standalone + PiP, mobile map add-ons, and mobile Standalone share the same canonical feature/config/state path; mobile PiP is not part of the supported matrix.
+5.3.3 is a maintenance release over the finalized 5.3.2 baseline. It keeps Relay Protocol **2.2** and configuration schema **5.3.0**, adds server-hosted offline Help with bundled en/ko/ja/zh-CN documentation, separates the visible product `release-version` from the configuration `config-version`, and activates Forge 26.3 as an exact Java 25 target. Notification handling is tightened so exact Public/DM/Group alerts are read or removed as soon as their target message is actually visible, including mobile foreground, keyboard, orientation, and browser-viewport changes; deleted messages also purge their exact inbox targets. Desktop touch-capable PCs stay on the desktop DM/Group multi-window path, private sender/body typography matches public chat, Game/Web presence counts are UUID-deduplicated, upload retention and pinned-upload preservation are corrected, pin/unpin actions require confirmation, and release-build/version reporting is synchronized across loaders.
 
 ## 5.3.0 release
 
@@ -36,7 +36,7 @@ Current KOKOTO WebChat distribution addresses:
 
 Starting with 5.2.0, the updater checks only the canonical Modrinth `kokoto-webchat` project. Legacy BMWC project addresses are no longer queried or presented as active download sources.
 
-A multi-platform server-side web chat for Minecraft. The Bukkit/Paper/Spigot platform can run as a BlueMap, squaremap, Dynmap, Pl3xMap, LiveAtlas, uNmINeD, or Minecraft Overviewer embedded web chat, as a standalone page, or in multiple modes together. Fabric 1.18.2–26.3 exact-target, NeoForge 1.20.2–26.3 exact-target, and Forge 1.18.2–26.2 exact-target builds reuse the shared core/standalone frontend and support squaremap, Dynmap, LiveAtlas, uNmINeD, and Overviewer through filesystem adapters; Fabric also supports Pl3xMap through the same filesystem-adapter model, while Fabric/NeoForge 26.1.2/26.2/26.3 and Forge 26.1.2/26.2 integrate with BlueMap 5.21+ through BlueMapAPI 2.8.0 when the BlueMap mod is present.
+A multi-platform server-side web chat for Minecraft. The Bukkit/Paper/Spigot platform can run as a BlueMap, squaremap, Dynmap, Pl3xMap, LiveAtlas, uNmINeD, or Minecraft Overviewer embedded web chat, as a standalone page, or in multiple modes together. Fabric 1.18.2–26.3 exact-target, NeoForge 1.20.2–26.3 exact-target, and Forge 1.18.2–26.3 exact-target builds reuse the shared core/standalone frontend and support squaremap, Dynmap, LiveAtlas, uNmINeD, and Overviewer through filesystem adapters; Fabric also supports Pl3xMap through the same filesystem-adapter model, while Fabric/NeoForge 26.1.2/26.2/26.3 and Forge 26.1.2/26.2/26.3 integrate with BlueMap 5.21+ through BlueMapAPI 2.8.0 when the BlueMap mod is present.
 
 <img width="1057" height="682" alt="Image" src="https://github.com/user-attachments/assets/722761ea-94a4-4da9-be79-3cd04997c166" />
 
@@ -90,7 +90,7 @@ mvn clean package
 ```
 
 ```text
-kwc-platform-bukkit/target/KOKOTO-WebChat-5.3.2-Bukkit-1.18-26.3.jar
+kwc-platform-bukkit/target/KOKOTO-WebChat-5.3.3-Bukkit-1.18-26.3.jar
 ```
 
 ### Fabric exact-target builds
@@ -105,7 +105,7 @@ kwc-platform-fabric\build-all.bat
 ./kwc-platform-fabric/build-all.sh
 ```
 
-Targets: `1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`. Each artifact is written as `kwc-platform-fabric/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-Fabric-<Minecraft>.jar`.
+Targets: `1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`. Each artifact is written as `kwc-platform-fabric/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.3-Fabric-<Minecraft>.jar`.
 
 ### NeoForge exact-target builds
 
@@ -119,7 +119,7 @@ kwc-platform-neoforge\build-all.bat
 ./kwc-platform-neoforge/build-all.sh
 ```
 
-Targets: `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`. Each artifact is written as `kwc-platform-neoforge/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-NeoForge-<Minecraft>.jar`.
+Targets: `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`. Each artifact is written as `kwc-platform-neoforge/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.3-NeoForge-<Minecraft>.jar`.
 
 ### Forge exact-target builds
 
@@ -135,13 +135,13 @@ On Linux/macOS:
 ./kwc-platform-forge/build-all.sh
 ```
 
-The Forge build helpers select JDK 17/21/25 per target and produce `KOKOTO-WebChat-5.3.2-Forge-<Minecraft>.jar` under each target's `build/libs/` directory.
+The Forge build helpers select JDK 17/21/25 per target and produce `KOKOTO-WebChat-5.3.3-Forge-<Minecraft>.jar` under each target's `build/libs/` directory.
 
 ### Final Windows release acceptance
 
-> **The release build/validation workflow is included in the source package.** `validate-release-windows.bat` and the PowerShell helpers it requires are shipped with the source. The separate `KWC-5.3.2-validation-tools.zip` contains development-only browser regression tooling and is not required for normal or release builds.
+> **The release build/validation workflow is included in the source package.** `validate-release-windows.bat` and the PowerShell helpers it requires are shipped with the source. The separate `KWC-5.3.3-validation-tools.zip` contains development-only browser regression tooling and is not required for normal or release builds.
 
-Run `validate-release-windows.bat` from the source root to build Bukkit, all 17 Fabric targets, all 13 NeoForge targets, and all 16 Forge targets in one pass. A fully build-validated release must end with `FINAL RELEASE BUILD PASS`, collect exactly 47 deployable JARs under `release-5.3.2/`, and generate `SHA256SUMS.txt`. The same release gate also runs the loader-neutral security and Relay/reaction/typing regression harnesses, adapter/config migration harnesses, and a finished-Bukkit-JAR conversation-archive runtime smoke that opens the shaded SQLite driver and exercises save/read/rename/quota/admin-delete cascade behavior.
+Run `validate-release-windows.bat` from the source root to build Bukkit, all 17 Fabric targets, all 13 NeoForge targets, and all 17 Forge targets in one pass. A fully build-validated release must end with `FINAL RELEASE BUILD PASS`, collect exactly 48 deployable JARs under `release-5.3.3/`, and generate `SHA256SUMS.txt`. The same release gate also runs the loader-neutral security and Relay/reaction/typing regression harnesses, adapter/config migration harnesses, and a finished-Bukkit-JAR conversation-archive runtime smoke that opens the shaded SQLite driver and exercises save/read/rename/quota/admin-delete cascade behavior.
 
 For normal development builds on Windows, the same script supports platform selection, incremental cache reuse, parallel platform scheduling, and live progress:
 
@@ -152,7 +152,7 @@ validate-release-windows.bat --fabric --forge --fast
 validate-release-windows.bat --parallel
 ```
 
-Platform flags may be combined. `--bukkit` builds only the Bukkit/Paper artifact and its required Maven reactor dependencies. `--fast` skips `clean`, reuses existing Maven/Gradle outputs and dependency caches, and enables the Gradle build cache. `--parallel` keeps the selected build mode, builds Bukkit first when it is selected, and after Bukkit passes opens separate live build windows for Fabric, NeoForge, and Forge and runs them concurrently; therefore `validate-release-windows.bat --parallel` is still a clean 47-target release validation and may print `FINAL RELEASE BUILD PASS`. The main console continuously shows elapsed time, overall completed targets, each platform count, and the current Minecraft target while each worker window shows its actual build log and full logs remain in `validation-logs/`. Partial or `--fast` builds are written under `build-5.3.2/` and never count as final release validation. Root `mvn clean package` remains a valid Bukkit-only Maven build and does not build Fabric/NeoForge/Forge.
+Platform flags may be combined. `--bukkit` builds only the Bukkit/Paper artifact and its required Maven reactor dependencies. `--fast` skips `clean`, reuses existing Maven/Gradle outputs and dependency caches, and enables the Gradle build cache. `--parallel` keeps the selected build mode, builds Bukkit first when it is selected, and after Bukkit passes opens separate live build windows for Fabric, NeoForge, and Forge and runs them concurrently; therefore `validate-release-windows.bat --parallel` is still a clean 48-target release validation and may print `FINAL RELEASE BUILD PASS`. The main console continuously shows elapsed time, overall completed targets, each platform count, and the current Minecraft target while each worker window shows its actual build log and full logs remain in `validation-logs/`. Partial or `--fast` builds are written under `build-5.3.3/` and never count as final release validation. Root `mvn clean package` remains a valid Bukkit-only Maven build and does not build Fabric/NeoForge/Forge.
 If a loader worker fails with a recognized Gradle cache/workspace corruption or cache-lock signature (for example an unreadable `caches/<Gradle>/transforms/.../metadata.bin`), the validation runner does not delete the possibly locked primary cache. It retries that platform once with a fresh isolated cache under `.build-cache/gradle-recovery/`. Source compilation and ordinary dependency/build failures are never retried. A successful recovery leaves the original cache untouched so it can be cleaned manually after Explorer, antivirus, or another locking process releases it.
 
 
@@ -170,7 +170,7 @@ See `kwc-platform-fabric/README.md` for Fabric-specific build and installation n
 2. Start the server once to generate `<KWC data dir>/config.yml`. `<KWC data dir>` is `plugins/KOKOTO-WebChat` on Bukkit-family servers and `config/KOKOTO-WebChat` on Fabric/NeoForge/Forge.
 3. New generated configs start with top-level `enabled: false`; only the config is created until you review settings and opt in; /kchat reload remains available.
 4. Review storage, retention, upload, preview, authentication, and web exposure settings, then set `enabled: true`.
-5. For BlueMap embedded mode, set `adapters.bluemap.enabled: true`. On Bukkit-family servers, keep `auto-install` and `auto-patch-webapp-conf` enabled unless you manage BlueMap web files manually. Fabric/NeoForge 26.1.2/26.2/26.3 and Forge 26.1.2/26.2 register through BlueMapAPI when the BlueMap mod is present; older exact targets do not include the direct BlueMapAPI bridge.
+5. For BlueMap embedded mode, set `adapters.bluemap.enabled: true`. On Bukkit-family servers, keep `auto-install` and `auto-patch-webapp-conf` enabled unless you manage BlueMap web files manually. Fabric/NeoForge 26.1.2/26.2/26.3 and Forge 26.1.2/26.2/26.3 register through BlueMapAPI when the BlueMap mod is present; older exact targets do not include the direct BlueMapAPI bridge.
 6. For squaremap embedded mode, set `adapters.squaremap.enabled: true`; KWC only installs when an existing squaremap web root is detected.
 7. For Dynmap embedded mode, set `adapters.dynmap.enabled: true`; KWC reads Dynmap `webpath`, installs its own assets, and maintains only a marked block in Dynmap `index.html`.
 8. For Pl3xMap embedded mode on Bukkit/Paper-family or Fabric, set `adapters.pl3xmap.enabled: true`; KWC reads `settings.web-directory.path` from Pl3xMap `config.yml`, installs its own assets, and maintains only a marked block in Pl3xMap `index.html`. Current Pl3xMap 26.2 does not publish a NeoForge build.
@@ -192,7 +192,7 @@ The previous BlueMapWebChat 4.x installation is migration input only: KOKOTO Web
 > **BMWC HTTPS migration:** the standard BMWC `/bmwc/api` and `/bmwc/chat` public layout moves to KWC's `/chat` layout. Standard BMWC API URL settings are normalized to empty automatic values, but Caddy/nginx files are not rewritten automatically and must be changed to the `/chat` prefix-stripping layout.
 
 
-Platform-neutral chat/session/security models, public/DM/group persistence, signed relay, HTTP/SSE, Web Push and endpoint orchestration live in `kwc-core`. Shared BlueMap assets/config generation and Bukkit `webapp.conf` integration live in `kwc-adapter-bluemap`; the Java 25 `kwc-adapter-bluemap-api` bridge supplies Fabric/NeoForge 26.1.2/26.2/26.3 and Forge 26.1.2/26.2 BlueMapAPI registration; squaremap web-directory/index integration lives in `kwc-adapter-squaremap`; Dynmap `webpath`/index integration lives in `kwc-adapter-dynmap`; Pl3xMap `settings.web-directory.path`/index integration lives in `kwc-adapter-pl3xmap`; LiveAtlas static-web-root/index integration lives in `kwc-adapter-liveatlas`; uNmINeD static-export/index integration lives in `kwc-adapter-unmined`; standalone assets live independently in `kwc-standalone-frontend`; loader lifecycle and Minecraft integration live in `kwc-platform-bukkit`, `kwc-platform-fabric`, `kwc-platform-neoforge`, and the exact-target `kwc-platform-forge` tree.
+Platform-neutral chat/session/security models, public/DM/group persistence, signed relay, HTTP/SSE, Web Push and endpoint orchestration live in `kwc-core`. Shared BlueMap assets/config generation and Bukkit `webapp.conf` integration live in `kwc-adapter-bluemap`; the Java 25 `kwc-adapter-bluemap-api` bridge supplies Fabric/NeoForge 26.1.2/26.2/26.3 and Forge 26.1.2/26.2/26.3 BlueMapAPI registration; squaremap web-directory/index integration lives in `kwc-adapter-squaremap`; Dynmap `webpath`/index integration lives in `kwc-adapter-dynmap`; Pl3xMap `settings.web-directory.path`/index integration lives in `kwc-adapter-pl3xmap`; LiveAtlas static-web-root/index integration lives in `kwc-adapter-liveatlas`; uNmINeD static-export/index integration lives in `kwc-adapter-unmined`; standalone assets live independently in `kwc-standalone-frontend`; loader lifecycle and Minecraft integration live in `kwc-platform-bukkit`, `kwc-platform-fabric`, `kwc-platform-neoforge`, and the exact-target `kwc-platform-forge` tree.
 
 KOKOTO WebChat 5.2.0 uses Relay Protocol v2 with explicit `groups -> peers`, one shared secret per group, independent request-by-request peer authentication, a stateless diagnostic handshake endpoint, HKDF-SHA256 directional keys, and AES-256-GCM hop-by-hop payload protection. Relay v1/BMWC endpoints are no longer interoperable and return HTTP 426; see `docs/en/13-relay-multi-server.md`.
 
@@ -460,7 +460,7 @@ kwc.update.notify
 - `docs/en/README.md` - complete user and operator manual for all features
 - `docs/en/17-reference.md` - configuration reference
 - `docs/en/13-relay-multi-server.md` - Relay Protocol v2 public chat, cross-server DM/read receipts, trust and forwarding rules
-- `docs/en/15-upgrades-migration.md` - consolidated upgrade and migration guide through 5.3.2
+- `docs/en/15-upgrades-migration.md` - consolidated upgrade and migration guide through 5.3.3
 - `wiki/` - GitHub Wiki source pages using safe page names without `and` / `&`
 - `docs/en/14-https-hosting.md` - HTTPS reverse proxy setup
 - `docs/en/17-reference.md` - language files and fallback behavior
@@ -499,7 +499,7 @@ Existing configs that still contain legacy generated display names such as `Blue
 
 ## Forge
 
-Forge uses exact-target server JARs for Minecraft 1.18.2 through 26.2. The Forge tree is split into `src/common` plus `compat118`, `compatClassic`, `compatModern`, and `compat26`; see `kwc-platform-forge/README.md` and `docs/en/12-standalone-adapters.md`. Direct BlueMapAPI integration is limited to Forge 26.1.2/26.2; older Forge targets use the loader-neutral filesystem/static-map adapters. Build helpers select JDK 17/21/25 per exact target; use `kwc-platform-forge/build-all.bat` (Windows) or `build-all.sh` instead of forcing every ForgeGradle generation through one system JVM.
+Forge uses exact-target server JARs for Minecraft 1.18.2 through 26.3. The Forge tree is split into `src/common` plus `compat118`, `compatClassic`, `compatModern`, and `compat26`; see `kwc-platform-forge/README.md` and `docs/en/12-standalone-adapters.md`. Direct BlueMapAPI integration is limited to Forge 26.1.2/26.2/26.3; older Forge targets use the loader-neutral filesystem/static-map adapters. Build helpers select JDK 17/21/25 per exact target; use `kwc-platform-forge/build-all.bat` (Windows) or `build-all.sh` instead of forcing every ForgeGradle generation through one system JVM.
 
 ## AI assistance disclosure
 

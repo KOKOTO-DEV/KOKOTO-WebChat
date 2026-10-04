@@ -1,5 +1,7 @@
 # モデレーションと権限
 
+> **機能の場所:** 管理 → コンテンツフィルター
+
 [ドキュメントホーム](README.md)
 
 ## 使い方
@@ -73,7 +75,7 @@ private-chat-super-admins:
   - "00000000-0000-0000-0000-000000000000"
 ```
 
-メタデータビューでは DM/group の title・participant、message count、概算 storage usage、retention state、lock/exclusion と残りの metadata 管理機能を確認できます。旧 cleanup-preview counter workflow は 5.3.2 には含まれません。
+メタデータビューでは DM/group の title・participant、message count、概算 storage usage、retention state、lock/exclusion と残りの metadata 管理機能を確認できます。旧 cleanup-preview counter workflow は 5.3.3 には含まれません。
 
 `direct-message.admin-audit.enabled` は default-off の read-only DM 本文監査スイッチです。`private-chat-super-admins` に明示した account だけが利用でき、監査 view では送信、Reply、削除、既読更新はできません。各 page read は `admin.dm-audit-read` として記録されます。`group-chat.admin-audit.enabled` は独立した read-only group 本文監査スイッチです。
 

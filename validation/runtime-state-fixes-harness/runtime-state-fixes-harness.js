@@ -74,7 +74,7 @@ const sourceHtml = fn(identity, 'messageOriginSourceHtml');
 check(sourceHtml.includes('kwc-source-label'), 'Web/Game remains a source label');
 check(sourceHtml.includes('kwc-message-dm-target') && sourceHtml.includes('directMessageTargetDataAttributes(target)'), 'Web/Game source is a DM button when a target UUID exists');
 check(rootAuth.includes('kwcFaIcon("user", "kwc-status-icon")'), 'header user count has visible shared user icon');
-check(server.includes('if (!selfUuid.isBlank() && presenceVisibleInLists(selfUuid)) users.add(selfUuid);'), 'offline self is excluded from header visible-user count');
+check(server.includes('int count = visiblePresenceUsers(ctx.account.uuid).size();'), 'header visible-user count reuses privacy-filtered Game/Web presence union');
 check(server.includes('PresencePolicy.Result presence = presenceListSnapshot(uuid);'), 'online-user list uses privacy-filtered presence snapshot');
 check(pinsAdmin.includes('pinnedByDetailHtml(pin)') && pinsAdmin.includes('pinnedByDisplayName') && pinsAdmin.includes('pinnedByUsername'), 'group pinned-by detail consumes display+real identity fields');
 check(store.includes('pinned_by_username TEXT NOT NULL DEFAULT') && store.includes('pinned_by_display_name TEXT NOT NULL DEFAULT'), 'group pin snapshots preserve pinner real/display names');

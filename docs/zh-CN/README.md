@@ -2,7 +2,9 @@
 
 从安装开始，再进入实际使用的功能。每个功能页均按 **使用方法 → 设置 / 运维 → 工作原理 → 故障排除** 排列。
 
-WebChat：**用户设置 → 帮助**。游戏：`/kchat docs zh`。Wiki：`/kchat wiki`。
+WebChat：**用户设置 → 帮助**。KWC 会把内置/用户 Markdown 渲染为正常的 HTML 文档，页面之间的链接也会留在本地 Help 中，因此无需互联网连接即可使用。每个页面的顶部和底部还会提供同语言的在线 GitHub 文档以及英文 Wiki 链接。游戏：`/kchat docs zh`。Wiki：`/kchat wiki`。
+
+如需添加其他语言，请将自动生成的 `plugins/KOKOTO-WebChat/docs/_template/en/` 复制为 `plugins/KOKOTO-WebChat/docs/<locale>/`（例如 `docs/de/`），再翻译其中的 Markdown 文件。服务器自定义翻译优先于内置文档；未提供的语言会回退到内置英文。
 
 1. [安装与首次启动](01-installation.md)
 2. [公共聊天](02-public-chat.md)

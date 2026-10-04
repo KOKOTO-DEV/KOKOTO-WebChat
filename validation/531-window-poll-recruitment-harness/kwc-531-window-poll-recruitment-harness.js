@@ -31,9 +31,9 @@ has(privateMgmt, 'mountPrivateWindowOwnedOverlay("group", wrap);', 'room-local s
 has(privateMgmt, 'state.dmModalOpen = false;', 'DM stale-open state can recover when DOM is missing');
 has(privateMgmt, 'state.groupModalOpen = false;', 'Group stale-open state can recover when DOM is missing');
 
-has(rootPom, '<version>5.3.2</version>', 'Maven product version is 5.3.2');
-has(pluginYml, 'version: 5.3.2', 'Bukkit product version is 5.3.2');
-has(migration, 'CONFIG_SCHEMA_VERSION = "5.3.0"', '5.3.2 keeps the unchanged 5.3.0 config schema');
+has(rootPom, '<version>5.3.3</version>', 'Maven product version is 5.3.3');
+has(pluginYml, 'version: 5.3.3', 'Bukkit product version is 5.3.3');
+has(migration, 'CONFIG_SCHEMA_VERSION = "5.3.0"', '5.3.3 keeps the unchanged 5.3.0 config schema');
 has(bukkitMigration, 'PortableConfigMigration.CONFIG_SCHEMA_VERSION', 'Bukkit migration uses schema version rather than product patch version');
 
 has(manager, 'createPoll(', 'poll creation exists');

@@ -24,7 +24,7 @@ frontend:
     enabled: false
 ```
 
-Bukkit では KWC が BlueMap の web directory と `webapp.conf` を更新します。Fabric/NeoForge および Forge 26.1.2/26.2 + BlueMap 5.21+ では BlueMapAPI 2.8.0 から web root を取得し、script/style を API 登録するため `webapp.conf` は変更しません。BlueMap 連携が有効な場合、`/kchat reload` は `bluemap reload light` を自動要求し、次の BlueMap API `onEnable` で新しい KWC 設定を再登録します。
+Bukkit では KWC が BlueMap の web directory と `webapp.conf` を更新します。Fabric/NeoForge および Forge 26.1.2/26.2/26.3 + BlueMap 5.21+ では BlueMapAPI 2.8.0 から web root を取得し、script/style を API 登録するため `webapp.conf` は変更しません。BlueMap 連携が有効な場合、`/kchat reload` は `bluemap reload light` を自動要求し、次の BlueMap API `onEnable` で新しい KWC 設定を再登録します。
 
 ### 5.2 Pl3xMap 埋め込みモード
 

@@ -697,16 +697,14 @@
     return `${server ? `<span class="kwc-archive-server-badge">[${esc(server)}]</span>` : ""}<span class="kwc-archive-identity">${esc(display)}${realPart}</span>`;
   }
 
-  function archiveReplyHtml(msg, archive) {
+  function archiveReplyHtml(msg, archive, messageIndex) {
     if (!msg || (!msg.replyToId && !msg.replyToPreview && !msg.replyToSender)) return "";
     const replyId = String(msg.replyToId || "");
-    const target = replyId && archive && Array.isArray(archive.messages)
-      ? archive.messages.find(item => String(item && item.id || "") === replyId)
-      : null;
-    // If the replied message is part of the saved snapshot, preserve the same
-    // static display-name + real-account-name identity used by normal archive
-    // messages. For replies outside the selected range, fall back to the reply
-    // label captured by the source message.
+    let target = null;
+    if (replyId) {
+      if (messageIndex && typeof messageIndex.get === "function") target = messageIndex.get(replyId) || null;
+      else if (archive && Array.isArray(archive.messages)) target = archive.messages.find(item => String(item && item.id || "") === replyId) || null;
+    }
     const identity = target
       ? archiveIdentityHtml(target)
       : `<strong>${esc(plainMinecraftName(msg.replyToSender || "").trim() || t("reply.reply", "Reply"))}</strong>`;
@@ -719,7 +717,7 @@
     return html ? `<div class="kwc-archive-reactions">${html}</div>` : "";
   }
 
-  function archiveImageHtml(body, archiveId, messageId) {
+  function archiveImageHtml(body, archiveId, messageId, imageLoading) {
     const seen = new Set();
     const urls = parseUrls(body).filter(raw => {
       const key = String(raw || "");
@@ -730,13 +728,15 @@
     return urls.map((raw, idx) => {
       const href = safePreviewUrl(normalizeUrl(raw));
       if (!href) return "";
-      return `<a class="kwc-image-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer"><img class="kwc-archive-image" src="${esc(href)}" alt="" loading="eager" data-archive-image="${esc(String(archiveId || "") + ":" + String(messageId || "") + ":" + idx)}"></a><div class="kwc-archive-attachment-lost kwc-hidden" data-archive-image-lost="${esc(String(archiveId || "") + ":" + String(messageId || "") + ":" + idx)}">${esc(t("archive.originalLost", "Original unavailable"))}</div>`;
+      return `<a class="kwc-image-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer"><img class="kwc-archive-image" src="${esc(href)}" alt="" loading="${esc(imageLoading === "eager" ? "eager" : "lazy")}" data-archive-image="${esc(String(archiveId || "") + ":" + String(messageId || "") + ":" + idx)}"></a><div class="kwc-archive-attachment-lost kwc-hidden" data-archive-image-lost="${esc(String(archiveId || "") + ":" + String(messageId || "") + ":" + idx)}">${esc(t("archive.originalLost", "Original unavailable"))}</div>`;
     }).join("");
   }
 
   function hydrateArchiveImages(root) {
     if (!root) return;
     root.querySelectorAll("img[data-archive-image]").forEach(img => {
+      if (img.dataset.kwcArchiveImageHydrated === "1") return;
+      img.dataset.kwcArchiveImageHydrated = "1";
       const fail = () => {
         const key = img.getAttribute("data-archive-image") || "";
         const lost = root.querySelector(`[data-archive-image-lost="${cssEscape(key)}"]`);
@@ -784,29 +784,87 @@
     hydrateArchiveAttachmentLinks(root);
   }
 
-  function archiveMessagesHtml(archive) {
+  function createArchiveRenderContext(archive) {
     const messages = Array.isArray(archive && archive.messages) ? archive.messages : [];
+    const messageIndex = new Map();
+    for (const msg of messages) {
+      const id = String(msg && msg.id || "");
+      if (id && !messageIndex.has(id)) messageIndex.set(id, msg);
+    }
+    return {messages, messageIndex};
+  }
+
+  function archiveMessageHtml(msg, archive, renderState, imageLoading) {
+    const key = archiveDateKey(msg && msg.time);
+    let sep = "";
+    if (key && key !== renderState.dayKey) {
+      renderState.dayKey = key;
+      sep = `<div class="kwc-archive-date-separator">${esc(archiveDateLabel(msg.time))}</div>`;
+    }
+    const membership = archive.sourceType === "group" && (msg.eventType === "member_join" || msg.eventType === "member_leave");
+    if (membership) {
+      const marker = "__KWC_GROUP_ARCHIVE_IDENTITY__";
+      const leaving = msg.eventType === "member_leave";
+      const template = fmt(leaving ? "group.memberLeft" : "group.memberJoined", leaving ? "{player} left the room." : "{player} joined the room.", {player: marker});
+      const parts = String(template || "").split(marker);
+      const identity = archiveIdentityHtml(msg);
+      const eventHtml = parts.length >= 2 ? parts.map(esc).join(identity) : esc(groupMembershipEventText(msg));
+      return sep + `<div class="kwc-msg kwc-group-message kwc-group-membership-event kwc-archive-message"><span class="kwc-group-membership-event-text">${eventHtml}</span><span class="kwc-group-membership-event-time kwc-time">${esc(formatMessageTime(msg.time))}</span></div>`;
+    }
+    const mine = !!(state.username && msg.senderUsername && String(state.username).toLowerCase() === String(msg.senderUsername).toLowerCase());
+    return sep + `<div class="kwc-msg kwc-dm-message kwc-archive-message${mine ? " kwc-mine" : ""}"><div class="kwc-meta kwc-dm-message-meta">${archiveIdentityHtml(msg)}<span class="kwc-meta-sep" aria-hidden="true">·</span><span class="kwc-time">${esc(formatMessageTime(msg.time))}</span></div>${archiveReplyHtml(msg, archive, renderState.messageIndex)}<div class="kwc-text kwc-dm-message-body">${directMessageBodyHtml(msg.body || "")}</div>${archiveImageHtml(msg.body || "", archive.id, msg.id, imageLoading)}${archiveReactionHtml(msg)}</div>`;
+  }
+
+  function archiveMessagesHtml(archive, options) {
+    const opts = options || {};
+    const context = opts.context || createArchiveRenderContext(archive);
+    const renderState = {
+      dayKey: String(opts.dayKey || ""),
+      messageIndex: context.messageIndex
+    };
+    const start = Math.max(0, Number(opts.start || 0));
+    const parsedEnd = Number(opts.end);
+    const end = Math.min(context.messages.length, Number.isFinite(parsedEnd) ? parsedEnd : context.messages.length);
+    let html = "";
+    for (let i = start; i < end; i++) html += archiveMessageHtml(context.messages[i], archive, renderState, opts.imageLoading || "lazy");
+    return {html, dayKey: renderState.dayKey, context};
+  }
+
+  function nextArchiveRenderTurn(callback) {
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => callback());
+    else setTimeout(callback, 0);
+  }
+
+  function renderConversationArchiveIncrementally(archive, wrap) {
+    const box = wrap && wrap.querySelector(".kwc-archive-messages");
+    if (!box) return;
+    const context = createArchiveRenderContext(archive);
+    const total = context.messages.length;
+    const batchSize = 64;
+    let index = 0;
     let dayKey = "";
-    return messages.map(msg => {
-      const key = archiveDateKey(msg.time);
-      let sep = "";
-      if (key && key !== dayKey) {
-        dayKey = key;
-        sep = `<div class="kwc-archive-date-separator">${esc(archiveDateLabel(msg.time))}</div>`;
+    const generation = String(Date.now()) + ":" + Math.random().toString(36).slice(2);
+    wrap.dataset.kwcArchiveRenderGeneration = generation;
+    box.innerHTML = `<div class="kwc-dm-empty kwc-archive-loading">${esc(t("admin.loading", "Loading..."))}</div>`;
+
+    const renderBatch = () => {
+      if (!wrap.isConnected || wrap.dataset.kwcArchiveRenderGeneration !== generation) return;
+      if (index === 0) box.innerHTML = "";
+      const end = Math.min(total, index + batchSize);
+      const rendered = archiveMessagesHtml(archive, {context, start:index, end, dayKey, imageLoading:"lazy"});
+      dayKey = rendered.dayKey;
+      if (rendered.html) {
+        const holder = document.createElement("div");
+        holder.innerHTML = rendered.html;
+        while (holder.firstChild) box.appendChild(holder.firstChild);
+        hydrateConversationArchiveMedia(box);
       }
-      const membership = archive.sourceType === "group" && (msg.eventType === "member_join" || msg.eventType === "member_leave");
-      if (membership) {
-        const marker = "__KWC_GROUP_ARCHIVE_IDENTITY__";
-        const leaving = msg.eventType === "member_leave";
-        const template = fmt(leaving ? "group.memberLeft" : "group.memberJoined", leaving ? "{player} left the room." : "{player} joined the room.", {player: marker});
-        const parts = String(template || "").split(marker);
-        const identity = archiveIdentityHtml(msg);
-        const eventHtml = parts.length >= 2 ? parts.map(esc).join(identity) : esc(groupMembershipEventText(msg));
-        return sep + `<div class="kwc-msg kwc-group-message kwc-group-membership-event kwc-archive-message"><span class="kwc-group-membership-event-text">${eventHtml}</span><span class="kwc-group-membership-event-time kwc-time">${esc(formatMessageTime(msg.time))}</span></div>`;
-      }
-      const mine = !!(state.username && msg.senderUsername && String(state.username).toLowerCase() === String(msg.senderUsername).toLowerCase());
-      return sep + `<div class="kwc-msg kwc-dm-message kwc-archive-message${mine ? " kwc-mine" : ""}"><div class="kwc-meta kwc-dm-message-meta">${archiveIdentityHtml(msg)}<span class="kwc-meta-sep" aria-hidden="true">·</span><span class="kwc-time">${esc(formatMessageTime(msg.time))}</span></div>${archiveReplyHtml(msg, archive)}<div class="kwc-text kwc-dm-message-body">${directMessageBodyHtml(msg.body || "")}</div>${archiveImageHtml(msg.body || "", archive.id, msg.id)}${archiveReactionHtml(msg)}</div>`;
-    }).join("");
+      index = end;
+      if (index < total) nextArchiveRenderTurn(renderBatch);
+      else if (total === 0) box.innerHTML = `<div class="kwc-dm-empty">${esc(t("archive.empty", "No saved conversations."))}</div>`;
+    };
+
+    nextArchiveRenderTurn(renderBatch);
   }
 
   async function openConversationArchive(id) {
@@ -824,30 +882,28 @@
     const wrap = document.createElement("div");
     wrap.className = "kwc-modal-backdrop kwc-dm-modal-backdrop kwc-archive-backdrop";
     applyDetachedModalTheme(wrap);
-    wrap.innerHTML = `<div class="kwc-modal kwc-archive-viewer"><div class="kwc-archive-view-head"><div><div class="kwc-archive-view-title">${esc(archive.title || t("archive.defaultTitle", "Saved conversation"))}</div><div class="kwc-archive-view-meta">${esc(archiveSourceLabel(archive.sourceType))} · ${esc(String(archive.messageCount || 0))} · ${esc(archiveMetadataTime(archive.firstMessageAt))} ~ ${esc(archiveMetadataTime(archive.lastMessageAt))}</div></div><div class="kwc-row"><button class="kwc-button" id="kwc-archive-pdf">${esc(t("archive.exportPdf", "Export PDF"))}</button><button class="kwc-button" id="kwc-archive-view-close">${esc(t("button.close", "Close"))}</button></div></div><div class="kwc-archive-messages">${archiveMessagesHtml(archive)}</div></div>`;
+    wrap.innerHTML = `<div class="kwc-modal kwc-archive-viewer"><div class="kwc-archive-view-head"><div><div class="kwc-archive-view-title">${esc(archive.title || t("archive.defaultTitle", "Saved conversation"))}</div><div class="kwc-archive-view-meta">${esc(archiveSourceLabel(archive.sourceType))} · ${esc(String(archive.messageCount || 0))} · ${esc(archiveMetadataTime(archive.firstMessageAt))} ~ ${esc(archiveMetadataTime(archive.lastMessageAt))}</div></div><div class="kwc-row"><button class="kwc-button" id="kwc-archive-pdf">${esc(t("archive.exportPdf", "Export PDF"))}</button><button class="kwc-button" id="kwc-archive-view-close">${esc(t("button.close", "Close"))}</button></div></div><div class="kwc-archive-messages"></div></div>`;
     document.body.appendChild(wrap);
-    installSenderIdentityToggle(wrap);
-    hydrateConversationArchiveMedia(wrap);
-    const close = () => wrap.remove();
+    const close = () => {
+      wrap.dataset.kwcArchiveRenderGeneration = "closed";
+      if (wrap.isConnected) wrap.remove();
+    };
     wrap.addEventListener("click", e => { if (e.target === wrap) close(); });
     wrap.querySelector("#kwc-archive-view-close").onclick = close;
     wrap.querySelector("#kwc-archive-pdf").onclick = () => exportConversationArchivePdf(archive, wrap);
+    renderConversationArchiveIncrementally(archive, wrap);
   }
 
   function exportConversationArchivePdf(archive, sourceWrap) {
     const printWindow = window.open("", "_blank");
     if (!printWindow) { alert(t("archive.popupBlocked", "The PDF export window was blocked by the browser.")); return; }
-    const sourceViewer = sourceWrap.querySelector(".kwc-archive-viewer");
-    const content = sourceViewer ? sourceViewer.cloneNode(true) : null;
-    if (!content) { try { printWindow.close(); } catch (_) {} return; }
-    content.querySelectorAll("button").forEach(btn => btn.remove());
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
     const detailed = `${archiveSourceLabel(archive.sourceType)} · ${archiveMetadataTime(archive.firstMessageAt)} ~ ${archiveMetadataTime(archive.lastMessageAt)} · ${t("archive.savedAt", "Saved")} ${archiveMetadataTime(archive.createdAt)}${zone ? " · " + zone : ""}`;
-    const head = content.querySelector(".kwc-archive-view-head");
-    if (head) {
-      const meta = head.querySelector(".kwc-archive-view-meta");
-      if (meta) meta.textContent = detailed;
-    }
+    const printContext = createArchiveRenderContext(archive);
+    const rendered = archiveMessagesHtml(archive, {context:printContext, imageLoading:"eager"});
+    const content = document.createElement("div");
+    content.className = "kwc-modal kwc-archive-viewer";
+    content.innerHTML = `<div class="kwc-archive-view-head"><div><div class="kwc-archive-view-title">${esc(archive.title || t("archive.defaultTitle", "Saved conversation"))}</div><div class="kwc-archive-view-meta">${esc(detailed)}</div></div></div><div class="kwc-archive-messages">${rendered.html}</div>`;
     const baseHref = document.baseURI || window.location.href;
     const printCss = `
       @page { size: auto; margin: 14mm 13mm 16mm; }

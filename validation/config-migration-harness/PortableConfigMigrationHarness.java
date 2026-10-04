@@ -268,7 +268,11 @@ public final class PortableConfigMigrationHarness {
         Files.writeString(path, config, StandardCharsets.UTF_8);
         Files.writeString(dir.resolve("config-migration-5.3.0.yml"), "stale", StandardCharsets.UTF_8);
         PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.3.0", opener(), PortableConfigMigrationHarness::snapshot, null);
-        check(!r.changed(), "fixed current version should not rewrite same-language config");
+        check(r.changed(), "fixed current version should synchronize missing release-version metadata");
+        Map<String,Object> fixedValues = snapshot(Files.newInputStream(path));
+        check("5.3.3".equals(fixedValues.get("release-version")), "release-version metadata was not synchronized");
+        PortableConfigMigration.Result second = PortableConfigMigration.reconcile(dir, "5.3.0", opener(), PortableConfigMigrationHarness::snapshot, null);
+        check(!second.changed(), "fixed current version should be stable after release-version synchronization");
         check(!r.automaticMigrationEnabled(), "fixed current version should keep automatic migration disabled");
         check(!Files.exists(dir.resolve("config-migration-5.3.0.yml")), "fixed current version should remove stale report");
         check(Boolean.FALSE.equals(snapshot(Files.newInputStream(path)).get("feature.enabled")), "fixed current value changed unexpectedly");

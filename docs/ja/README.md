@@ -2,7 +2,9 @@
 
 インストールから始め、実際に使う機能へ移動してください。各ページは **使い方 → 設定 / 運用 → 動作の仕組み → トラブルシューティング** の順です。
 
-WebChat: **ユーザー設定 → ヘルプ**. Game: `/kchat docs ja`. Wiki: `/kchat wiki`.
+WebChat: **ユーザー設定 → ヘルプ**。KWC は内蔵/ユーザー Markdown を通常の HTML ドキュメントとして表示し、ページ間リンクもローカル Help 内で移動できるため、インターネット接続なしでも利用できます。各ページの上部と下部には、同じ言語のオンライン GitHub ドキュメントと英語 Wiki へのリンクも表示されます。Game: `/kchat docs ja`. Wiki: `/kchat wiki`.
+
+別の言語を追加する場合は、自動生成される `plugins/KOKOTO-WebChat/docs/_template/en/` を `plugins/KOKOTO-WebChat/docs/<locale>/`（例: `docs/de/`）へコピーし、Markdown を翻訳してください。サーバー側のカスタム翻訳が内蔵文書より優先され、未提供言語は内蔵英語へフォールバックします。
 
 1. [インストールと初回起動](01-installation.md)
 2. [公開チャット](02-public-chat.md)

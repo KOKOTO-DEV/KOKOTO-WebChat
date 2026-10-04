@@ -1,5 +1,7 @@
 # Public Chat
 
+> **Feature location:** Public Chat
+
 [Documentation home](README.md)
 
 ## How to use

@@ -6,12 +6,11 @@
 
 [PNG](docs/assets/architecture-5.3.0.png) · [SVG](docs/assets/architecture-5.3.0.svg)
 
-> 可视化手册、动态图、可编辑的图表源文件以及参考标准列表位于 `docs/assets/`、`docs/en/17-reference.md` 和 `docs/en/17-reference.md`。
+> 可视化手册、动态图、可编辑的图表源文件以及参考标准列表位于 `docs/assets/`、`docs/AUTHORING.md` 和 `docs/en/17-reference.md`。
 
-## 5.3.2 发布版
+## 5.3.3 发布版
 
-5.3.2 在保持 Relay Protocol 2.2 与 config schema 5.3.0 不变的情况下，继续完善 5.3.1 的 Event/UI 行为。Poll 支持不会重复计数的单选/多选以及每位投票者的选择上限。Recruitment 使用管理员自定义角色名，省略人数时默认为1；默认禁止同时报名多个角色，也可按需允许，并可独立选择 single-confirm / multi-confirm 策略。Android/iOS 的公共聊天、DM、群聊附件以及管理员批量表情上传都会在顺序传输前 snapshot picker 文件；公共聊天继续使用兼容 `VisualViewport`、`innerHeight` 与 document viewport 不同步变化的可见区域处理；在智能手机/平板的 single-pane 模式中，DM 和群聊不再使用 detached body backdrop，也不再只是作为 `#kwc-root` 的同级 overlay，而是直接挂载为公共 composer 所在同一个 `.kwc-panel` 内的 overlay，因此 private composer 会被与公共聊天完全相同、已实际验证的可见 panel 边界裁切。map add-on 在输入结束后仍会准确恢复键盘弹出前的 frame geometry。公共聊天最小化后仍可拖动，但最小化坐标不会写入正常窗口位置；展开时恢复正常位置与滚动锚点，同时 resize hitbox 始终禁用。个人屏蔽会立即抑制公共/DM/群聊 typing 状态并保持公共历史布局稳定；Relay 用户也会按来源服务器 + UUID identity 应用相同的屏蔽策略。账号保存的表情收藏不会因普通 config/SSE refresh 或短暂读取失败而被清空。账号共享通知收件箱会明确区分未读/已读项目，仅打开收件箱或房间不会消费通知。默认启用 **查看目标消息后从通知收件箱删除该通知**：只有实际看到的目标消息对应通知会被删除；这个默认启用的选项显示在通知收件箱底部，而不是普通聊天设置中；关闭后，该项目会保留为 **已读**。DM/群聊历史浏览也使用与公共聊天相同的**跳到最新消息**按钮和统一的历史末端提示，从较早的搜索结果跳转后也能正确返回最新页面。DM/群聊清理预览计数被移除，但实际保留期、锁定、自动清理和排除策略继续保留。PC map add-on + PiP、PC Standalone + PiP、移动端 map add-on、移动端 Standalone 共用同一 canonical feature/config/state 路径；移动端 PiP 不属于 supported matrix。
-
+5.3.3 是基于最终 5.3.2 的维护版本。Relay Protocol **2.2** 与 config schema **5.3.0** 保持不变，同时新增由 KWC 服务器直接提供的 en/ko/ja/zh-CN 离线 Help，分离产品显示用 `release-version` 与配置架构用 `config-version`，并将 Forge 26.3 启用为 Java 25 exact target。公共/DM/群聊的准确目标消息一旦真正进入可见区域，对应通知就会立即标记已读或删除；移动端回到前台、软键盘、屏幕旋转和浏览器 viewport 变化也会立即重新执行同一判断。删除消息时也会清理准确指向该消息的通知。修复了触控 PC 被误判为移动端的问题，使桌面 DM/群聊 multi-window 保持启用，并让 private 的发送者名称/正文 typography 与公共聊天一致。同时修正 Game/Web 在线人数、上传保留期、置顶附件保护、置顶/取消置顶确认、构建进度与各 loader 的版本报告。
 
 ## 5.3.0 版本
 
@@ -37,7 +36,7 @@
 
 从 5.2.0 开始，更新检查器只查询 canonical Modrinth `kokoto-webchat` 项目。旧 BMWC 项目地址不再作为实际更新来源或当前发布地址。
 
-在 Bukkit/Paper/Spigot 上可使用 BlueMap、squaremap、Dynmap、Pl3xMap、LiveAtlas、uNmINeD、Minecraft Overviewer 或 standalone WebChat。Fabric 1.18.2～26.3、NeoForge 1.20.2～26.3 与 Forge 1.18.2～26.2 exact-target 构建共用 core/standalone frontend，并支持 squaremap、Dynmap、LiveAtlas、uNmINeD、Overviewer 文件系统适配器。Pl3xMap 文件系统适配器也支持 Fabric；BlueMapAPI 集成可用于受支持的 Fabric/NeoForge 目标以及 Forge 26.1.2/26.2。
+在 Bukkit/Paper/Spigot 上可使用 BlueMap、squaremap、Dynmap、Pl3xMap、LiveAtlas、uNmINeD、Minecraft Overviewer 或 standalone WebChat。Fabric 1.18.2～26.3、NeoForge 1.20.2～26.3 与 Forge 1.18.2～26.3 exact-target 构建共用 core/standalone frontend，并支持 squaremap、Dynmap、LiveAtlas、uNmINeD、Overviewer 文件系统适配器。Pl3xMap 文件系统适配器也支持 Fabric；BlueMapAPI 集成可用于受支持的 Fabric/NeoForge 目标以及 Forge 26.1.2/26.2/26.3。
 
 ## 主要功能
 
@@ -82,7 +81,7 @@ mvn clean package
 ```
 
 ```text
-kwc-platform-bukkit/target/KOKOTO-WebChat-5.3.2-Bukkit-1.18-26.3.jar
+kwc-platform-bukkit/target/KOKOTO-WebChat-5.3.3-Bukkit-1.18-26.3.jar
 ```
 
 ### Fabric exact-target
@@ -93,7 +92,7 @@ Fabric 按 Minecraft 版本构建 17 个 exact-target JAR，脚本会按 target 
 kwc-platform-fabric\build-all.bat
 ```
 
-Targets：`1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`。产物位于 `kwc-platform-fabric/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-Fabric-<Minecraft>.jar`。
+Targets：`1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`。产物位于 `kwc-platform-fabric/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.3-Fabric-<Minecraft>.jar`。
 
 ### NeoForge exact-target
 
@@ -103,7 +102,7 @@ NeoForge 构建 13 个 exact-target JAR。1.20.2～1.20.6 使用 NeoGradle userd
 kwc-platform-neoforge\build-all.bat
 ```
 
-Targets：`1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`。产物位于 `kwc-platform-neoforge/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-NeoForge-<Minecraft>.jar`。
+Targets：`1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`。产物位于 `kwc-platform-neoforge/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.3-NeoForge-<Minecraft>.jar`。
 
 ### Forge exact-target
 
@@ -113,13 +112,13 @@ Forge 不使用单个宽版本 JAR，而是构建 16 个按 Minecraft 版本区�
 kwc-platform-forge\build-all.bat
 ```
 
-脚本会为每个目标选择 JDK 17/21/25，并在对应 target 的 `build/libs/` 下生成 `KOKOTO-WebChat-5.3.2-Forge-<Minecraft>.jar`。
+脚本会为每个目标选择 JDK 17/21/25，并在对应 target 的 `build/libs/` 下生成 `KOKOTO-WebChat-5.3.3-Forge-<Minecraft>.jar`。
 
 ### Windows 最终发布验证
 
-> **发布构建/验证工作流包含在 source 包中。** `validate-release-windows.bat` 及其所需的 PowerShell helper 会随 source 一起提供。单独的 `KWC-5.3.2-validation-tools.zip` 只包含开发专用的浏览器回归测试工具，普通构建和发布构建都不需要它。
+> **发布构建/验证工作流包含在 source 包中。** `validate-release-windows.bat` 及其所需的 PowerShell helper 会随 source 一起提供。单独的 `KWC-5.3.3-validation-tools.zip` 只包含开发专用的浏览器回归测试工具，普通构建和发布构建都不需要它。
 
-在源码根目录运行 `validate-release-windows.bat`，会依次构建 Bukkit、17 个 Fabric target、13 个 NeoForge target 和 16 个 Forge target。只有输出 `FINAL RELEASE BUILD PASS`、在 `release-5.3.2/` 收集到准确 47 个可发布 JAR，并生成 `SHA256SUMS.txt` 后，才判定实际构建也完成最终验证。
+在源码根目录运行 `validate-release-windows.bat`，会依次构建 Bukkit、17 个 Fabric target、13 个 NeoForge target 和 17 个 Forge target。只有输出 `FINAL RELEASE BUILD PASS`、在 `release-5.3.3/` 收集到准确 48 个可发布 JAR，并生成 `SHA256SUMS.txt` 后，才判定实际构建也完成最终验证。
 
 Windows 下进行重复构建时，同一脚本支持平台选择、增量缓存、平台并行构建和实时进度：
 
@@ -132,7 +131,7 @@ validate-release-windows.bat --forge --fast
 validate-release-windows.bat --parallel
 ```
 
-平台选项可以组合使用。`--bukkit` 只构建 Bukkit/Paper 产物及其所需的 Maven reactor 依赖模块。`--fast` 会跳过 `clean`，复用已有 Maven/Gradle 输出与 dependency cache，并启用 Gradle build cache。`--parallel` 保持所选 clean/fast 模式不变；如果选择了 Bukkit，会先构建 Bukkit，Bukkit 通过后分别打开 Fabric、NeoForge、Forge 的实时构建窗口并并行运行，因此 `validate-release-windows.bat --parallel` 仍是 clean 的 47-target 最终验证，成功时会输出 `FINAL RELEASE BUILD PASS`。主控制台会持续显示经过时间、总体完成 target 数、各平台完成数和当前 Minecraft target，各工作窗口显示实际构建日志，完整日志保留在 `validation-logs/`。部分构建或 `--fast` 构建写入 `build-5.3.2/`，不视为最终发布验证。源码根目录的 `mvn clean package` 仍然只是 Bukkit Maven 构建。
+平台选项可以组合使用。`--bukkit` 只构建 Bukkit/Paper 产物及其所需的 Maven reactor 依赖模块。`--fast` 会跳过 `clean`，复用已有 Maven/Gradle 输出与 dependency cache，并启用 Gradle build cache。`--parallel` 保持所选 clean/fast 模式不变；如果选择了 Bukkit，会先构建 Bukkit，Bukkit 通过后分别打开 Fabric、NeoForge、Forge 的实时构建窗口并并行运行，因此 `validate-release-windows.bat --parallel` 仍是 clean 的 48-target 最终验证，成功时会输出 `FINAL RELEASE BUILD PASS`。主控制台会持续显示经过时间、总体完成 target 数、各平台完成数和当前 Minecraft target，各工作窗口显示实际构建日志，完整日志保留在 `validation-logs/`。部分构建或 `--fast` 构建写入 `build-5.3.3/`，不视为最终发布验证。源码根目录的 `mvn clean package` 仍然只是 Bukkit Maven 构建。
 如果 Loader worker 因可明确识别的 Gradle cache/workspace 损坏或 cache 锁定错误而失败（例如无法读取 `caches/<Gradle>/transforms/.../metadata.bin`），验证 runner 不会自动删除可能仍被锁定的主 cache，而会改用 `.build-cache/gradle-recovery/` 下的全新隔离 cache 对该平台仅重试一次。源码编译错误以及普通 dependency/build 失败不会自动重试。即使恢复构建成功，原 cache 也保持不变，可在资源管理器、杀毒软件或其他进程释放文件锁后再手动清理。
 
 
@@ -142,7 +141,7 @@ validate-release-windows.bat --parallel
 2. 启动一次服务器，生成 `<KWC data dir>/config.yml`。`<KWC data dir>` 在 Bukkit 系为 `plugins/KOKOTO-WebChat`，在 Fabric/NeoForge/Forge 为 `config/KOKOTO-WebChat`。
 3. 新生成的 config 顶层默认为 `enabled: false`；在检查设置并选择启用前，只会生成配置；/kchat reload 仍可使用。
 4. 检查存储方式、保留期限、上传、预览、认证和对外公开设置后，再改为 `enabled: true`。
-5. 如果要嵌入 BlueMap，请设置 `adapters.bluemap.enabled: true`。在 Bukkit 系中，除非手动管理 BlueMap Web 文件，否则 `auto-install` 和 `auto-patch-webapp-conf` 保持为 `true`。Fabric/NeoForge 26.1.2/26.2/26.3 与 Forge 26.1.2/26.2 在存在 BlueMap mod 时通过 BlueMapAPI 注册；26 之前的 Forge target 不提供 BlueMap 集成。
+5. 如果要嵌入 BlueMap，请设置 `adapters.bluemap.enabled: true`。在 Bukkit 系中，除非手动管理 BlueMap Web 文件，否则 `auto-install` 和 `auto-patch-webapp-conf` 保持为 `true`。Fabric/NeoForge 26.1.2/26.2/26.3 与 Forge 26.1.2/26.2/26.3 在存在 BlueMap mod 时通过 BlueMapAPI 注册；26 之前的 Forge target 不提供 BlueMap 集成。
 6. squaremap 设置 `adapters.squaremap.enabled: true`，Dynmap 设置 `adapters.dynmap.enabled: true`。Dynmap 会读取 `configuration.txt` 的 `webpath`，管理 KWC 专用资源和 `index.html` 标记区块。
 7. 在 Bukkit/Paper 系或 Fabric 上使用 Pl3xMap 时设置 `adapters.pl3xmap.enabled: true`。KWC 会读取 Pl3xMap `config.yml` 中的 `settings.web-directory.path`，管理专用资源和 `index.html` 标记区块。当前 Pl3xMap 26.2 不提供 NeoForge 构建。
 8. 使用 LiveAtlas 时，在 Bukkit/Fabric/NeoForge/Forge 上设置 `adapters.liveatlas.enabled: true`。KWC 只修改已有 LiveAtlas `index.html` 的 Web 根目录；若由外部 Caddy/nginx 从独立目录提供，请在 `web-root` 指定服务器可访问的共享/挂载路径。同一个实际 Web 根目录不要同时启用 LiveAtlas 和后端专用 KWC adapter。
@@ -341,7 +340,7 @@ kwc.update.notify
 - `docs/zh-CN/README.md` - 所有功能的完整用户与运维手册
 - `docs/zh-CN/17-reference.md`
 - `docs/zh-CN/13-relay-multi-server.md` - Relay Protocol v2 公共聊天、跨服务器私信/已读 receipt、信任与 forwarding 规则
-- `docs/zh-CN/15-upgrades-migration.md` - 截至 5.3.2 的统一升级与迁移指南
+- `docs/zh-CN/15-upgrades-migration.md` - 截至 5.3.3 的统一升级与迁移指南
 - `docs/zh-CN/14-https-hosting.md`
 - `docs/zh-CN/17-reference.md`
 - `docs/zh-CN/16-troubleshooting.md`
@@ -402,7 +401,7 @@ DM 使用独立于公开聊天历史的专用存储。`direct-message.storage: a
 
 ## Forge
 
-Forge 对 Minecraft 1.18.2～26.2 使用按 Minecraft 版本区分的 exact-target 服务端 JAR，而不是单个宽版本 JAR。源码分为 `src/common`、`compat118`、`compatClassic`、`compatModern`、`compat26`。详细目标见 `kwc-platform-forge/README.md`。BlueMapAPI 直接集成仅包含在 Forge 26.1.2/26.2 中。 全部目标请使用 `kwc-platform-forge/build-all.bat`（Windows）或 `build-all.sh`；脚本会按 exact target 自动选择 JDK 17/21/25，不能让旧版 ForgeGradle 直接使用系统 Java 25。
+Forge 对 Minecraft 1.18.2～26.3 使用按 Minecraft 版本区分的 exact-target 服务端 JAR，而不是单个宽版本 JAR。源码分为 `src/common`、`compat118`、`compatClassic`、`compatModern`、`compat26`。详细目标见 `kwc-platform-forge/README.md`。BlueMapAPI 直接集成仅包含在 Forge 26.1.2/26.2/26.3 中。 全部目标请使用 `kwc-platform-forge/build-all.bat`（Windows）或 `build-all.sh`；脚本会按 exact target 自动选择 JDK 17/21/25，不能让旧版 ForgeGradle 直接使用系统 Java 25。
 
 ## 生成式 AI 使用说明
 

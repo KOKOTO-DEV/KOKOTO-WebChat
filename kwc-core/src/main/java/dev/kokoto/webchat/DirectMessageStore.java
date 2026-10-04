@@ -618,6 +618,7 @@ public class DirectMessageStore {
         public String threadId = "";
         public String localUserUuid = "";
         public String remoteUserUuid = "";
+        public long messageId;
     }
 
     private static final class ReplyMeta {
@@ -2238,7 +2239,7 @@ public class DirectMessageStore {
                 host.warn("Failed to persist direct message delete tombstone: " + ex.getMessage());
                 return out;
             }
-            out.ok = true; out.changed = true; out.threadId = msg.threadId;
+            out.ok = true; out.changed = true; out.threadId = msg.threadId; out.messageId = messageId;
             out.localUserUuid = user; out.remoteUserUuid = jsonlOtherParticipant(msg.threadId, user);
             return out;
         }
@@ -2274,7 +2275,7 @@ public class DirectMessageStore {
                 ps.setString(1, threadId); ps.setString(2, threadId); ps.executeUpdate();
             }
             connection.commit();
-            out.ok = changed > 0; out.changed = changed > 0; out.threadId = threadId;
+            out.ok = changed > 0; out.changed = changed > 0; out.threadId = threadId; out.messageId = messageId;
             out.localUserUuid = user; out.remoteUserUuid = otherParticipant(threadId, user);
             if (!out.ok) out.error = "message_not_found";
             return out;
@@ -2314,7 +2315,7 @@ public class DirectMessageStore {
                     out.error = "store_error"; return out;
                 }
             }
-            out.ok = true; out.changed = changed; out.threadId = found.threadId;
+            out.ok = true; out.changed = changed; out.threadId = found.threadId; out.messageId = found.id;
             out.remoteUserUuid = expectedSender; out.localUserUuid = jsonlOtherParticipant(found.threadId, expectedSender);
             return out;
         }
@@ -2348,7 +2349,7 @@ public class DirectMessageStore {
                 ps.setString(1, threadId); ps.setString(2, threadId); ps.executeUpdate();
             }
             connection.commit();
-            out.ok = true; out.changed = changed > 0; out.threadId = threadId;
+            out.ok = true; out.changed = changed > 0; out.threadId = threadId; out.messageId = messageId;
             out.remoteUserUuid = expectedSender; out.localUserUuid = otherParticipant(threadId, expectedSender);
             return out;
         } catch (SQLException ex) {

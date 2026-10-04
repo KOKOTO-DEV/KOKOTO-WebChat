@@ -1,5 +1,7 @@
 # Search, Replies & Pins
 
+> **Feature location:** Conversation header → Search / Pins
+
 [Documentation home](README.md)
 
 ## How to use

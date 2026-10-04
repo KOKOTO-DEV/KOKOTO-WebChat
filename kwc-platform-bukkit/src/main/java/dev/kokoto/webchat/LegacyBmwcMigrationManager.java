@@ -158,7 +158,8 @@ final class LegacyBmwcMigrationManager {
             Files.copy(in, targetConfig, StandardCopyOption.REPLACE_EXISTING);
         }
         if (!migratedValues.isEmpty()) ConfigTextEditor.setValues(targetConfig, migratedValues);
-        ConfigTextEditor.setScalar(targetConfig, "config-version", plugin.getDescription().getVersion() + "_auto_migration");
+        ConfigTextEditor.setScalar(targetConfig, "config-version", PortableConfigMigration.CONFIG_SCHEMA_VERSION + "_auto_migration");
+        ConfigTextEditor.setScalar(targetConfig, "release-version", KwcVersion.PRODUCT_VERSION);
     }
 
     private static Map<String, String> legacyBaselines() {

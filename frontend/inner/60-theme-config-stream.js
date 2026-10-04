@@ -1396,7 +1396,8 @@
       if (!state.isPip && (!state.eventSource || state.eventSource.readyState === EventSource.CLOSED)) {
         connectStream();
       }
-      await loadHistory(false, {skipIfUnchanged: true});
+      const c = state.config || {};
+      await loadHistory(false, {skipIfUnchanged: c.uiResumeRefreshSkipUnchanged !== false});
     } catch (e) {
       console.warn("KOKOTO WebChat resume refresh failed", reason, e);
     } finally {

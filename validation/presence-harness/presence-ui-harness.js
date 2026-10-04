@@ -45,10 +45,12 @@ check(dm.includes('presenceStatusLabel("busy")'), 'busy presence rendering exist
 check(group.includes('presenceCompactHtml(m, m.uuid || "")'), 'group member compact presence');
 check(stream.includes('addEventListener("presence-update"'), 'SSE presence update listener');
 check(server.includes('presenceWebOnline') && server.includes('sseHub.snapshot()'), 'web presence derives from live SSE');
-check(server.includes('"/presence/summary"') && server.includes('loggedInCount'), 'authenticated Web login-count summary API exists');
-check(server.includes('presenceVisibleInLists(selfUuid)') && server.includes('presenceListSnapshot(uuid)'), 'offline visibility is excluded from self count and online lists');
+check(server.includes('"/presence/summary"') && server.includes('loggedInCount'), 'canonical Game/Web login-count summary API exists');
+check(server.includes('int count = visiblePresenceUsers(ctx.account.uuid).size();'), 'login count reuses canonical Game/Web presence union');
+check(server.includes('for (PlatformPlayer p : platform.onlinePlayers())') && server.includes('for (SseConnection client : sseHub.snapshot())'), 'canonical presence union includes Game and Web users');
+check(server.includes('users.put(uuid, m);'), 'canonical presence union deduplicates Game/Web identities by UUID');
 check(server.includes('PresencePolicy.resolve(presenceGameOnline(target), presenceWebOnline(target), presenceStatus(target), false)'), 'online list privacy never uses self-view exception');
-check(dm.includes('function refreshLoggedInCount()'), 'frontend refreshes active authenticated Web user count');
+check(dm.includes('function refreshLoggedInCount()'), 'frontend refreshes canonical Game/Web online user count');
 check(server.includes('PresencePolicy.resolve(game, web, manualStatus, selfView)'), 'server uses viewer-aware manual status policy');
 check(policy.includes('boolean privacyMasked = "offline".equals(manual)'), 'offline status is privacy mode');
 check(policy.includes('connected && "busy".equals(manual) ? "busy"'), 'busy status remains visible while connected');

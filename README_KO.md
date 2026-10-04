@@ -6,12 +6,11 @@
 
 [PNG](docs/assets/architecture-5.3.0.png) · [SVG](docs/assets/architecture-5.3.0.svg)
 
-> 시각 매뉴얼, 움직이는 흐름도, 편집 가능한 다이어그램 원본, 참조 표준 목록은 `docs/assets/`, `docs/en/17-reference.md`, `docs/en/17-reference.md`에 포함되어 있습니다.
+> 시각 매뉴얼, 움직이는 흐름도, 편집 가능한 다이어그램 원본, 참조 표준 목록은 `docs/assets/`, `docs/AUTHORING.md`, `docs/en/17-reference.md`에 포함되어 있습니다.
 
-## 5.3.2 릴리스
+## 5.3.3 릴리스
 
-5.3.2는 Relay Protocol 2.2와 config schema 5.3.0을 그대로 유지하면서 5.3.1의 Event/UI 동작을 보강합니다. Poll은 중복 집계가 없는 단일/다중 선택과 1인당 선택 수 제한을 지원합니다. Recruitment는 운영자가 자유롭게 정한 역할명을 사용하고 정원을 생략하면 1명으로 처리하며, 기본적으로 여러 역할 동시 신청을 막되 필요하면 허용할 수 있고 단일 확정/복수 확정 정책을 별도로 선택할 수 있습니다. Android/iOS의 공개채팅/DM/그룹 첨부와 관리자 다중 이모지 업로드는 순차 전송 전에 picker 파일을 즉시 snapshot하고, 공개채팅은 `VisualViewport`, `innerHeight`, document viewport가 서로 다르게 변하는 모바일 브라우저를 위한 가시 영역 보정을 유지합니다. 스마트폰/태블릿의 single-pane DM/그룹은 detached body backdrop이나 `#kwc-root` 형제 overlay 대신 공개채팅 composer가 실제로 들어있는 동일한 `.kwc-panel` 내부 overlay로 마운트되어, private composer도 공개채팅과 완전히 같은 실제 가시 panel 경계에 제한됩니다. map add-on은 입력 종료 후 키보드 전 프레임 위치와 크기를 정확히 복원합니다. 최소화된 공개채팅은 드래그할 수 있지만 최소화 좌표를 저장하지 않고 정상 위치와 스크롤 앵커로 복원하며 resize hitbox는 계속 비활성화합니다. 개인 차단은 공개/DM/그룹 typing 표시와 공개 기록 레이아웃에 즉시 반영되며, Relay 사용자도 원본 서버 + UUID 기준 identity로 동일하게 차단됩니다. 계정 저장 이모지 즐겨찾기는 일반 config/SSE refresh나 일시적인 읽기 실패로 비워지지 않습니다. 계정 공통 알림함은 미읽음/읽음 행을 구분하고 알림함이나 방을 열기만 해서는 알림을 소비하지 않으며, 기본 ON인 **대상 메시지를 읽으면 알림함에서 해당 알림 삭제** 옵션에 따라 실제 대상 메시지가 보인 알림 하나만 삭제합니다. 이 기본 ON 옵션은 일반 채팅 설정이 아니라 알림함 하단에 표시되며, 옵션을 끄면 해당 행은 **읽음**으로 남습니다. DM/그룹 기록 탐색도 공개채팅과 같은 **최신 메시지로 이동** 버튼과 동일한 기록 끝 안내를 사용하며, 과거 검색 결과로 이동한 뒤에도 최신 페이지로 정상 복귀할 수 있습니다. DM/그룹 정리 미리보기 숫자는 제거하지만 실제 보관기간/잠금/자동정리/자동삭제 제외 동작은 유지합니다. PC map add-on + PiP, PC Standalone + PiP, 모바일 map add-on, 모바일 Standalone은 동일한 canonical 기능/설정/상태 경로를 사용하며 모바일 PiP는 지원 매트릭스에 포함하지 않습니다.
-
+5.3.3은 최종 5.3.2를 기준으로 한 유지보수 릴리스입니다. Relay Protocol **2.2**와 config schema **5.3.0**은 그대로 유지하면서, en/ko/ja/zh-CN 문서를 KWC 서버가 직접 제공하는 오프라인 Help를 추가하고 제품 표시용 `release-version`과 설정 스키마용 `config-version`을 분리했으며 Forge 26.3을 Java 25 exact target으로 활성화했습니다. 공개/DM/그룹의 정확한 대상 메시지가 실제 화면에 보이는 순간 알림을 읽음 또는 삭제 처리하도록 보강했고, 모바일 foreground 복귀·소프트 키보드·화면 회전·브라우저 viewport 변화에서도 같은 판정을 즉시 다시 수행합니다. 삭제된 메시지의 정확한 알림 대상도 함께 정리합니다. 터치 가능한 PC를 모바일로 오인하던 문제를 고쳐 데스크톱 DM/그룹 멀티윈도우를 유지하고, private 이름/본문 글자 크기를 공개채팅과 맞췄으며, Game/Web 온라인 수 집계·업로드 보관기간·고정 메시지 첨부 보존·핀/고정 해제 확인·빌드 진행률과 loader 버전 보고도 정리했습니다.
 
 ## 5.3.0 릴리스
 
@@ -37,7 +36,7 @@
 
 5.2.0부터 업데이트 체커는 canonical Modrinth `kokoto-webchat` 프로젝트만 조회합니다. 기존 BMWC 프로젝트 주소는 더 이상 실제 업데이트 소스나 현재 배포 주소로 사용하지 않습니다.
 
-Bukkit/Paper/Spigot에서는 BlueMap, squaremap, Dynmap, Pl3xMap, LiveAtlas, uNmINeD, Minecraft Overviewer 또는 standalone WebChat을 사용할 수 있습니다. Fabric 1.18.2~26.3, NeoForge 1.20.2~26.3, Forge 1.18.2~26.2 exact-target 빌드는 공통 core/standalone frontend를 사용하며 squaremap, Dynmap, LiveAtlas, uNmINeD, Overviewer filesystem adapter를 지원합니다. Pl3xMap filesystem adapter는 Fabric에서도 지원하고, BlueMapAPI 연동은 지원되는 Fabric/NeoForge 및 Forge 26.1.2/26.2 대상에서 사용할 수 있습니다.
+Bukkit/Paper/Spigot에서는 BlueMap, squaremap, Dynmap, Pl3xMap, LiveAtlas, uNmINeD, Minecraft Overviewer 또는 standalone WebChat을 사용할 수 있습니다. Fabric 1.18.2~26.3, NeoForge 1.20.2~26.3, Forge 1.18.2~26.3 exact-target 빌드는 공통 core/standalone frontend를 사용하며 squaremap, Dynmap, LiveAtlas, uNmINeD, Overviewer filesystem adapter를 지원합니다. Pl3xMap filesystem adapter는 Fabric에서도 지원하고, BlueMapAPI 연동은 지원되는 Fabric/NeoForge 및 Forge 26.1.2/26.2/26.3 대상에서 사용할 수 있습니다.
 
 ## 주요 기능
 
@@ -88,7 +87,7 @@ mvn clean package
 ```
 
 ```text
-kwc-platform-bukkit/target/KOKOTO-WebChat-5.3.2-Bukkit-1.18-26.3.jar
+kwc-platform-bukkit/target/KOKOTO-WebChat-5.3.3-Bukkit-1.18-26.3.jar
 ```
 
 ### Fabric exact-target
@@ -99,7 +98,7 @@ Fabric은 17개 Minecraft 버전별 exact-target JAR로 빌드합니다. 스크�
 kwc-platform-fabric\build-all.bat
 ```
 
-대상: `1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`. 산출물은 `kwc-platform-fabric/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-Fabric-<Minecraft>.jar`입니다.
+대상: `1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`. 산출물은 `kwc-platform-fabric/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.3-Fabric-<Minecraft>.jar`입니다.
 
 ### NeoForge exact-target
 
@@ -109,7 +108,7 @@ NeoForge는 13개 Minecraft 버전별 exact-target JAR로 빌드합니다. 1.20.
 kwc-platform-neoforge\build-all.bat
 ```
 
-대상: `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`. 산출물은 `kwc-platform-neoforge/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-NeoForge-<Minecraft>.jar`입니다.
+대상: `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`. 산출물은 `kwc-platform-neoforge/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.3-NeoForge-<Minecraft>.jar`입니다.
 
 ### Forge exact-target
 
@@ -119,13 +118,13 @@ Forge는 범용 JAR 하나가 아니라 16개 Minecraft 버전별 exact-target J
 kwc-platform-forge\build-all.bat
 ```
 
-스크립트가 각 대상에 맞춰 JDK 17/21/25를 선택하고 `KOKOTO-WebChat-5.3.2-Forge-<Minecraft>.jar`을 각 target의 `build/libs/` 아래에 생성합니다.
+스크립트가 각 대상에 맞춰 JDK 17/21/25를 선택하고 `KOKOTO-WebChat-5.3.3-Forge-<Minecraft>.jar`을 각 target의 `build/libs/` 아래에 생성합니다.
 
 ### Windows 최종 릴리스 검증
 
-> **릴리스 빌드/검증 워크플로는 source 패키지에 포함되어 있습니다.** `validate-release-windows.bat`와 이 파일이 필요로 하는 PowerShell helper는 source에 함께 들어 있습니다. 별도의 `KWC-5.3.2-validation-tools.zip`에는 개발용 브라우저 회귀검증 도구만 들어 있으며 일반 빌드나 릴리스 빌드에는 필요하지 않습니다.
+> **릴리스 빌드/검증 워크플로는 source 패키지에 포함되어 있습니다.** `validate-release-windows.bat`와 이 파일이 필요로 하는 PowerShell helper는 source에 함께 들어 있습니다. 별도의 `KWC-5.3.3-validation-tools.zip`에는 개발용 브라우저 회귀검증 도구만 들어 있으며 일반 빌드나 릴리스 빌드에는 필요하지 않습니다.
 
-소스 루트에서 `validate-release-windows.bat`를 실행하면 Bukkit, Fabric 17개 target, NeoForge 13개 target, Forge 16개 target을 연속 빌드합니다. `FINAL RELEASE BUILD PASS`가 출력되고 `release-5.3.2/`에 배포용 JAR이 정확히 47개 모이며 `SHA256SUMS.txt`가 생성되어야 실제 빌드까지 최종 검증된 것으로 판정합니다.
+소스 루트에서 `validate-release-windows.bat`를 실행하면 Bukkit, Fabric 17개 target, NeoForge 13개 target, Forge 17개 target을 연속 빌드합니다. `FINAL RELEASE BUILD PASS`가 출력되고 `release-5.3.3/`에 배포용 JAR이 정확히 48개 모이며 `SHA256SUMS.txt`가 생성되어야 실제 빌드까지 최종 검증된 것으로 판정합니다.
 
 Windows 반복 빌드에서는 같은 스크립트로 플랫폼 선택, 증분 캐시, 플랫폼 병렬 빌드와 실시간 진행률을 사용할 수 있습니다.
 
@@ -136,7 +135,7 @@ validate-release-windows.bat --fabric --forge --fast
 validate-release-windows.bat --parallel
 ```
 
-플랫폼 옵션은 조합할 수 있습니다. `--bukkit`은 Bukkit/Paper 산출물과 필요한 Maven reactor 의존 모듈만 빌드합니다. `--fast`는 `clean`을 생략하고 기존 Maven/Gradle 산출물과 dependency cache를 재사용하며 Gradle build cache를 활성화합니다. `--parallel`은 선택된 빌드 모드는 그대로 유지하면서 Bukkit이 선택되어 있으면 Bukkit을 먼저 빌드하고, Bukkit이 통과한 뒤 Fabric/NeoForge/Forge를 각각 별도 실시간 빌드 창으로 열어 병렬 실행합니다. 따라서 `validate-release-windows.bat --parallel`은 clean 47-target 최종 검증이며 성공하면 `FINAL RELEASE BUILD PASS`가 출력됩니다. 메인 콘솔에는 경과시간, 전체 완료 target 수, 플랫폼별 완료 수와 현재 Minecraft target이 계속 표시되고, 각 작업 창에는 실제 빌드 로그가 표시되며 전체 로그는 `validation-logs/`에 남습니다. 부분 빌드 또는 `--fast` 빌드는 `build-5.3.2/`에 저장되며 최종 릴리스 검증으로 취급하지 않습니다. 루트의 `mvn clean package`도 계속 Bukkit 전용 Maven 빌드입니다.
+플랫폼 옵션은 조합할 수 있습니다. `--bukkit`은 Bukkit/Paper 산출물과 필요한 Maven reactor 의존 모듈만 빌드합니다. `--fast`는 `clean`을 생략하고 기존 Maven/Gradle 산출물과 dependency cache를 재사용하며 Gradle build cache를 활성화합니다. `--parallel`은 선택된 빌드 모드는 그대로 유지하면서 Bukkit이 선택되어 있으면 Bukkit을 먼저 빌드하고, Bukkit이 통과한 뒤 Fabric/NeoForge/Forge를 각각 별도 실시간 빌드 창으로 열어 병렬 실행합니다. 따라서 `validate-release-windows.bat --parallel`은 clean 48-target 최종 검증이며 성공하면 `FINAL RELEASE BUILD PASS`가 출력됩니다. 메인 콘솔에는 경과시간, 전체 완료 target 수, 플랫폼별 완료 수와 현재 Minecraft target이 계속 표시되고, 각 작업 창에는 실제 빌드 로그가 표시되며 전체 로그는 `validation-logs/`에 남습니다. 부분 빌드 또는 `--fast` 빌드는 `build-5.3.3/`에 저장되며 최종 릴리스 검증으로 취급하지 않습니다. 루트의 `mvn clean package`도 계속 Bukkit 전용 Maven 빌드입니다.
 Loader 작업이 Gradle cache/workspace 손상 또는 cache 잠금으로 명확히 판별되는 오류(예: `caches/<Gradle>/transforms/.../metadata.bin` 읽기 실패)로 끝나면 검증 runner는 잠겨 있을 수 있는 기본 cache를 자동 삭제하지 않습니다. 대신 `.build-cache/gradle-recovery/` 아래의 새 격리 cache로 해당 플랫폼을 한 번만 다시 시도합니다. 소스 컴파일 오류나 일반적인 dependency/build 실패는 자동 재시도하지 않습니다. 복구 빌드가 성공해도 원래 cache는 그대로 두므로 탐색기, 백신 또는 다른 프로세스의 파일 잠금이 풀린 뒤 필요할 때 수동으로 정리할 수 있습니다.
 
 
@@ -146,7 +145,7 @@ Loader 작업이 Gradle cache/workspace 손상 또는 cache 잠금으로 명확�
 2. 서버를 한 번 실행해서 `<KWC data dir>/config.yml`을 생성합니다. `<KWC data dir>`는 Bukkit 계열에서는 `plugins/KOKOTO-WebChat`, Fabric/NeoForge/Forge에서는 `config/KOKOTO-WebChat`입니다.
 3. 새로 생성된 config는 최상단 `enabled: false` 상태입니다. 설정 검토 전 웹 서버, 채팅 기능, 정리 작업이 실행되지 않게 하기 위한 안전 기본값이며, `/kchat reload`는 계속 사용할 수 있습니다.
 4. 저장 방식, 보관 기간, 업로드, 미리보기, 인증, 외부 공개 설정을 확인한 뒤 `enabled: true`로 바꿉니다.
-5. BlueMap 안에 띄울 경우 `adapters.bluemap.enabled: true`로 켭니다. Bukkit 계열에서는 BlueMap 웹 파일을 직접 관리하는 경우가 아니면 `auto-install`과 `auto-patch-webapp-conf`를 `true`로 둡니다. Fabric/NeoForge 26.1.2/26.2/26.3와 Forge 26.1.2/26.2는 BlueMap 모드가 있을 때 BlueMapAPI로 등록하며, 이전 exact target에는 직접 BlueMapAPI bridge가 포함되지 않습니다.
+5. BlueMap 안에 띄울 경우 `adapters.bluemap.enabled: true`로 켭니다. Bukkit 계열에서는 BlueMap 웹 파일을 직접 관리하는 경우가 아니면 `auto-install`과 `auto-patch-webapp-conf`를 `true`로 둡니다. Fabric/NeoForge 26.1.2/26.2/26.3와 Forge 26.1.2/26.2/26.3는 BlueMap 모드가 있을 때 BlueMapAPI로 등록하며, 이전 exact target에는 직접 BlueMapAPI bridge가 포함되지 않습니다.
 6. squaremap은 `adapters.squaremap.enabled: true`, Dynmap은 `adapters.dynmap.enabled: true`로 켭니다. Dynmap은 `configuration.txt`의 `webpath`를 찾아 KWC 전용 에셋과 `index.html` 마커 블록을 관리합니다.
 7. Pl3xMap은 Bukkit/Paper 계열 또는 Fabric에서 `adapters.pl3xmap.enabled: true`로 켭니다. KWC는 Pl3xMap `config.yml`의 `settings.web-directory.path`를 읽어 KWC 전용 에셋과 `index.html` 마커 블록을 관리합니다. 현재 Pl3xMap 26.2는 NeoForge 빌드를 제공하지 않습니다.
 8. LiveAtlas를 쓸 경우 Bukkit/Fabric/NeoForge/Forge에서 `adapters.liveatlas.enabled: true`로 켭니다. 기존 LiveAtlas `index.html`이 있는 웹루트만 수정하며, 외부 Caddy/nginx 디렉터리를 쓰면 `web-root`에 서버에서 접근 가능한 공유/마운트 경로를 지정합니다. 같은 실제 웹루트에 LiveAtlas adapter와 Dynmap/squaremap/Pl3xMap adapter를 동시에 켜지 않습니다.
@@ -179,7 +178,7 @@ Bukkit/Spigot API 기준을 1.21에서 1.18로 낮추고 Java 17은 그대로 �
 
 ## 4.6.3 관리자 그룹채팅 감사
 
-4.6.3은 그룹채팅 메시지 본문을 확인할 수 있는 선택적 읽기 전용 관리자 감사 기능을 추가했습니다. 현재 5.3.2에서도 DM과 그룹채팅 본문 감사를 독립적으로 제어합니다. DM은 `direct-message.admin-audit.enabled`, 그룹은 `group-chat.admin-audit.enabled`를 사용하며 둘 다 `private-chat-super-admins`에 정확히 지정된 계정만 접근할 수 있습니다. 감사 화면은 읽기 전용이고 전송·답글·삭제·읽음 처리나 방 참여를 수행하지 않으며 페이지 열람은 감사 로그에 기록됩니다.
+4.6.3은 그룹채팅 메시지 본문을 확인할 수 있는 선택적 읽기 전용 관리자 감사 기능을 추가했습니다. 현재 5.3.3에서도 DM과 그룹채팅 본문 감사를 독립적으로 제어합니다. DM은 `direct-message.admin-audit.enabled`, 그룹은 `group-chat.admin-audit.enabled`를 사용하며 둘 다 `private-chat-super-admins`에 정확히 지정된 계정만 접근할 수 있습니다. 감사 화면은 읽기 전용이고 전송·답글·삭제·읽음 처리나 방 참여를 수행하지 않으며 페이지 열람은 감사 로그에 기록됩니다.
 
 ```yaml
 private-chat-super-admins:
@@ -422,7 +421,7 @@ kwc.update.notify
 - `docs/ko/README.md` - 전체 기능 사용자·운영자 통합 매뉴얼
 - `docs/ko/17-reference.md` - 설정 참고
 - `docs/ko/13-relay-multi-server.md` - Relay Protocol v2 공개채팅·서버 간 DM/읽음 확인·신뢰/forwarding 규칙
-- `docs/ko/15-upgrades-migration.md` - 5.3.2까지의 통합 업그레이드 및 마이그레이션 가이드
+- `docs/ko/15-upgrades-migration.md` - 5.3.3까지의 통합 업그레이드 및 마이그레이션 가이드
 - `docs/ko/14-https-hosting.md` - HTTPS 리버스 프록시
 - `docs/ko/17-reference.md` - 다국어 파일과 fallback
 - `docs/ko/16-troubleshooting.md` - 설치/업그레이드/문제 해결
@@ -464,7 +463,7 @@ SQLite 기록 저장소를 사용할 때 채팅 패널 우측 상단 플로팅 �
 
 ## Forge
 
-Forge는 Minecraft 1.18.2~26.2를 하나의 범용 JAR이 아니라 버전별 exact-target 서버 JAR로 제공합니다. 소스는 `src/common`과 `compat118`, `compatClassic`, `compatModern`, `compat26`으로 분리되어 있으며 자세한 대상은 `kwc-platform-forge/README.md`를 참고하세요. BlueMapAPI 직접 연동은 Forge 26.1.2/26.2에만 포함하고, 이전 Forge 대상은 loader-neutral 파일시스템/정적 지도 어댑터를 사용합니다. 전체 빌드는 `kwc-platform-forge/build-all.bat`(Windows) 또는 `build-all.sh`를 사용하며, 스크립트가 exact target에 맞춰 JDK 17/21/25를 자동 선택합니다. 시스템 Java 25 하나로 구형 ForgeGradle을 직접 실행하면 안 됩니다.
+Forge는 Minecraft 1.18.2~26.3를 하나의 범용 JAR이 아니라 버전별 exact-target 서버 JAR로 제공합니다. 소스는 `src/common`과 `compat118`, `compatClassic`, `compatModern`, `compat26`으로 분리되어 있으며 자세한 대상은 `kwc-platform-forge/README.md`를 참고하세요. BlueMapAPI 직접 연동은 Forge 26.1.2/26.2/26.3에만 포함하고, 이전 Forge 대상은 loader-neutral 파일시스템/정적 지도 어댑터를 사용합니다. 전체 빌드는 `kwc-platform-forge/build-all.bat`(Windows) 또는 `build-all.sh`를 사용하며, 스크립트가 exact target에 맞춰 JDK 17/21/25를 자동 선택합니다. 시스템 Java 25 하나로 구형 ForgeGradle을 직접 실행하면 안 됩니다.
 
 ## 생성형 AI 사용 안내
 

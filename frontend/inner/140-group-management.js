@@ -1148,16 +1148,13 @@
     wrap.querySelector("#kwc-skip-pw").onclick = () => wrap.remove();
   }
 
-  function documentationLanguageFolderForUi() {
-    const raw = String(state.selectedLanguage || localStorage.getItem("kwc.language") || (state.config && state.config.language) || navigator.language || "en-US").trim().toLowerCase().replace(/_/g, "-");
-    if (raw === "ko" || raw.startsWith("ko-")) return "ko";
-    if (raw === "ja" || raw.startsWith("ja-")) return "ja";
-    if (raw === "zh" || raw.startsWith("zh-")) return "zh-CN";
-    return "en";
+  function documentationLocaleForUi() {
+    const raw = String(state.selectedLanguage || localStorage.getItem("kwc.language") || (state.config && state.config.language) || navigator.language || "en-US").trim().replace(/_/g, "-");
+    return /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/.test(raw) ? raw : "en";
   }
 
   function localizedDocumentationUrl() {
-    return "https://github.com/KOKOTO-DEV/KOKOTO-WebChat/blob/main/docs/" + documentationLanguageFolderForUi() + "/README.md";
+    return apiBase + "/help?lang=" + encodeURIComponent(documentationLocaleForUi());
   }
 
   function openLocalizedDocumentation() {

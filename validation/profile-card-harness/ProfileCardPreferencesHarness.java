@@ -47,6 +47,14 @@ public final class ProfileCardPreferencesHarness {
             check(avatarFile.toString().contains("profile-assets"), "avatar uses dedicated profile asset directory");
             check(Files.readAllBytes(avatarFile).length == fakePng.length, "avatar bytes preserved by store");
 
+            byte[] fakeGif = "GIF89a-animated-profile".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+            avatar = store.saveProfileAvatar(account, "gif", fakeGif);
+            check(avatar.ok(), "GIF avatar save");
+            check("gif".equals(avatar.value().get("avatarExtension")), "GIF avatar extension");
+            avatarFile = store.profileAvatarFile(account);
+            check(avatarFile != null && avatarFile.toString().endsWith(".gif"), "GIF avatar file selected");
+            check(java.util.Arrays.equals(Files.readAllBytes(avatarFile), fakeGif), "GIF avatar bytes preserved");
+
             saved = store.saveProfileCardPreferences(account, Map.of("avatarMode", "none"));
             check(saved.ok() && "minecraft".equals(saved.value().get("avatarMode")), "legacy none mode falls back to Minecraft Head without deleting custom file");
             check(store.profileAvatarFile(account) != null, "custom avatar retained for later reuse");

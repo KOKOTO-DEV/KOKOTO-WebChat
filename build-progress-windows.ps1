@@ -21,9 +21,9 @@ $Selected = @($Platforms.Split(',') | ForEach-Object { $_.Trim().ToLowerInvarian
 
 $definitions = [ordered]@{
     bukkit   = @{ Label = 'B';   FullLabel = 'Bukkit';   Expected = 1;  Log = '01-bukkit.log' }
-    fabric   = @{ Label = 'Fab'; FullLabel = 'Fabric';   Expected = 16; Log = '02-fabric-all.log' }
-    neoforge = @{ Label = 'Neo'; FullLabel = 'NeoForge'; Expected = 12; Log = '03-neoforge-all.log' }
-    forge    = @{ Label = 'For'; FullLabel = 'Forge';    Expected = 16; Log = '04-forge-all.log' }
+    fabric   = @{ Label = 'Fab'; FullLabel = 'Fabric';   Expected = 17; Log = '02-fabric-all.log' }
+    neoforge = @{ Label = 'Neo'; FullLabel = 'NeoForge'; Expected = 13; Log = '03-neoforge-all.log' }
+    forge    = @{ Label = 'For'; FullLabel = 'Forge';    Expected = 17; Log = '04-forge-all.log' }
 }
 
 foreach ($name in $Selected) {
@@ -65,7 +65,7 @@ function Write-WorkerFile([object]$state) {
         )
         [System.IO.File]::WriteAllLines($state.WorkerPath, $workerLines, [System.Text.Encoding]::Default)
 
-        $title = "KWC 5.3.2 - $($state.FullLabel) build"
+        $title = "KWC 5.3.3 - $($state.FullLabel) build"
         $windowLines = @(
             '@echo off',
             ('title {0}' -f $title),
@@ -100,7 +100,7 @@ function Start-State([object]$state) {
         $state.Process = Start-Process -FilePath $env:ComSpec -ArgumentList $arg -WorkingDirectory $Root -PassThru
     } else {
         if (-not (Test-Path -LiteralPath $WorkerRunner)) { throw "Worker runner not found: $WorkerRunner" }
-        $title = "KWC 5.3.2 - $($state.FullLabel) build"
+        $title = "KWC 5.3.3 - $($state.FullLabel) build"
         $runnerArgs = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "{0}" -WorkerPath "{1}" -LogPath "{2}" -ExitCodePath "{3}" -WindowTitle "{4}" -ProjectRoot "{5}" -Platform "{6}"' -f $WorkerRunner, $state.WorkerPath, $state.LogPath, $state.ExitCodePath, $title, $Root, $state.Name
         $state.Process = Start-Process -FilePath 'powershell.exe' -ArgumentList $runnerArgs -PassThru -NoNewWindow
     }

@@ -1,12 +1,14 @@
 # Profiles, Presence & Blocking
 
+> **Feature location:** Profile / User settings
+
 [Documentation home](README.md)
 
 ## How to use
 
 - Open profiles from user names. Your own profile controls display information and visible status.
 - Compact lists show one representative presence; profile view can show Game and Web separately.
-- Blocking is personal/account based and hides blocked content and typing activity.
+- Blocking is personal/account based and hides blocked content and typing activity. A block is keyed to the underlying Minecraft UUID, so the same account is blocked across every Relay server rather than separately per server. KWC-delivered game chat also respects the same block list; on Bukkit/Paper, native player-chat recipients are filtered as well.
 
 ### More detail
 

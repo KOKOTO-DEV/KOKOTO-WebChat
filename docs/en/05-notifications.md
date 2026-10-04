@@ -1,5 +1,7 @@
 # Notifications & Web Push
 
+> **Feature location:** User settings → Notifications
+
 [Documentation home](README.md)
 
 ## How to use
@@ -111,6 +113,8 @@ Inbox timestamps use the original target message/event occurrence time, so a not
 
 - Ordinary public chat uses an idle one-shot gate (default 30 min; 15/30/60/120 choices).
 - Ordinary group chat rings only for the first 3 unseen messages per room, then stays silent while inbox unread continues. Keyword, @mention and reply notifications bypass these ordinary throttles.
+
+On mobile, returning the page to the foreground, opening or closing the software keyboard, rotating the device, or browser UI changing the visual viewport immediately re-checks the same exact-message visibility rule. These events do not acknowledge anything unless the exact target is actually visible.
 
 The notification inbox is account-backed and separate from browser/OS delivery. Browser foreground Notification and server Web Push share category preferences, while delivery throttles may suppress external ringing without deleting unread inbox records.
 

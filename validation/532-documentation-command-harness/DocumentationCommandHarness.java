@@ -28,6 +28,7 @@ public final class DocumentationCommandHarness {
         check("zh-CN".equals(language.invoke(null, "中文", "en-US")), "Chinese native alias");
         check("ko".equals(language.invoke(null, "", "ko-KR")), "blank docs language falls back to configured UI language");
         check("en".equals(language.invoke(null, "unknown", "ko-KR")), "unknown explicit language safely falls back to English");
+        check("de-DE".equals(language.invoke(null, "de-DE", "ko-KR")), "safe explicit custom locale is preserved for server translation packs");
 
         String wiki = String.valueOf(url.invoke(null, "en", true));
         String koDocs = String.valueOf(url.invoke(null, "ko", false));

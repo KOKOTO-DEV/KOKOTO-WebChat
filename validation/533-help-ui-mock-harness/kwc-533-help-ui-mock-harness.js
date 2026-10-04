@@ -1,0 +1,20 @@
+// KWC Help document-image/manual-authoring regression gate.
+const fs=require('fs'), path=require('path');
+const root=path.resolve(__dirname,'..','..'); let n=0;
+const check=(v,m)=>{n++;if(!v)throw new Error('FAIL: '+m)};
+const read=p=>fs.readFileSync(path.join(root,p),'utf8');
+for(const dir of ['docs/assets/ui','wiki/assets/ui']) check(fs.existsSync(path.join(root,dir)),dir+' exists');
+check(read('docs/AUTHORING.md').includes('docs/assets/ui/'),'authoring guide documents real UI asset path');
+for(const lang of ['en','ko','ja','zh-CN']) for(const f of fs.readdirSync(path.join(root,'docs',lang)).filter(x=>x.endsWith('.md'))) check(!read(`docs/${lang}/${f}`).includes('ui-mock/'),`${lang}/${f} has no generated mock reference`);
+for(const f of fs.readdirSync(path.join(root,'wiki')).filter(x=>x.endsWith('.md'))) check(!read(`wiki/${f}`).includes('ui-mock/'),`wiki ${f} has no generated mock reference`);
+const html=read('kwc-core/src/main/java/dev/kokoto/webchat/LocalHelpHtml.java');
+const server=read('kwc-core/src/main/java/dev/kokoto/webchat/WebChatServer.java');
+const sync=read('tools/sync-local-help-docs.js');
+check(html.includes('resolveImageSrc'),'renderer has constrained image resolver');
+check(html.includes('assets/ui/'),'renderer maps manual UI asset namespace');
+check(server.includes('p + "/help/assets/"'),'Help asset prefix registered');
+check(server.includes('ui/[A-Za-z0-9._-]+'),'Help asset route restricts manual UI filenames');
+check(server.includes("img-src 'self'"),'Help CSP permits same-origin images only');
+check(!server.includes('img-src *'),'Help CSP does not permit arbitrary remote images');
+check(sync.includes("'docs', 'assets', 'ui'"),'sync tool uses docs/assets/ui');
+console.log(`KWC_533_HELP_MANUAL_IMAGES_PASS assertions=${n}`);

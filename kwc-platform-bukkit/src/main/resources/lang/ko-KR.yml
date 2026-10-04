@@ -112,6 +112,8 @@ web:
     emojiBatchUploadFailed: '{total}개 중 {uploaded}개 업로드됨. 실패: {failed}'
     uploadFailed: '업로드 실패: {error}'
     confirmDelete: 이 메시지를 삭제할까요?
+    confirmPin: 이 메시지를 고정하시겠습니까?
+    confirmUnpin: 이 메시지의 고정을 해제하시겠습니까?
     deleteFailed: '삭제 실패: {error}'
     confirmClearHistory: "주의: 서버의 전체 공개 채팅 기록과 관련 반응 및 저장된 공개 채팅 보관본이 영구 삭제됩니다. 삭제 후 취소하거나 복구할 수 없습니다. 정말 삭제하시겠습니까?"
     adminActionFailed: '관리 작업 실패: {error}'
@@ -607,7 +609,7 @@ web:
     webPushEnabledStatus: '이 기기에서 모바일/백그라운드 푸시가 켜져 있습니다.'
     webPushDisabledStatus: '이 브라우저에서 꺼짐.'
     notifyTypes: '알림 종류'
-    notifyTypesHelp: '로그인 사용자의 알림 종류 설정은 계정 공통이며 브라우저 알림과 Web Push에 함께 적용됩니다.'
+    notifyTypesHelp: '알림 종류 설정은 로그인 계정 전체에 공통으로 저장됩니다. 실제 알림 수신은 브라우저/기기별이므로 PC 브라우저 알림과 모바일/백그라운드 Push를 받을 각 브라우저/기기에서 각각 알림을 활성화하고 권한을 허용해야 합니다.'
     notifyNormalChat: '일반 채팅'
     notifyNormalChatIdleAfter: '일반 채팅을 마지막으로 확인한 뒤 알림'
     notifyNormalChatIdleMinutesOption: '{minutes}분'
@@ -624,7 +626,7 @@ web:
     notifyRemoveReadInboxItems: '대상 메시지를 읽으면 알림함에서 해당 알림 삭제'
     notifyKeywords: '키워드 알림'
     notifyKeywordsList: '키워드 알림 단어'
-    notifyKeywordsHelp: '쉼표 또는 줄바꿈으로 구분합니다. 로그인 사용자는 이 KWC 서버의 여러 브라우저에서 키워드가 동기화되며, 게스트는 현재 브라우저에만 저장됩니다.'
+    notifyKeywordsHelp: '쉼표 또는 줄바꿈으로 구분합니다. 로그인 사용자의 키워드 목록은 KWC 계정 공통으로 저장됩니다. 실제 PC 브라우저 알림과 모바일/백그라운드 Push는 브라우저/기기별이므로 알림을 받을 각 환경에서 알림을 활성화하고 권한을 허용해야 합니다. 게스트 키워드는 현재 브라우저에만 저장됩니다.'
     notifyKeywordsApply: '키워드 적용'
     notifyKeywordsSaved: '키워드 알림을 저장했습니다.'
     notifyKeywordsNeedsApply: '키워드 목록이 변경되었습니다. 푸시 필터를 갱신하려면 키워드 적용을 누르세요.'
@@ -826,7 +828,6 @@ web:
     failed: '실패'
     retry: '재시도'
   receipt:
-    read: '수신자 읽음'
     readAll: '모든 수신자 읽음'
     read: '읽음'
     unread: '미확인'

@@ -1,5 +1,7 @@
 # File Uploads & Media
 
+> **Feature location:** Composer → Attachment / Drag & drop
+
 [Documentation home](README.md)
 
 ## How to use
@@ -36,7 +38,7 @@ Default extensions:
 - Video: MP4, WEBM
 - Audio: MP3, M4A, OGG, WAV, FLAC
 
-`max-total-size-mb: 0` means unlimited. When a positive total limit is used, old unreferenced uploads are cleaned first; the new upload is rejected if space is still insufficient.
+`max-total-size-mb: 0` means unlimited. When a positive total limit is used, old unreferenced uploads are cleaned first; the new upload is rejected if space is still insufficient. This quota cleanup is separate from age-based retention.
 
 Clipboard modes:
 
@@ -45,7 +47,7 @@ Clipboard modes:
 
 In **Standalone desktop multi-window mode**, each detached DM or group conversation window is also a direct drag-and-drop target. Dropping files on a child window activates that exact thread/room and inserts the uploaded URLs into that conversation; the parent DM/group list window remains a valid drop target as well. Embedded map-adapter presentation is not documented as a supported multi-window deployment mode.
 
-With `filename-mode: original`, clipboard uploads prefer the long filename reported by `clipboardData.files`. On Windows/Chromium, if an alternate clipboard entry reports a DOS 8.3 alias such as `202608~1.JPG`, KWC prefers the long name. If the browser exposes only the 8.3 alias, KWC uses a generated `clipboard-...` filename rather than storing the misleading alias as the original name.
+With `filename-mode: original`, sanitized Unicode names are retained but runs of whitespace are converted to `-` (for example, `My Screenshot 01.png` becomes `My-Screenshot-01.png`). Clipboard uploads prefer the long filename reported by `clipboardData.files`. On Windows/Chromium, if an alternate clipboard entry reports a DOS 8.3 alias such as `202608~1.JPG`, KWC prefers the long name. If the browser exposes only the 8.3 alias, KWC uses a generated `clipboard-...` filename rather than storing the misleading alias as the original name.
 
 See `09-file-uploads.md` for security guidance.
 
@@ -115,7 +117,8 @@ Use Web Admin Settings for live-editable values; use `config.yml` for startup/de
 ## How it works
 
 - Uploads are managed server-side and messages store references to managed files.
-- Cleanup removes only old unreferenced uploads; referenced retained content is preserved.
+- `upload.retention-days` is an age limit: ordinary message references do not extend it. Cleanup runs at startup, on upload, and periodically while the server remains online.
+- When `pinned.preserve-uploads: true`, attachments referenced by public or group pinned-message snapshots are exempt from age cleanup.
 
 Uploads pass server-side size/type/filename validation before storage. Public, DM, and Group attach metadata to the target message. Media previews are rendering conveniences and do not change upload authorization.
 

@@ -12,7 +12,7 @@
 
 ### 여러 서버 릴레이
 
-KOKOTO WebChat 5.3.2는 Relay v2 신뢰/암호화 모델을 유지하는 **Relay Protocol 2.2**를 사용합니다. public chat, cross-server 1:1 DM/read/delete/reaction/typing, 타 서버 이벤트 조회/참가, 원격 공개 프로필 조회를 2.x capability로 처리하며 group chat room은 서버 로컬 기능입니다. 각 peer는 `public-chat`, `event`, `dm`, `profile` 송신/수신을 독립적으로 허용하거나 차단할 수 있습니다.
+KOKOTO WebChat 5.3.3는 Relay v2 신뢰/암호화 모델을 유지하는 **Relay Protocol 2.2**를 사용합니다. public chat, cross-server 1:1 DM/read/delete/reaction/typing, 타 서버 이벤트 조회/참가, 원격 공개 프로필 조회를 2.x capability로 처리하며 group chat room은 서버 로컬 기능입니다. 각 peer는 `public-chat`, `event`, `dm`, `profile` 송신/수신을 독립적으로 허용하거나 차단할 수 있습니다.
 
 Relay v2 설정은 `groups -> peers` 구조입니다. 각 group은 shared secret 하나를 가지며 peer에는 server ID, API URL, enabled 상태만 둡니다. 최초 설정은 한 서버에서 `shared-secret: ""`로 시작/리로드한 뒤 그 서버의 `config.yml`에 생성된 값을 같은 group의 다른 서버에 복사합니다. 기존 비어 있지 않은 secret은 자동 재생성하지 않고, 수동 secret이 32자 미만이면 invalid 상태로 남습니다. 양쪽 서버는 같은 group에서 서로를 peer로 등록해야 하며 같은 peer ID를 여러 local group에 중복 등록할 수 없습니다.
 
@@ -52,7 +52,7 @@ Relay v2는 E2EE가 아니라 hop-by-hop authenticated encryption입니다. 중�
 
 - Relay capability `game`은 이벤트 지원을 광고하며, 특정 이벤트 조회/동작 전달은 `game-request` 메시지를 사용합니다.
 - Relay Protocol 2.2는 정규 이벤트/메시지와 삭제 capability를 전달합니다.
-- 소유/관리 authority는 원본에 남고 원격 개인 차단은 원본 서버 + UUID를 사용합니다.
+- 소유/관리 authority는 원본에 남습니다. Relay 라우팅 identity는 서버+UUID를 유지하지만 개인 차단은 실제 UUID로 통합되어 같은 계정에 모든 Relay 서버에서 적용됩니다.
 
 Relay peer는 서명된 capability 범위 envelope를 교환합니다. source/send/receive 정책이 데이터 유형별로 독립적으로 차단합니다. 원본 서버 ID/UUID/stable message ID를 사용해 원격 표시명이나 로컬 숫자 ID가 권한 근거가 되지 않게 합니다.
 

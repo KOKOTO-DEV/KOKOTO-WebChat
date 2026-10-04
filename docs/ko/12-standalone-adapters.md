@@ -25,7 +25,7 @@ frontend:
     enabled: false
 ```
 
-Bukkit에서는 KWC가 BlueMap 웹 디렉터리에 자산을 설치하고 `plugins/BlueMap/webapp.conf`를 수정합니다. Fabric/NeoForge 26.1.2/26.2/26.3 및 Forge 26.1.2/26.2에서 BlueMap 5.21+ 모드를 사용할 때는 BlueMapAPI 2.8.0으로 설정된 web root를 얻고 script/style을 등록하므로 `webapp.conf`를 수정하지 않습니다. BlueMap 연동이 활성 상태라면 `/kchat reload`가 `bluemap reload light`를 자동 요청하고, 다음 BlueMap API `onEnable`에서 새 KWC 설정으로 다시 등록합니다.
+Bukkit에서는 KWC가 BlueMap 웹 디렉터리에 자산을 설치하고 `plugins/BlueMap/webapp.conf`를 수정합니다. Fabric/NeoForge 26.1.2/26.2/26.3 및 Forge 26.1.2/26.2/26.3에서 BlueMap 5.21+ 모드를 사용할 때는 BlueMapAPI 2.8.0으로 설정된 web root를 얻고 script/style을 등록하므로 `webapp.conf`를 수정하지 않습니다. BlueMap 연동이 활성 상태라면 `/kchat reload`가 `bluemap reload light`를 자동 요청하고, 다음 BlueMap API `onEnable`에서 새 KWC 설정으로 다시 등록합니다.
 
 ### 5.2 Pl3xMap 지도 내장 모드
 

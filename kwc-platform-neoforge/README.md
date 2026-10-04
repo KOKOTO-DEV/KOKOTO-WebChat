@@ -13,4 +13,4 @@ JDK: 17 (1.20.2–1.20.4), 21 (1.20.6–1.21.11), 25 (26.1.2–26.3).
 
 ## Minecraft 26.3
 
-The 26.3 exact target is active with NeoForge `26.3.0.1-beta`, ModDevGradle `2.0.147` and Gradle `9.7.1`, and Java 25. It is included in `build-all` and the 47-artifact release validator.
+The 26.3 exact target is active with NeoForge `26.3.0.1-beta`, ModDevGradle `2.0.147` and Gradle `9.7.1`, and Java 25. It is included in `build-all` and the 48-artifact release validator.

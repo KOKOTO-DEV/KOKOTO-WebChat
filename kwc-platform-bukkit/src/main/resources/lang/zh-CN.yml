@@ -112,6 +112,8 @@ web:
     emojiBatchUploadFailed: '已上传 {uploaded}/{total}。失败: {failed}'
     uploadFailed: '上传失败: {error}'
     confirmDelete: 要删除这条消息吗？
+    confirmPin: 要置顶这条消息吗？
+    confirmUnpin: 要取消置顶这条消息吗？
     deleteFailed: '删除失败: {error}'
     confirmClearHistory: "警告：服务器上的全部公开聊天记录、相关反应以及已保存的公开聊天归档将被永久删除。此操作无法撤销或恢复。确定要删除吗？"
     adminActionFailed: '管理操作失败：{error}'
@@ -607,7 +609,7 @@ web:
     webPushEnabledStatus: '此设备已启用移动/后台推送。'
     webPushDisabledStatus: '已在此浏览器禁用。'
     notifyTypes: '通知类型'
-    notifyTypesHelp: '登录用户的通知类型设置按账户同步，并同时用于浏览器通知和 Web Push。'
+    notifyTypesHelp: '通知类型设置会在登录账户内共享。实际通知接收按浏览器/设备分别管理，因此需要在每个要接收通知的 PC 浏览器或移动/后台 Push 设备上分别启用通知并授予权限。'
     notifyNormalChat: '普通聊天'
     notifyNormalChatIdleAfter: '普通聊天最后查看后等待通知'
     notifyNormalChatIdleMinutesOption: '{minutes} 分钟'
@@ -624,7 +626,7 @@ web:
     notifyRemoveReadInboxItems: '查看目标消息后从通知收件箱删除该通知'
     notifyKeywords: '关键词提醒'
     notifyKeywordsList: '关键词提醒词'
-    notifyKeywordsHelp: '使用逗号或换行分隔。登录用户的关键词会在此 KWC 服务器上的多个浏览器间同步；访客仅保存在当前浏览器。'
+    notifyKeywordsHelp: '使用逗号或换行分隔。登录用户的关键词列表在 KWC 账户内共享。实际的 PC 浏览器通知和移动/后台 Push 按浏览器/设备分别启用，因此请在每个需要接收关键词提醒的环境中启用通知并授予权限；访客关键词仅保存在当前浏览器。'
     notifyKeywordsApply: '应用关键词'
     notifyKeywordsSaved: '关键词提醒已保存。'
     notifyKeywordsNeedsApply: '关键词列表已更改。点击应用关键词以更新推送过滤。'
@@ -826,7 +828,6 @@ web:
     failed: '失败'
     retry: '重试'
   receipt:
-    read: '接收者已读'
     readAll: '所有接收者已读'
     read: '已读'
     unread: '未读'

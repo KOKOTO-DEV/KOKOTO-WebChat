@@ -93,6 +93,7 @@ public class WebChatServer {
     private ExecutorService historyExecutor;
     private ScheduledExecutorService reactionOutboxExecutor;
     private ScheduledExecutorService chatGameLifecycleExecutor;
+    private ScheduledExecutorService maintenanceExecutor;
     private volatile long lastSqlitePruneAt;
     private int sqliteWritesSincePrune;
     private volatile boolean running;
@@ -183,6 +184,9 @@ public class WebChatServer {
         normalizeExistingEmojiStorageOnStartup();
         syncExistingGameEmojiPngSidecarsOnStartup();
         refreshImageEmojiRuntimeSymbols();
+        // Keep a current English translation template on disk so administrators can
+        // add custom Help locales without Internet access or unpacking the server JAR.
+        LocalHelpDocs.installTranslationTemplate(host.dataDirectory(), host::resource, host.logger());
         // Load the authoritative content-filter.rules block from config.yml through
         // the loader-neutral reader before the server starts accepting traffic.
         refreshContentFilterRulesFromDisk();
@@ -190,6 +194,7 @@ public class WebChatServer {
         running = true;
         startReactionOutbox();
         startChatGameLifecycle();
+        startMaintenanceLifecycle();
         httpServer.start();
         host.logger().info("HTTP chat server started on " + config.httpHost + ":" + config.httpPort + config.pathPrefix);
         if (emitSecurityWarnings) logHttpSecurityWarning();
@@ -205,6 +210,8 @@ public class WebChatServer {
     private void createApiContexts(String p) {
         httpServer.createExactContext(p + "/config", this::handleConfig);
         httpServer.createExactContext(p + "/lang", this::handleLang);
+        httpServer.createExactContext(p + "/help", this::handleLocalHelp);
+        httpServer.createPrefixContext(p + "/help/assets/", this::handleLocalHelpAsset);
         httpServer.createExactContext(p + "/history", this::handleHistory);
         httpServer.createExactContext(p + "/history/around", this::handleHistoryAround);
         httpServer.createExactContext(p + "/history/search", this::handleHistorySearch);
@@ -411,6 +418,10 @@ public class WebChatServer {
             chatGameLifecycleExecutor.shutdownNow();
             chatGameLifecycleExecutor = null;
         }
+        if (maintenanceExecutor != null) {
+            maintenanceExecutor.shutdownNow();
+            maintenanceExecutor = null;
+        }
         pendingReactionRequestsInFlight.clear();
         if (historyExecutor != null) {
             historyExecutor.shutdown();
@@ -433,6 +444,152 @@ public class WebChatServer {
             httpServer.close(1);
             httpServer = null;
         }
+    }
+
+    private void handleLocalHelpAsset(HttpExchange ex) throws IOException {
+        if (preflight(ex)) return;
+        if (!"GET".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendBytes(ex, 405, "text/plain; charset=utf-8", "method_not_allowed".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        String path = ex.getRequestURI().getPath();
+        String marker = "/help/assets/";
+        int at = path.indexOf(marker);
+        String relative = at < 0 ? "" : path.substring(at + marker.length());
+        if (!relative.matches("ui/[A-Za-z0-9._-]+\\.(?:svg|png|webp)")) {
+            sendBytes(ex, 404, "text/plain; charset=utf-8", "not_found".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        String resource = "help-docs/assets/" + relative;
+        try (var in = host.resource(resource)) {
+            if (in == null) {
+                sendBytes(ex, 404, "text/plain; charset=utf-8", "not_found".getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            byte[] bytes = in.readAllBytes();
+            String type = relative.endsWith(".svg") ? "image/svg+xml; charset=utf-8"
+                    : relative.endsWith(".webp") ? "image/webp" : "image/png";
+            ex.getResponseHeaders().set("Cache-Control", "public, max-age=3600");
+            ex.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+            sendBytes(ex, 200, type, bytes);
+        }
+    }
+
+    private void handleLocalHelp(HttpExchange ex) throws IOException {
+        if (preflight(ex)) return;
+        if (!"GET".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendBytes(ex, 405, "text/plain; charset=utf-8", "method_not_allowed".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        Map<String,String> q = JsonUtil.parseQuery(ex.getRequestURI().getRawQuery());
+        LocalHelpDocs.Resolved resolved;
+        try {
+            resolved = LocalHelpDocs.resolve(host.dataDirectory(), host::resource,
+                    q.getOrDefault("lang", "en"), q.getOrDefault("page", "README.md"));
+        } catch (IOException helpError) {
+            host.logger().warn("Offline Help read failed: " + helpError.getMessage());
+            sendBytes(ex, 500, "text/plain; charset=utf-8", "offline_help_unavailable".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+
+        String requested = resolved.requestedLocale();
+        String effective = resolved.effectiveLocale();
+        StringBuilder nav = new StringBuilder();
+        for (String page : LocalHelpDocs.PAGES) {
+            LocalHelpDocs.Resolved item;
+            try {
+                item = LocalHelpDocs.resolve(host.dataDirectory(), host::resource, requested, page);
+            } catch (IOException ignored) {
+                continue;
+            }
+            String title = localHelpTitle(item.markdown(), page);
+            nav.append("<a")
+                    .append(page.equals(resolved.page()) ? " class=\"current\"" : "")
+                    .append(" href=\"?lang=").append(htmlEsc(urlEncodeComponent(requested)))
+                    .append("&amp;page=").append(htmlEsc(urlEncodeComponent(page))).append("\">")
+                    .append(htmlEsc(title)).append("</a>\n");
+        }
+
+        StringBuilder notice = new StringBuilder();
+        if (resolved.custom()) {
+            notice.append("<div class=\"notice\">Server-provided custom Help translation: <strong>")
+                    .append(htmlEsc(effective)).append("</strong></div>");
+        } else if (resolved.englishFallback()) {
+            notice.append("<div class=\"notice\">Documentation for <strong>")
+                    .append(htmlEsc(requested))
+                    .append("</strong> is not bundled. Local English Help is shown instead. ")
+                    .append("A server administrator can copy <code>docs/_template/en/</code> to <code>docs/")
+                    .append(htmlEsc(requested)).append("/</code> and translate those Markdown files.</div>");
+        }
+
+        String title = localHelpTitle(resolved.markdown(), resolved.page());
+        String onlineDocs = LocalHelpHtml.onlineDocumentationUrl(requested, resolved.page());
+        String onlineWiki = LocalHelpHtml.onlineWikiUrl();
+        String onlineBar = "<div class=\"online-bar\"><span>" + htmlEsc(localHelpUiLabel(effective, "local")) + "</span>"
+                + "<a href=\"" + htmlEsc(onlineDocs) + "\" target=\"_blank\" rel=\"noopener noreferrer\">" + htmlEsc(localHelpUiLabel(effective, "online")) + " ↗</a>"
+                + "<a href=\"" + htmlEsc(onlineWiki) + "\" target=\"_blank\" rel=\"noopener noreferrer\">" + htmlEsc(localHelpUiLabel(effective, "wiki")) + " ↗</a></div>";
+        String rendered = LocalHelpHtml.render(resolved.markdown(), requested);
+        String html = "<!doctype html>\n"
+                + "<html lang=\"" + htmlEsc(effective) + "\"><head><meta charset=\"utf-8\">"
+                + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+                + "<title>" + htmlEsc(title) + " - KOKOTO WebChat Help</title>"
+                + "<style>"
+                + ":root{color-scheme:light dark}*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;font-family:system-ui,-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;background:Canvas;color:CanvasText}"
+                + ".layout{display:grid;grid-template-columns:minmax(210px,280px) minmax(0,1fr);min-height:100vh}.nav{padding:18px 12px;border-right:1px solid color-mix(in srgb,CanvasText 18%,transparent);overflow:auto;position:sticky;top:0;height:100vh}.nav h1{font-size:16px;margin:0 8px 14px}.nav a{display:block;padding:7px 9px;margin:2px 0;border-radius:7px;color:inherit;text-decoration:none;font-size:13px}.nav a:hover,.nav a.current{background:color-mix(in srgb,CanvasText 10%,transparent)}"
+                + ".main{padding:24px 28px 48px;min-width:0;max-width:1180px;width:100%}.notice{padding:10px 12px;margin:0 0 14px;border:1px solid color-mix(in srgb,CanvasText 18%,transparent);border-radius:8px;font-size:13px;line-height:1.45}.meta{opacity:.65;font-size:12px;margin:10px 0 18px}.online-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 12px;margin:0 0 14px;border:1px solid color-mix(in srgb,CanvasText 18%,transparent);border-radius:8px;font-size:13px}.online-bar span{font-weight:650;margin-right:auto}.online-bar a{color:LinkText;text-decoration:none}.online-bar a:hover{text-decoration:underline}"
+                + ".doc{font-size:15px;line-height:1.68;overflow-wrap:anywhere}.doc h1{font-size:2rem;margin:0 0 1rem}.doc h2{font-size:1.5rem;margin:2rem 0 .7rem;border-bottom:1px solid color-mix(in srgb,CanvasText 14%,transparent);padding-bottom:.35rem}.doc h3{font-size:1.2rem;margin:1.5rem 0 .5rem}.doc p{margin:.75rem 0}.doc ul,.doc ol{padding-left:1.6rem}.doc li{margin:.3rem 0}.doc a{color:LinkText}.doc code{padding:.12em .32em;border-radius:4px;background:color-mix(in srgb,CanvasText 8%,transparent);font:0.92em ui-monospace,SFMono-Regular,Consolas,Liberation Mono,monospace}.doc pre{overflow:auto;padding:14px 16px;border-radius:8px;background:color-mix(in srgb,CanvasText 8%,transparent);border:1px solid color-mix(in srgb,CanvasText 12%,transparent)}.doc pre code{padding:0;background:transparent}.doc blockquote{margin:1rem 0;padding:.2rem 1rem;border-left:4px solid color-mix(in srgb,LinkText 60%,transparent);background:color-mix(in srgb,CanvasText 5%,transparent)}.doc hr{border:0;border-top:1px solid color-mix(in srgb,CanvasText 18%,transparent);margin:2rem 0}.table-wrap{overflow:auto;margin:1rem 0}.doc table{border-collapse:collapse;min-width:100%;font-size:14px}.doc th,.doc td{padding:8px 10px;border:1px solid color-mix(in srgb,CanvasText 18%,transparent);text-align:left;vertical-align:top}.doc th{background:color-mix(in srgb,CanvasText 7%,transparent)}.doc-image{margin:1.15rem 0}.doc-image img{display:block;max-width:100%;height:auto;border:1px solid color-mix(in srgb,CanvasText 18%,transparent);border-radius:12px;background:#f8fafc}.doc-image figcaption{margin-top:.45rem;font-size:12px;opacity:.68}"
+                + "@media(max-width:720px){.layout{display:block}.nav{position:static;height:auto;border-right:0;border-bottom:1px solid color-mix(in srgb,CanvasText 18%,transparent);max-height:36vh}.main{padding:16px}.doc h1{font-size:1.65rem}.online-bar span{width:100%}}"
+                + "</style></head><body><div class=\"layout\"><nav class=\"nav\"><h1>KOKOTO WebChat Help</h1>"
+                + nav + "</nav><main class=\"main\">" + onlineBar + notice
+                + "<div class=\"meta\">Requested: " + htmlEsc(requested) + " · Showing: " + htmlEsc(effective)
+                + (resolved.custom() ? " · custom server translation" : " · bundled offline documentation") + "</div>"
+                + "<article class=\"doc\">" + rendered + "</article>" + onlineBar + "</main></div></body></html>";
+        ex.getResponseHeaders().set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'");
+        sendBytes(ex, 200, "text/html; charset=utf-8", html.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String localHelpUiLabel(String locale, String key) {
+        String lang = LocalHelpDocs.normalizeRequestedLocale(locale).toLowerCase(Locale.ROOT);
+        if (lang.startsWith("ko")) return switch (key) {
+            case "local" -> "로컬 도움말";
+            case "online" -> "온라인 문서";
+            case "wiki" -> "영문 Wiki";
+            default -> key;
+        };
+        if (lang.startsWith("ja")) return switch (key) {
+            case "local" -> "ローカルヘルプ";
+            case "online" -> "オンライン文書";
+            case "wiki" -> "英語 Wiki";
+            default -> key;
+        };
+        if (lang.startsWith("zh")) return switch (key) {
+            case "local" -> "本地帮助";
+            case "online" -> "在线文档";
+            case "wiki" -> "英文 Wiki";
+            default -> key;
+        };
+        return switch (key) {
+            case "local" -> "Local Help";
+            case "online" -> "Online documentation";
+            case "wiki" -> "English Wiki";
+            default -> key;
+        };
+    }
+
+    private static String localHelpTitle(String markdown, String fallbackPage) {
+        String text = String.valueOf(markdown == null ? "" : markdown);
+        for (String line : text.split("\\R", 40)) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("# ") && trimmed.length() > 2) return trimmed.substring(2).trim();
+        }
+        return String.valueOf(fallbackPage == null ? "Help" : fallbackPage).replaceFirst("^\\d{2}-", "").replace(".md", "").replace('-', ' ');
+    }
+
+    /** Public URL used only for game-side clickable docs links when a public API origin is configured. */
+    public String localDocumentationUrlForGame(String language) {
+        String api = publicApiBaseUrlForGame(host.configValues());
+        if (api.isBlank()) return "";
+        return api + "/help?lang=" + urlEncodeComponent(LocalHelpDocs.normalizeRequestedLocale(language));
     }
 
     private void handleStandaloneWeb(HttpExchange ex) throws IOException {
@@ -809,7 +966,7 @@ public class WebChatServer {
         SessionContext ctx = requireUserSession(ex);
         if (ctx == null) return;
         if ("GET".equalsIgnoreCase(ex.getRequestMethod())) {
-            sendJson(ex, 200, JsonUtil.obj(Map.of("ok", true, "inbox", userPreferences.notificationInbox(ctx.account))));
+            sendJson(ex, 200, JsonUtil.obj(Map.of("ok", true, "inbox", pruneMissingNotificationInboxTargets(ctx.account))));
             return;
         }
         if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
@@ -820,7 +977,22 @@ public class WebChatServer {
         String action = String.valueOf(body.getOrDefault("action", "")).trim().toLowerCase(Locale.ROOT);
         UserPreferenceStore.SaveResult result;
         switch (action) {
-            case "add" -> result = userPreferences.addNotificationInboxItem(ctx.account, body);
+            case "add" -> {
+                // Stable message notifications are accepted only while the exact target still
+                // exists. Validate both before and after persistence so a concurrent global
+                // delete cannot race with a delayed browser inbox write and resurrect a dead row.
+                if (hasStableNotificationTarget(body) && !notificationInboxTargetExists(ctx.account, body)) {
+                    result = new UserPreferenceStore.SaveResult(true, "", pruneMissingNotificationInboxTargets(ctx.account));
+                } else {
+                    result = userPreferences.addNotificationInboxItem(ctx.account, body);
+                    if (result.ok() && hasStableNotificationTarget(body) && !notificationInboxTargetExists(ctx.account, body)) {
+                        UserPreferenceStore.PurgeResult purged = userPreferences.purgeNotificationInboxTarget(ctx.account,
+                                body.getOrDefault("messageId", ""), body.getOrDefault("dmThreadId", ""), body.getOrDefault("dmMessageId", ""),
+                                body.getOrDefault("groupRoomId", ""), body.getOrDefault("groupMessageId", ""));
+                        if (purged.ok()) result = new UserPreferenceStore.SaveResult(true, "", purged.inbox());
+                    }
+                }
+            }
             case "merge-read" -> result = userPreferences.mergeNotificationInboxReadAt(
                     ctx.account, parseLong(body.get("readAt"), 0L));
             case "read-items" -> result = userPreferences.markNotificationInboxItemsRead(
@@ -840,6 +1012,90 @@ public class WebChatServer {
         }
         broadcastNotificationInboxState(ctx.account.uuid, result.value());
         sendJson(ex, 200, JsonUtil.obj(Map.of("ok", true, "inbox", result.value())));
+    }
+
+    private boolean hasStableNotificationTarget(Map<String,?> item) {
+        if (item == null) return false;
+        String publicId = String.valueOf(item.get("messageId") == null ? "" : item.get("messageId")).trim();
+        String dmThread = String.valueOf(item.get("dmThreadId") == null ? "" : item.get("dmThreadId")).trim();
+        String dmId = String.valueOf(item.get("dmMessageId") == null ? "" : item.get("dmMessageId")).trim();
+        String groupRoom = String.valueOf(item.get("groupRoomId") == null ? "" : item.get("groupRoomId")).trim();
+        String groupId = String.valueOf(item.get("groupMessageId") == null ? "" : item.get("groupMessageId")).trim();
+        return !publicId.isBlank() || (!dmThread.isBlank() && !dmId.isBlank()) || (!groupRoom.isBlank() && !groupId.isBlank());
+    }
+
+    private boolean notificationInboxTargetExists(Account account, Map<String,?> item) {
+        if (account == null || item == null) return false;
+        String publicId = stripControl(String.valueOf(item.get("messageId") == null ? "" : item.get("messageId")), 180).trim();
+        if (!publicId.isBlank()) {
+            ChatMessage target = null;
+            synchronized (history) {
+                for (ChatMessage message : history) {
+                    if (message != null && publicId.equals(String.valueOf(message.id))) { target = message; break; }
+                }
+            }
+            if (target == null && sqliteHistoryEnabled()) target = sqliteHistory.find(publicId);
+            return target != null && !target.hidden;
+        }
+
+        String dmThread = stripControl(String.valueOf(item.get("dmThreadId") == null ? "" : item.get("dmThreadId")), 180).trim();
+        String dmId = stripControl(String.valueOf(item.get("dmMessageId") == null ? "" : item.get("dmMessageId")), 180).trim();
+        if (!dmThread.isBlank() && !dmId.isBlank()) {
+            long id = parseLong(dmId, 0L);
+            if (id <= 0L || host.directMessages() == null || !host.directMessages().available()) return false;
+            DirectMessageMessage message = host.directMessages().messageForUser(account.uuid, id);
+            return message != null && dmThread.equals(String.valueOf(message.threadId));
+        }
+
+        String groupRoom = stripControl(String.valueOf(item.get("groupRoomId") == null ? "" : item.get("groupRoomId")), 180).trim();
+        String groupId = stripControl(String.valueOf(item.get("groupMessageId") == null ? "" : item.get("groupMessageId")), 180).trim();
+        if (!groupRoom.isBlank() && !groupId.isBlank()) {
+            long id = parseLong(groupId, 0L);
+            if (id <= 0L || host.groupChats() == null || !host.groupChats().available()) return false;
+            GroupMessage message = host.groupChats().messageForUser(account.uuid, id);
+            return message != null && groupRoom.equals(String.valueOf(message.roomId));
+        }
+        return true;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String,Object> pruneMissingNotificationInboxTargets(Account account) {
+        Map<String,Object> inbox = userPreferences.notificationInbox(account);
+        Object rawItems = inbox.get("items");
+        if (!(rawItems instanceof List<?> items) || items.isEmpty()) return inbox;
+        ArrayList<String> staleIds = new ArrayList<>();
+        for (Object raw : items) {
+            if (!(raw instanceof Map<?,?> map)) continue;
+            Map<String,Object> item = new LinkedHashMap<>();
+            for (Map.Entry<?,?> entry : map.entrySet()) item.put(String.valueOf(entry.getKey()), entry.getValue());
+            if (!hasStableNotificationTarget(item) || notificationInboxTargetExists(account, item)) continue;
+            String id = String.valueOf(item.getOrDefault("id", "")).trim();
+            if (!id.isBlank()) staleIds.add(id);
+        }
+        if (staleIds.isEmpty()) return inbox;
+        UserPreferenceStore.SaveResult result = userPreferences.deleteNotificationInboxItems(account, String.join(",", staleIds));
+        if (!result.ok()) return inbox;
+        broadcastNotificationInboxState(account.uuid, result.value());
+        return result.value();
+    }
+
+    /**
+     * Remove dead notification-inbox references after a global message delete.
+     * The scan is account-scoped storage only (max 100 inbox rows per account), and broadcasts
+     * the canonical state to every currently open browser for accounts that actually changed.
+     */
+    public int purgeDeletedMessageNotifications(String messageId, String dmThreadId, String dmMessageId,
+                                                String groupRoomId, String groupMessageId) {
+        int changedAccounts = 0;
+        for (Account account : storage.listAccounts()) {
+            if (account == null) continue;
+            UserPreferenceStore.PurgeResult result = userPreferences.purgeNotificationInboxTarget(account,
+                    messageId, dmThreadId, dmMessageId, groupRoomId, groupMessageId);
+            if (!result.ok() || !result.changed()) continue;
+            changedAccounts++;
+            broadcastNotificationInboxState(account.uuid, result.inbox());
+        }
+        return changedAccounts;
     }
 
     private void handleUserTypingPreferences(HttpExchange ex) throws IOException {
@@ -925,7 +1181,7 @@ public class WebChatServer {
         if (file.data.length > maxBytes) { sendJson(ex, 413, "{\"ok\":false,\"error\":\"file_too_large\"}"); return; }
         String ext = extension(sanitizeFileName(file.filename)).toLowerCase(Locale.ROOT);
         if ("jpeg".equals(ext)) ext = "jpg";
-        if (!Set.of("png", "jpg", "webp").contains(ext)) { sendJson(ex, 403, "{\"ok\":false,\"error\":\"profile_avatar_type_not_allowed\"}"); return; }
+        if (!Set.of("png", "jpg", "webp", "gif").contains(ext)) { sendJson(ex, 403, "{\"ok\":false,\"error\":\"profile_avatar_type_not_allowed\"}"); return; }
         byte[] cleaned = ImageMetadataStripper.stripForUpload(file.data, ext);
         if (cleaned.length == 0 || cleaned.length > maxBytes) { sendJson(ex, 413, "{\"ok\":false,\"error\":\"file_too_large\"}"); return; }
         UserPreferenceStore.SaveResult result = userPreferences.saveProfileAvatar(ctx.account, ext, cleaned);
@@ -979,13 +1235,35 @@ public class WebChatServer {
             List<Map<String,Object>> items = new ArrayList<>();
             for (String uuid : userPreferences.blockedUsers(ctx.account)) {
                 PlayerIdentity identity = storage.findKnownPlayerByUuid(uuid);
+                if (identity == null) {
+                    for (PlayerIdentity candidate : storage.listKnownPlayers(uuid, 32)) {
+                        if (candidate == null) continue;
+                        RemotePlayerRef remote = RemotePlayerRef.parse(candidate.uuid);
+                        if (remote != null && uuid.equalsIgnoreCase(remote.playerUuid)) {
+                            identity = candidate;
+                            break;
+                        }
+                    }
+                }
                 Map<String,Object> item = new LinkedHashMap<>();
                 item.put("uuid", uuid);
-                // Personal-block management is plain-text UI. Never leak Minecraft legacy/hex
-                // formatting tokens from nickname/display-name storage into the blocked-user list.
+                // Personal blocking is UUID-wide across Relay servers. Keep routing identities
+                // server-scoped internally, but show one account entry without a server prefix.
                 String blockedUsername = identity == null ? "" : stripMinecraftFormatting(identity.username);
                 String blockedDisplayName = identity == null ? "" : stripMinecraftFormatting(identity.outputDisplayName());
-                String blockedLabel = identity == null ? uuid : stripMinecraftFormatting(identity.label());
+                if (identity != null) {
+                    RemotePlayerRef remote = RemotePlayerRef.parse(identity.uuid);
+                    if (remote != null) {
+                        blockedDisplayName = stripMinecraftFormatting(RemotePlayerRef.baseDisplayName(
+                                identity.displayName, identity.username, "", remote.serverId));
+                    }
+                }
+                String blockedLabel = identity == null ? uuid : blockedDisplayName;
+                if (blockedLabel == null || blockedLabel.isBlank()) blockedLabel = blockedUsername;
+                if (blockedLabel == null || blockedLabel.isBlank()) blockedLabel = uuid;
+                if (!blockedUsername.isBlank() && !blockedLabel.equalsIgnoreCase(blockedUsername)) {
+                    blockedLabel = blockedLabel + " (" + blockedUsername + ")";
+                }
                 item.put("username", stripControl(blockedUsername, 128));
                 item.put("displayName", stripControl(blockedDisplayName, 256));
                 item.put("label", stripControl(blockedLabel, 256));
@@ -1120,8 +1398,10 @@ public class WebChatServer {
         try { return Long.parseLong(String.valueOf(value == null ? "" : value).trim()); } catch (Exception ignored) { return fallback; }
     }
 
-    // 인증된 Web SSE 연결을 UUID 기준으로 중복 제거하되, Offline 표시를 선택한 계정은 본인 조회에서도 온라인 인원에서 제외한다.
-    // Counts unique authenticated Web SSE users while excluding accounts that chose Offline visibility, including the requesting account itself.
+    // Game 접속자와 인증된 Web SSE 사용자를 UUID 기준으로 합쳐 하나의 canonical online count를 만든다.
+    // 한 사용자가 Game+Web에 동시에 있어도 한 번만 세며, Offline 표시를 선택한 계정은 자기 화면에서도 인원수에서 제외한다.
+    // Builds one canonical online count from Game players plus authenticated Web SSE users, deduplicated by UUID.
+    // A Game+Web user counts once, and accounts choosing Offline visibility are excluded even from their own displayed count.
     private void handlePresenceSummary(HttpExchange ex) throws IOException {
         if (preflight(ex)) return;
         if (!"GET".equalsIgnoreCase(ex.getRequestMethod())) { sendJson(ex, 405, "{\"ok\":false,\"error\":\"method_not_allowed\"}"); return; }
@@ -1130,15 +1410,8 @@ public class WebChatServer {
             sendJson(ex, 403, "{\"ok\":false,\"error\":\"permission_denied\"}");
             return;
         }
-        Set<String> users = new LinkedHashSet<>();
-        String selfUuid = normalizePresenceUuid(ctx.account.uuid);
-        if (!selfUuid.isBlank() && presenceVisibleInLists(selfUuid)) users.add(selfUuid);
-        for (SseConnection client : sseHub.snapshot()) {
-            if (client == null || !client.isOpen()) continue;
-            String uuid = normalizePresenceUuid(client.accountUuid());
-            if (!uuid.isBlank() && presenceVisibleInLists(uuid)) users.add(uuid);
-        }
-        sendJson(ex, 200, "{\"ok\":true,\"loggedInCount\":" + users.size() + "}");
+        int count = visiblePresenceUsers(ctx.account.uuid).size();
+        sendJson(ex, 200, "{\"ok\":true,\"loggedInCount\":" + count + "}");
     }
 
     // viewer와 target UUID를 분리해 PresencePolicy를 적용한 결과만 반환한다. Invisible target의 실제 Game/Web 값이 다른 계정에게 JSON으로 새지 않도록 raw 상태를 직접 직렬화하지 않는다.
@@ -1432,7 +1705,7 @@ public class WebChatServer {
     private void handleRelayLegacyV1(HttpExchange ex) throws IOException {
         ServerRelay relay = host.serverRelay();
         if (relay == null) {
-            sendJson(ex, 426, "{\"ok\":false,\"error\":\"relay_protocol_upgrade_required\",\"protocol\":2,\"version\":\"5.3.2\"}");
+            sendJson(ex, 426, "{\"ok\":false,\"error\":\"relay_protocol_upgrade_required\",\"protocol\":2,\"version\":\"5.3.3\"}");
             return;
         }
         relay.handleLegacyV1(ex);
@@ -1479,6 +1752,7 @@ public class WebChatServer {
         m.put("uiScrollInteractionIdleMs", c.uiScrollInteractionIdleMs);
         m.put("uiResumeRefreshEnabled", c.uiResumeRefreshEnabled);
         m.put("uiResumeRefreshMinIntervalSeconds", c.uiResumeRefreshMinIntervalSeconds);
+        m.put("uiResumeRefreshSkipUnchanged", c.uiResumeRefreshSkipUnchanged);
         m.put("uiTheme", c.uiTheme);
         m.put("uiSyncBlueMapTheme", c.uiSyncBlueMapTheme);
         m.put("uiOpacity", c.uiOpacity);
@@ -2445,6 +2719,24 @@ public class WebChatServer {
                 host.logger().warn("Event automatic-end lifecycle failed: " + String.valueOf(t.getMessage()));
             }
         }, 1L, 1L, TimeUnit.SECONDS);
+    }
+
+    private void startMaintenanceLifecycle() {
+        if (maintenanceExecutor != null) return;
+        maintenanceExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "KOKOTO WebChat-Maintenance");
+            t.setDaemon(true);
+            return t;
+        });
+        maintenanceExecutor.scheduleWithFixedDelay(() -> {
+            if (!running) return;
+            try {
+                cleanupOldUploads();
+                cleanupOldExternalMediaCache();
+            } catch (Throwable t) {
+                host.logger().warn("Periodic retention cleanup failed: " + String.valueOf(t.getMessage()));
+            }
+        }, 1L, 1L, TimeUnit.HOURS);
     }
 
     private void startReactionOutbox() {
@@ -3880,7 +4172,10 @@ public class WebChatServer {
         }
         DirectMessageStore.DeleteApplyResult deleted = host.directMessages().deleteMessage(ctx.account.uuid, messageId, moderatorDelete);
         boolean ok = deleted != null && deleted.ok;
-        if (ok) publishDirectMessageUpdate(ctx.account.uuid, plan.otherUuid, plan.threadId);
+        if (ok) {
+            purgeDeletedMessageNotifications("", plan.threadId, Long.toString(messageId), "", "");
+            publishDirectMessageUpdate(ctx.account.uuid, plan.otherUuid, plan.threadId);
+        }
         sendJson(ex, ok ? 200 : 404, "{\"ok\":" + ok + ",\"action\":\"deleted\",\"unread\":" + host.directMessages().unreadCount(ctx.account.uuid) + "}");
     }
 
@@ -4235,6 +4530,7 @@ public class WebChatServer {
             sendJson(ex, status, "{\"ok\":false,\"error\":" + JsonUtil.quote(result.error == null || result.error.isBlank() ? "message_not_found" : result.error) + "}");
             return;
         }
+        purgeDeletedMessageNotifications("", "", "", result.roomId, Long.toString(result.messageId));
         publishGroupChatUpdate(result.roomId);
         sendJson(ex, 200, "{\"ok\":true,\"pinRemoved\":" + result.pinRemoved + ",\"unread\":" + host.groupChats().unreadCount(req.ctx.account.uuid) + "}");
     }
@@ -6467,7 +6763,7 @@ public class WebChatServer {
 
     private void cleanupOldExternalMediaCache() {
         ConfigValues config = host.configValues();
-        if (!config.externalMediaCacheEnabled || config.externalMediaCacheRetentionDays <= 0) return;
+        if (config.externalMediaCacheRetentionDays <= 0) return;
 
         Path dir = externalMediaCacheDir();
         if (!Files.isDirectory(dir)) return;
@@ -6717,7 +7013,7 @@ public class WebChatServer {
 
     private void cleanupOldUploads() {
         ConfigValues config = host.configValues();
-        if (!config.uploadEnabled || config.uploadRetentionDays <= 0) return;
+        if (config.uploadRetentionDays <= 0) return;
 
         Path dir = uploadDir();
         if (!Files.isDirectory(dir)) return;
@@ -6729,7 +7025,6 @@ public class WebChatServer {
                 try {
                     String uploadName = file.getFileName().toString();
                     if (protectedPinnedUploads.contains(uploadName)) return;
-                    if (uploadNameReferencedAnywhere(uploadName, "", "")) return;
                     if (Files.getLastModifiedTime(file).toMillis() < cutoff) {
                         Files.deleteIfExists(file);
                     }
@@ -6820,7 +7115,18 @@ public class WebChatServer {
     }
 
     private Set<String> protectedPinnedUploadNames() {
-        return uploadNamesFromTexts(storage.pinnedMessageTexts());
+        return uploadNamesFromTexts(allPinnedMessageTexts());
+    }
+
+    private List<String> allPinnedMessageTexts() {
+        List<String> texts = new ArrayList<>();
+        List<String> publicPins = storage.pinnedMessageTexts();
+        if (publicPins != null) texts.addAll(publicPins);
+        if (host.groupChats() != null) {
+            List<String> groupPins = host.groupChats().pinnedMessageTexts();
+            if (groupPins != null) texts.addAll(groupPins);
+        }
+        return texts;
     }
 
     private Set<String> uploadNamesFromTexts(Collection<String> texts) {
@@ -6865,7 +7171,7 @@ public class WebChatServer {
         String n = String.valueOf(name == null ? "" : name).trim();
         if (!isSafeStoredUploadName(n)) return false;
         String encoded = urlPath(n);
-        for (String text : storage.pinnedMessageTexts()) {
+        for (String text : allPinnedMessageTexts()) {
             if (containsUploadNameReference(text, n, encoded)) return true;
         }
         synchronized (history) {
@@ -6905,7 +7211,7 @@ public class WebChatServer {
 
     private Set<String> protectedPinnedExternalCacheNames() {
         Set<String> out = new HashSet<>();
-        for (String text : storage.pinnedMessageTexts()) {
+        for (String text : allPinnedMessageTexts()) {
             if (text == null || text.isBlank()) continue;
             Matcher urlMatcher = URL_PATTERN.matcher(text);
             while (urlMatcher.find()) {
@@ -7137,6 +7443,7 @@ public class WebChatServer {
         // spaces, but neutralize characters that are unsafe on common filesystems,
         // can inject/control text, or can visually reverse a filename/extension.
         StringBuilder out = new StringBuilder();
+        boolean pendingWhitespace = false;
         for (int i = 0; i < raw.length();) {
             int cp = raw.codePointAt(i);
             i += Character.charCount(cp);
@@ -7144,6 +7451,13 @@ public class WebChatServer {
             boolean unsafeBidi = cp == 0x061C || cp == 0x200E || cp == 0x200F
                     || (cp >= 0x202A && cp <= 0x202E) || (cp >= 0x2066 && cp <= 0x2069);
             boolean unsafeSeparator = type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR;
+            boolean whitespace = Character.isWhitespace(cp) || type == Character.SPACE_SEPARATOR;
+            if (whitespace) {
+                if (out.length() > 0) pendingWhitespace = true;
+                continue;
+            }
+            if (pendingWhitespace && out.length() > 0 && out.charAt(out.length() - 1) != '-' && cp != '-') out.append('-');
+            pendingWhitespace = false;
             if (cp == 0 || Character.isISOControl(cp) || unsafeBidi || unsafeSeparator
                     || cp == '/' || cp == '\\' || cp == ':' || cp == '*' || cp == '?'
                     || cp == '"' || cp == '<' || cp == '>' || cp == '|') {
@@ -8428,6 +8742,7 @@ public class WebChatServer {
             publicReactions.removeMessage(reactionKey.isBlank() ? id : reactionKey);
             conversationArchives.removeSourceMessage("public", "public", id);
             if (legacyJsonlHistoryEnabled()) savePersistedHistory();
+            purgeDeletedMessageNotifications(id, "", "", "", "");
             broadcastEvent("delete", "{\"id\":" + JsonUtil.quote(id) + "}");
             audit(ctx, moderatorDelete ? "admin.delete-message" : "user.delete-own-message", Map.of("messageId", id == null ? "" : id));
         }
@@ -10260,6 +10575,27 @@ public class WebChatServer {
         return host.restoreMessageTokenGameBreaks(value);
     }
 
+    private void broadcastGameLineForMessage(ChatMessage msg, String line, boolean preservePlainForGameEmojiTokens,
+                                             ConfigValues config) {
+        broadcastGameLineForMessage(msg, line, preservePlainForGameEmojiTokens, config, GameLineHover.empty());
+    }
+
+    private void broadcastGameLineForMessage(ChatMessage msg, String line, boolean preservePlainForGameEmojiTokens,
+                                             ConfigValues config, GameLineHover hover) {
+        if (line == null || line.isEmpty()) return;
+        java.util.List<java.util.UUID> all = platform.onlinePlayers().stream()
+                .filter(java.util.Objects::nonNull)
+                .map(PlatformPlayer::uuid)
+                .filter(java.util.Objects::nonNull)
+                .toList();
+        java.util.List<java.util.UUID> allowed = gameRecipientsForMessage(msg, all);
+        if (allowed.size() == all.size()) {
+            broadcastGameLine(line, preservePlainForGameEmojiTokens, config, hover);
+            return;
+        }
+        sendTargetedGameLine(allowed, line, preservePlainForGameEmojiTokens, config, hover);
+    }
+
     private void sendRelayedToGame(ChatMessage msg, String format) {
         ConfigValues config = host.configValues();
         String rawTemplate = String.valueOf(format == null ? "" : format);
@@ -10293,8 +10629,8 @@ public class WebChatServer {
                 String.valueOf(msg == null ? "" : msg.replyToPreview), finalReplyLine, config);
         boolean preservePlainForTokens = shouldPreservePlainBroadcastForGameEmojiTokens(msg, finalLine, config);
         platform.runMainThread(() -> {
-            if (!finalReplyLine.isBlank()) broadcastGameLine(finalReplyLine, preservePlainForReply, config);
-            broadcastGameLine(finalLine, preservePlainForTokens, config, finalHover);
+            if (!finalReplyLine.isBlank()) broadcastGameLineForMessage(msg, finalReplyLine, preservePlainForReply, config);
+            broadcastGameLineForMessage(msg, finalLine, preservePlainForTokens, config, finalHover);
         });
     }
 
@@ -10328,9 +10664,9 @@ public class WebChatServer {
         boolean preservePlainForGameEmojiTokens = shouldPreservePlainBroadcastForGameEmojiTokens(msg, finalLine, config);
         platform.runMainThread(() -> {
             if (!finalReplyLine.isBlank()) {
-                broadcastGameLine(finalReplyLine, preservePlainForReply, config);
+                broadcastGameLineForMessage(msg, finalReplyLine, preservePlainForReply, config);
             }
-            broadcastGameLine(finalLine, preservePlainForGameEmojiTokens, config, finalHover);
+            broadcastGameLineForMessage(msg, finalLine, preservePlainForGameEmojiTokens, config, finalHover);
         });
     }
 
@@ -10722,9 +11058,7 @@ public class WebChatServer {
         String restoredLine = restoreTokenGameBreaks(line);
         message = restoredMessage;
         GameLineHover interaction = gameLineHover(msg, restoredLine, message, config);
-        java.util.Collection<java.util.UUID> targets = recipients == null
-                ? platform.onlinePlayers().stream().map(PlatformPlayer::uuid).toList()
-                : recipients;
+        java.util.Collection<java.util.UUID> targets = gameRecipientsForMessage(msg, recipients);
         try {
             List<String> lines = host.splitMessageTokenGameLines(line);
             for (int i = 0; i < lines.size(); i++) {
@@ -11419,12 +11753,43 @@ public class WebChatServer {
         broadcastEvent("pins", "{\"ok\":true,\"pins\":[" + String.join(",", items) + "]}");
     }
 
+    public boolean gameRecipientBlocksSender(java.util.UUID recipientUuid, String senderBlockId) {
+        if (recipientUuid == null) return false;
+        String sender = String.valueOf(senderBlockId == null ? "" : senderBlockId).trim().toLowerCase(Locale.ROOT);
+        if (sender.isBlank()) return false;
+        Account viewer = accountByUuid(recipientUuid.toString());
+        return viewer != null && userPreferences.isUserBlocked(viewer, sender);
+    }
+
+    public java.util.List<java.util.UUID> filterGameRecipientsForBlockedSender(
+            java.util.Collection<java.util.UUID> recipients, String senderBlockId) {
+        java.util.Collection<java.util.UUID> source = recipients;
+        if (source == null) {
+            source = platform.onlinePlayers().stream()
+                    .filter(java.util.Objects::nonNull)
+                    .map(PlatformPlayer::uuid)
+                    .filter(java.util.Objects::nonNull)
+                    .toList();
+        }
+        java.util.List<java.util.UUID> out = new java.util.ArrayList<>();
+        for (java.util.UUID recipient : source) {
+            if (recipient == null || gameRecipientBlocksSender(recipient, senderBlockId)) continue;
+            out.add(recipient);
+        }
+        return out;
+    }
+
+    private java.util.List<java.util.UUID> gameRecipientsForMessage(
+            ChatMessage msg, java.util.Collection<java.util.UUID> recipients) {
+        return filterGameRecipientsForBlockedSender(recipients, personalBlockSenderId(msg));
+    }
+
     private String personalBlockSenderId(ChatMessage msg) {
         if (msg == null) return "";
         String rawUuid = stripControl(msg.playerUuid, 96).trim().toLowerCase(Locale.ROOT);
         if (rawUuid.isBlank()) return "";
         RemotePlayerRef existing = RemotePlayerRef.parse(rawUuid);
-        if (existing != null) return existing.key;
+        if (existing != null) return existing.playerUuid;
 
         String source = stripControl(msg.source, 32).trim().toLowerCase(Locale.ROOT);
         if (!source.equals("game") && !source.equals("web")) return rawUuid;
@@ -11434,8 +11799,7 @@ public class WebChatServer {
         boolean remoteOrigin = msg.relayHop > 0
                 || (!originServerId.isBlank() && (localServerId.isBlank() || !originServerId.equals(localServerId)));
         if (!remoteOrigin || originServerId.isBlank()) return rawUuid;
-        String remoteKey = RemotePlayerRef.key(originServerId, rawUuid);
-        return remoteKey.isBlank() ? rawUuid : remoteKey;
+        return rawUuid;
     }
 
     private void broadcast(ChatMessage msg) {

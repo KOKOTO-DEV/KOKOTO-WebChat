@@ -12,7 +12,7 @@
 
 ### 多服务器中继
 
-KOKOTO WebChat 5.3.2 使用保留 Relay v2 信任/加密模型的 **Relay Protocol 2.2**。public chat、跨服务器 1:1 DM/read/delete/reaction/typing、远程活动查询/参加以及远程公开 profile 查询通过 2.x capability 处理；group chat room 仍为本地功能。每个 peer 都可以独立允许或阻止 `public-chat`、`event`、`dm`、`profile` 的发送与接收。
+KOKOTO WebChat 5.3.3 使用保留 Relay v2 信任/加密模型的 **Relay Protocol 2.2**。public chat、跨服务器 1:1 DM/read/delete/reaction/typing、远程活动查询/参加以及远程公开 profile 查询通过 2.x capability 处理；group chat room 仍为本地功能。每个 peer 都可以独立允许或阻止 `public-chat`、`event`、`dm`、`profile` 的发送与接收。
 
 Relay v2 采用 `groups -> peers`。每个 group 只有一个 shared secret，peer 只保存 server ID、API URL 与 enabled 状态。首次设置时，可只在一台服务器上保留 `shared-secret: ""` 并启动/重载，然后把其 `config.yml` 中自动生成的值复制到同一 group 的其他服务器。已有的非空 secret 不会自动重新生成；手工 secret 不足 32 字符时保持 invalid。双方必须在同一个 group 中互相登记 peer，同一个 peer ID 不能登记到多个本地 group。
 

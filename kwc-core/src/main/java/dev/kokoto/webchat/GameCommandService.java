@@ -144,7 +144,14 @@ public final class GameCommandService {
                 ? "en"
                 : documentationLanguage(requested, c == null ? "" : c.uiLanguage);
         String url = documentationUrl(language, wikiRequested);
-        String label = language.equals("ko") ? "한국어" : language.equals("ja") ? "日本語" : language.equals("zh-CN") ? "简体中文" : "English";
+        // Prefer the same offline/local Help endpoint used by WebChat whenever the
+        // server has enough public URL information to build a clickable game link.
+        if (!(wikiRequested && language.equals("en"))) {
+            WebChatServer server = webServer.get();
+            String local = server == null ? "" : server.localDocumentationUrlForGame(language);
+            if (!local.isBlank()) url = local;
+        }
+        String label = language.equals("ko") ? "한국어" : language.equals("ja") ? "日本語" : language.equals("zh-CN") ? "简体中文" : language.equals("en") ? "English" : language;
         if (wikiRequested) return ok(sender, msg("wikiLink", "Wiki / documentation ({language}): {url}", "language", label, "url", url));
         return ok(sender, msg("docsLink", "Documentation ({language}): {url}", "language", label, "url", url));
     }
@@ -156,6 +163,9 @@ public final class GameCommandService {
         if (Set.of("ko","kr","ko-kr","korean","한국어").contains(v)) return "ko";
         if (Set.of("ja","jp","ja-jp","japanese","日本語").contains(v)) return "ja";
         if (Set.of("zh","cn","zh-cn","chinese","中文","简体中文").contains(v)) return "zh-CN";
+        // Explicit BCP-47-like locale codes may refer to server-local translation packs.
+        // Free-form words still fall back to English rather than becoming path input.
+        if (v.matches("[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,2}")) return LocalHelpDocs.normalizeRequestedLocale(raw);
         return "en";
     }
 
@@ -1100,7 +1110,11 @@ public final class GameCommandService {
         }
         DirectMessageStore.DeleteApplyResult deleted = host.directMessages().deleteOwnedMessage(me, id);
         if (deleted == null || !deleted.ok) return fail(sender, msg("dmDeleteFailed", "Failed to delete message."));
-        WebChatServer current = webServer.get(); if (current != null) current.publishDirectMessageUpdate(me, plan.otherUuid, plan.threadId);
+        WebChatServer current = webServer.get();
+        if (current != null) {
+            current.purgeDeletedMessageNotifications("", plan.threadId, Long.toString(id), "", "");
+            current.publishDirectMessageUpdate(me, plan.otherUuid, plan.threadId);
+        }
         return ok(sender, msg("dmDeleted", "Direct message deleted for both participants."));
     }
 

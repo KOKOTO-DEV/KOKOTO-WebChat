@@ -1109,17 +1109,22 @@
         const key = item.youtubeKey || (String(messageKey || "message") + ":" + id);
         const isShorts = item.youtubeShorts === true;
         const shouldAutoplay = state.config && state.config.youtubeAutoplayOnOpen === true;
-        const embed = safeYouTubeEmbedUrl(youtubeEmbedUrl(id, shouldAutoplay, isShorts));
+        // Autoplay is an explicit-open action only. A remembered/open YouTube preview can
+        // be destroyed by public-chat virtual scrolling and later recreated when the
+        // message re-enters the render window. Recreating that iframe must never replay
+        // a video the user paused, so passive/remount rendering always uses autoplay=0.
+        const explicitOpenEmbed = safeYouTubeEmbedUrl(youtubeEmbedUrl(id, shouldAutoplay, isShorts));
+        const passiveEmbed = safeYouTubeEmbedUrl(youtubeEmbedUrl(id, false, isShorts));
         const shellStyle = youtubeShellStyle(isShorts, maxHeightCss);
-        if (!embed) return "";
+        if (!explicitOpenEmbed || !passiveEmbed) return "";
         const rememberedOpen = state.config.youtubeRememberExpanded !== false && state.youtubeExpanded.has(key);
         const currentlyOpen = state.youtubeOpen.has(key);
         if (state.config.youtubeClickToLoad === false || rememberedOpen || currentlyOpen) {
           return `<div class="kwc-youtube-wrap${isShorts ? " kwc-youtube-shorts-wrap" : ""}" data-youtube-key="${esc(key)}" style="${shellStyle}">
-            <iframe class="kwc-youtube-frame" style="position:absolute;inset:0;width:100%;height:100%;border:0;" src="${esc(embed)}" title="${esc(isShorts ? t("media.youtubeShortsTitle", "YouTube Shorts") : t("media.youtubeTitle", "YouTube video"))}" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
+            <iframe class="kwc-youtube-frame" style="position:absolute;inset:0;width:100%;height:100%;border:0;" src="${esc(passiveEmbed)}" title="${esc(isShorts ? t("media.youtubeShortsTitle", "YouTube Shorts") : t("media.youtubeTitle", "YouTube video"))}" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
           </div>`;
         }
-        return `<button type="button" class="kwc-youtube-card${isShorts ? " kwc-youtube-shorts-card" : ""}" data-youtube-embed="${esc(embed)}" data-youtube-key="${esc(key)}" data-youtube-shorts="${isShorts ? "1" : "0"}" style="${shellStyle}border:0;background-size:cover;background-position:center;cursor:pointer;color:#fff;background-image:url('${esc(thumb)}')">
+        return `<button type="button" class="kwc-youtube-card${isShorts ? " kwc-youtube-shorts-card" : ""}" data-youtube-embed="${esc(explicitOpenEmbed)}" data-youtube-key="${esc(key)}" data-youtube-shorts="${isShorts ? "1" : "0"}" style="${shellStyle}border:0;background-size:cover;background-position:center;cursor:pointer;color:#fff;background-image:url('${esc(thumb)}')">
           <span class="kwc-youtube-play" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:34px;text-shadow:0 2px 8px rgba(0,0,0,.85);">${kwcFaIcon("play")}</span>
           <span class="kwc-youtube-label" style="position:absolute;left:8px;bottom:8px;font-size:12px;font-weight:700;text-shadow:0 2px 8px rgba(0,0,0,.85);">${esc(isShorts ? t("media.youtubeShorts", "YouTube Shorts") : t("media.youtube", "YouTube"))}</span>
         </button>`;

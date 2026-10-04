@@ -101,7 +101,7 @@ if "%SEL_NEOFORGE%"=="1" (
   call :appendPlatform neoforge
 )
 if "%SEL_FORGE%"=="1" (
-  set /a EXPECTED_JARS+=16
+  set /a EXPECTED_JARS+=17
   set /a SELECTED_PLATFORMS+=1
   call :appendPlatform forge
 )
@@ -111,7 +111,7 @@ if "%EXPECTED_JARS%"=="0" (
 )
 
 set "FULL_MATRIX=0"
-if "%EXPECTED_JARS%"=="47" if "%SELECTED_PLATFORMS%"=="4" set "FULL_MATRIX=1"
+if "%EXPECTED_JARS%"=="48" if "%SELECTED_PLATFORMS%"=="4" set "FULL_MATRIX=1"
 set "FINAL_RELEASE_MODE=0"
 if "%FULL_MATRIX%"=="1" if "%FAST_MODE%"=="0" set "FINAL_RELEASE_MODE=1"
 set "BUKKIT_FIRST_PARALLEL=0"
@@ -135,9 +135,9 @@ if "%FAST_MODE%"=="1" (
 
 set "LOGDIR=%ROOT%validation-logs"
 if "%FINAL_RELEASE_MODE%"=="1" (
-  set "OUTDIR=%ROOT%release-5.3.2"
+  set "OUTDIR=%ROOT%release-5.3.3"
 ) else (
-  set "OUTDIR=%ROOT%build-5.3.2\%SCOPE_LABEL%"
+  set "OUTDIR=%ROOT%build-5.3.3\%SCOPE_LABEL%"
 )
 
 if exist "%LOGDIR%" rmdir /s /q "%LOGDIR%"
@@ -152,10 +152,10 @@ set "KWC_VALIDATION_PARALLEL=%PARALLEL_MODE%"
 
 echo ============================================================
 if "%FINAL_RELEASE_MODE%"=="1" (
-  echo KOKOTO WebChat 5.3.2 exact-target release validation
-  echo Bukkit 1 + Fabric 17 + NeoForge 13 + Forge 16 = 47 JARs
+  echo KOKOTO WebChat 5.3.3 exact-target release validation
+  echo Bukkit 1 + Fabric 17 + NeoForge 13 + Forge 17 = 48 JARs
 ) else (
-  echo KOKOTO WebChat 5.3.2 Windows build
+  echo KOKOTO WebChat 5.3.3 Windows build
   echo Platforms: %PLATFORMS%
 )
 echo ============================================================
@@ -244,7 +244,7 @@ set "TMP=%KWC_VALIDATION_TEMP%"
 exit /b 0
 
 :collectBukkit
-set "J=%ROOT%kwc-platform-bukkit\target\KOKOTO-WebChat-5.3.2-Bukkit-1.18-26.3.jar"
+set "J=%ROOT%kwc-platform-bukkit\target\KOKOTO-WebChat-5.3.3-Bukkit-1.18-26.3.jar"
 if not exist "%J%" (echo ERROR: Bukkit JAR missing: %J% 1>&2& exit /b 1)
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%ROOT%validate-adapter-packaging.ps1" -JarPath "%J%" -Platform "Bukkit"
 if errorlevel 1 exit /b 1
@@ -255,7 +255,7 @@ exit /b 0
 
 :collectFabric
 for %%M in (1.18.2 1.19.2 1.19.4 1.20.1 1.20.2 1.20.4 1.20.6 1.21.1 1.21.3 1.21.4 1.21.5 1.21.8 1.21.10 1.21.11 26.1.2 26.2 26.3) do (
-  set "J=%ROOT%kwc-platform-fabric\targets\%%M\build\libs\KOKOTO-WebChat-5.3.2-Fabric-%%M.jar"
+  set "J=%ROOT%kwc-platform-fabric\targets\%%M\build\libs\KOKOTO-WebChat-5.3.3-Fabric-%%M.jar"
   if not exist "!J!" (echo ERROR: Fabric %%M JAR missing: !J! 1>&2& exit /b 1)
   powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%ROOT%validate-release-mod-jar.ps1" -JarPath "!J!" -Platform "Fabric" -MinecraftVersion "%%M"
   if errorlevel 1 exit /b 1
@@ -269,7 +269,7 @@ exit /b 0
 
 :collectNeoForge
 for %%M in (1.20.2 1.20.4 1.20.6 1.21.1 1.21.3 1.21.4 1.21.5 1.21.8 1.21.10 1.21.11 26.1.2 26.2 26.3) do (
-  set "J=%ROOT%kwc-platform-neoforge\targets\%%M\build\libs\KOKOTO-WebChat-5.3.2-NeoForge-%%M.jar"
+  set "J=%ROOT%kwc-platform-neoforge\targets\%%M\build\libs\KOKOTO-WebChat-5.3.3-NeoForge-%%M.jar"
   if not exist "!J!" (echo ERROR: NeoForge %%M JAR missing: !J! 1>&2& exit /b 1)
   powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%ROOT%validate-release-mod-jar.ps1" -JarPath "!J!" -Platform "NeoForge" -MinecraftVersion "%%M"
   if errorlevel 1 exit /b 1
@@ -284,8 +284,8 @@ for %%M in (1.20.2 1.20.4 1.20.6 1.21.1 1.21.3 1.21.4 1.21.5 1.21.8 1.21.10 1.21
 exit /b 0
 
 :collectForge
-for %%M in (1.18.2 1.19.2 1.19.4 1.20.1 1.20.2 1.20.4 1.20.6 1.21.1 1.21.3 1.21.4 1.21.5 1.21.8 1.21.10 1.21.11 26.1.2 26.2) do (
-  set "J=%ROOT%kwc-platform-forge\targets\%%M\build\libs\KOKOTO-WebChat-5.3.2-Forge-%%M.jar"
+for %%M in (1.18.2 1.19.2 1.19.4 1.20.1 1.20.2 1.20.4 1.20.6 1.21.1 1.21.3 1.21.4 1.21.5 1.21.8 1.21.10 1.21.11 26.1.2 26.2 26.3) do (
+  set "J=%ROOT%kwc-platform-forge\targets\%%M\build\libs\KOKOTO-WebChat-5.3.3-Forge-%%M.jar"
   if not exist "!J!" (echo ERROR: Forge %%M JAR missing: !J! 1>&2& exit /b 1)
   powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%ROOT%validate-release-mod-jar.ps1" -JarPath "!J!" -Platform "Forge" -MinecraftVersion "%%M"
   if errorlevel 1 exit /b 1
@@ -439,7 +439,7 @@ echo   --all        Build Bukkit + Fabric + NeoForge + Forge.
 echo   --bukkit     Build only the Bukkit/Paper JAR.
 echo   --fabric     Build all 17 Fabric exact-target JARs.
 echo   --neoforge   Build all 13 NeoForge exact-target JARs.
-echo   --forge      Build all 16 Forge exact-target JARs.
+echo   --forge      Build all 17 Forge exact-target JARs.
 echo.
 echo Build mode:
 echo   ^(default^)   Clean selected build outputs before compiling.
@@ -465,7 +465,7 @@ echo   validate-release-windows.bat --parallel
 echo   validate-release-windows.bat --all --parallel
 echo   validate-release-windows.bat
 echo.
-echo A clean full 47-target build prints FINAL RELEASE BUILD PASS whether
+echo A clean full 48-target build prints FINAL RELEASE BUILD PASS whether
 echo it is sequential or uses Bukkit-first + parallel loader scheduling.
 exit /b 0
 

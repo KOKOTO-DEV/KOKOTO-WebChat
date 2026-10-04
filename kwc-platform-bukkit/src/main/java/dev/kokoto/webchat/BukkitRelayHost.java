@@ -120,7 +120,10 @@ public final class BukkitRelayHost implements RelayHost {
         DirectMessageStore.DeleteApplyResult applied = store == null ? null : store.applyRelayedDelete(originServerId, senderUuid, messageRelayId);
         if (applied == null || !applied.ok) return false;
         WebChatServer web = plugin.webServer();
-        if (applied.changed && web != null) web.publishDirectMessageUpdate(applied.localUserUuid, applied.remoteUserUuid, applied.threadId);
+        if (applied.changed && web != null) {
+            web.purgeDeletedMessageNotifications("", applied.threadId, Long.toString(applied.messageId), "", "");
+            web.publishDirectMessageUpdate(applied.localUserUuid, applied.remoteUserUuid, applied.threadId);
+        }
         return true;
     }
 

@@ -11,6 +11,9 @@
 # ui.language 변경 시 설정값은 유지하고 주석/레이아웃 언어만 다시 구성할 수 있습니다.
 config-version: "5.3.0"
 
+# 현재 KOKOTO WebChat 릴리즈입니다. 표시용 값이며 KWC가 자동으로 현재 버전에 맞춥니다.
+release-version: "5.3.3"
+
 # 전체 기능 스위치입니다. false여도 /kchat reload는 사용할 수 있습니다.
 # 새 설정 파일은 검토 후 활성화할 수 있도록 false로 생성됩니다.
 enabled: false

@@ -57,7 +57,7 @@ public final class UserPreferenceStore {
     private static final int MAX_NOTIFICATION_INBOX_REF = 180;
     private static final int MAX_NOTIFICATION_INBOX_URL = 1024;
     private static final long NOTIFICATION_INBOX_DUPLICATE_WINDOW_MS = 2500L;
-    private static final Set<String> PROFILE_AVATAR_EXTENSIONS = Set.of("png", "jpg", "jpeg", "webp");
+    private static final Set<String> PROFILE_AVATAR_EXTENSIONS = Set.of("png", "jpg", "jpeg", "webp", "gif");
 
     private static final List<String> PROFILE_FIELDS = List.of(
             "theme", "opacity", "fontSize", "fontFamily", "textColor", "uiTextColor",
@@ -388,6 +388,15 @@ public final class UserPreferenceStore {
             if (!id.isBlank() && !out.contains(id)) out.add(id);
             if (out.size() >= MAX_BLOCKED_USERS) break;
         }
+        // 5.3.2/early 5.3.3 stored Relay users as remote~server~uuid. Personal blocking
+        // is account-wide, so collapse those legacy server-scoped entries to the real UUID
+        // and persist the deduplicated form opportunistically. RemotePlayerRef remains
+        // server-scoped everywhere else (DM/group routing, profiles, Relay presence).
+        String canonical = String.join(",", out);
+        if (!canonical.equals(raw)) {
+            p.setProperty("privacy.blockedUsers", canonical);
+            save(account, p);
+        }
         return out;
     }
 
@@ -413,8 +422,11 @@ public final class UserPreferenceStore {
     }
 
     private String normalizeBlockedUserId(String raw) {
-        return String.valueOf(raw == null ? "" : raw).trim().toLowerCase(Locale.ROOT)
+        String cleaned = String.valueOf(raw == null ? "" : raw).trim().toLowerCase(Locale.ROOT)
                 .replaceAll("[^a-z0-9._~:-]", "");
+        RemotePlayerRef remote = RemotePlayerRef.parse(cleaned);
+        if (remote != null) return RemotePlayerRef.normalizePlayerUuid(remote.playerUuid);
+        return RemotePlayerRef.normalizePlayerUuid(cleaned);
     }
 
     public synchronized Map<String,Object> typingPreferences(Account account) {
@@ -648,6 +660,57 @@ public final class UserPreferenceStore {
         bumpNotificationInboxRevision(p, now);
         if (!save(account, p)) return SaveResult.error("notification_inbox_save_failed");
         return new SaveResult(true, "", notificationInboxFromProperties(p));
+    }
+
+    /**
+     * Removes canonical inbox rows that point at a message which was globally deleted.
+     * Stable message targets are matched by their exact public ID, DM thread+message ID,
+     * or group room+message ID. Read state does not matter: a deleted target must never
+     * remain as a dead notification-inbox entry.
+     */
+    public synchronized PurgeResult purgeNotificationInboxTarget(Account account, String messageId,
+                                                                  String dmThreadId, String dmMessageId,
+                                                                  String groupRoomId, String groupMessageId) {
+        String publicId = clean(messageId, MAX_NOTIFICATION_INBOX_REF);
+        String dmThread = clean(dmThreadId, MAX_NOTIFICATION_INBOX_REF);
+        String dmId = clean(dmMessageId, MAX_NOTIFICATION_INBOX_REF);
+        String groupRoom = clean(groupRoomId, MAX_NOTIFICATION_INBOX_REF);
+        String groupId = clean(groupMessageId, MAX_NOTIFICATION_INBOX_REF);
+        boolean publicTarget = !publicId.isBlank();
+        boolean dmTarget = !dmThread.isBlank() && !dmId.isBlank();
+        boolean groupTarget = !groupRoom.isBlank() && !groupId.isBlank();
+        Properties p = load(account);
+        if (!publicTarget && !dmTarget && !groupTarget) {
+            return new PurgeResult(true, false, notificationInboxFromProperties(p));
+        }
+
+        ArrayList<String> existingIds = notificationInboxIds(p);
+        if (existingIds.isEmpty()) return new PurgeResult(true, false, notificationInboxFromProperties(p));
+        boolean changed = false;
+        ArrayList<String> kept = new ArrayList<>();
+        for (String id : existingIds) {
+            String base = "inbox." + id + ".";
+            boolean match = publicTarget && publicId.equals(p.getProperty(base + "messageId", ""));
+            if (!match && dmTarget) {
+                match = dmThread.equals(p.getProperty(base + "dmThreadId", ""))
+                        && dmId.equals(p.getProperty(base + "dmMessageId", ""));
+            }
+            if (!match && groupTarget) {
+                match = groupRoom.equals(p.getProperty(base + "groupRoomId", ""))
+                        && groupId.equals(p.getProperty(base + "groupMessageId", ""));
+            }
+            if (match) {
+                clearPrefix(p, base);
+                changed = true;
+            } else {
+                kept.add(id);
+            }
+        }
+        if (!changed) return new PurgeResult(true, false, notificationInboxFromProperties(p));
+        p.setProperty("inbox.ids", String.join(",", kept));
+        bumpNotificationInboxRevision(p, System.currentTimeMillis());
+        if (!save(account, p)) return new PurgeResult(false, false, Map.of());
+        return new PurgeResult(true, true, notificationInboxFromProperties(p));
     }
 
     public synchronized SaveResult markNotificationInboxRead(Account account) {
@@ -924,6 +987,7 @@ public final class UserPreferenceStore {
         try { return Long.parseLong(String.valueOf(value)); } catch (Exception ex) { return fallback; }
     }
 
+    public record PurgeResult(boolean ok, boolean changed, Map<String,Object> inbox) {}
     public record SaveResult(boolean ok, String error, Map<String,Object> value) {
         public static SaveResult error(String error) { return new SaveResult(false, error, Map.of()); }
     }

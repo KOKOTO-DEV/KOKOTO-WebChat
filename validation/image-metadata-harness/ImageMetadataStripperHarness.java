@@ -15,6 +15,7 @@ public final class ImageMetadataStripperHarness {
 
     public static void main(String[] args) {
         testJpeg();
+        testJpegOrientation();
         testPng();
         testWebp();
         testUntouchedFormats();
@@ -37,6 +38,50 @@ public final class ImageMetadataStripperHarness {
         yes(indexOf(out, ascii("IPT")) < 0, "JPEG IPTC removed");
         yes(indexOf(out, ascii("GPS")) < 0, "JPEG comment removed");
         yes(indexOf(out, new byte[]{(byte)0xFF,(byte)0xDA}) >= 0, "JPEG scan preserved");
+    }
+
+
+    private static void testJpegOrientation() {
+        byte[] portrait = jpegWithExifOrientation(6, false);
+        byte[] out = ImageMetadataStripper.stripForUpload(portrait, "jpg");
+        yes(indexOf(out, ascii("Exif")) >= 0, "JPEG orientation EXIF retained");
+        yes(indexOf(out, ascii("PRIVATE-GPS-DEVICE")) < 0, "JPEG orientation EXIF sanitized");
+        yes(indexOf(out, bytes(0x01,0x12,0x00,0x03,0,0,0,1,0,6,0,0)) >= 0, "JPEG orientation 6 preserved");
+        yes(indexOf(out, new byte[]{(byte)0xFF,(byte)0xDA}) >= 0, "JPEG orientation scan preserved");
+
+        byte[] portraitLittle = jpegWithExifOrientation(8, true);
+        byte[] outLittle = ImageMetadataStripper.stripForUpload(portraitLittle, "jpeg");
+        yes(indexOf(outLittle, bytes(0x01,0x12,0x00,0x03,0,0,0,1,0,8,0,0)) >= 0, "little-endian JPEG orientation 8 normalized and preserved");
+        yes(indexOf(outLittle, ascii("PRIVATE-GPS-DEVICE")) < 0, "little-endian JPEG private EXIF removed");
+
+        byte[] upright = jpegWithExifOrientation(1, false);
+        byte[] uprightOut = ImageMetadataStripper.stripForUpload(upright, "jpg");
+        yes(indexOf(uprightOut, ascii("Exif")) < 0, "upright JPEG does not retain unnecessary EXIF");
+    }
+
+    private static byte[] jpegWithExifOrientation(int orientation, boolean little) {
+        ByteArrayOutputStream exif = new ByteArrayOutputStream();
+        write(exif, ascii("Exif")); exif.write(0); exif.write(0);
+        if (little) { exif.write('I'); exif.write('I'); exif.write(42); exif.write(0); }
+        else { exif.write('M'); exif.write('M'); exif.write(0); exif.write(42); }
+        if (little) writeLe32(exif, 8); else writeBe32(exif, 8);
+        if (little) { exif.write(1); exif.write(0); } else { exif.write(0); exif.write(1); }
+        if (little) { exif.write(0x12); exif.write(0x01); exif.write(0x03); exif.write(0x00); }
+        else { exif.write(0x01); exif.write(0x12); exif.write(0x00); exif.write(0x03); }
+        if (little) writeLe32(exif, 1); else writeBe32(exif, 1);
+        if (little) { exif.write(orientation); exif.write(0); exif.write(0); exif.write(0); }
+        else { exif.write(0); exif.write(orientation); exif.write(0); exif.write(0); }
+        if (little) writeLe32(exif, 0); else writeBe32(exif, 0);
+        write(exif, ascii("PRIVATE-GPS-DEVICE"));
+
+        byte[] payload = exif.toByteArray();
+        ByteArrayOutputStream jpg = new ByteArrayOutputStream();
+        write(jpg, bytes(0xFF,0xD8,0xFF,0xE1));
+        int len = payload.length + 2;
+        jpg.write((len >>> 8) & 0xFF); jpg.write(len & 0xFF);
+        write(jpg, payload);
+        write(jpg, bytes(0xFF,0xDA,0x00,0x02,0x11,0x22,0x33,0xFF,0xD9));
+        return jpg.toByteArray();
     }
 
     private static void testPng() {

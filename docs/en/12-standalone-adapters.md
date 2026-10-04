@@ -25,7 +25,7 @@ frontend:
     enabled: false
 ```
 
-On Bukkit, KWC installs web assets under the BlueMap web directory and updates `plugins/BlueMap/webapp.conf`. On Fabric/NeoForge, and on Forge 26.1.2/26.2 with BlueMap 5.21+, KWC uses BlueMapAPI 2.8.0 to get the configured web root and register its scripts/styles; no `webapp.conf` patch is used. `/kchat reload` requests `bluemap reload light` automatically when BlueMap integration is active, and BlueMap's next API `onEnable` callback re-registers KWC with the new settings.
+On Bukkit, KWC installs web assets under the BlueMap web directory and updates `plugins/BlueMap/webapp.conf`. On Fabric/NeoForge 26.1.2/26.2/26.3, and on Forge 26.1.2/26.2/26.3 with BlueMap 5.21+, KWC uses BlueMapAPI 2.8.0 to get the configured web root and register its scripts/styles; no `webapp.conf` patch is used. `/kchat reload` requests `bluemap reload light` automatically when BlueMap integration is active, and BlueMap's next API `onEnable` callback re-registers KWC with the new settings.
 
 ### 5.2 Pl3xMap embedded mode
 

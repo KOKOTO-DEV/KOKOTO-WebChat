@@ -6,12 +6,11 @@
 
 [PNG](docs/assets/architecture-5.3.0.png) · [SVG](docs/assets/architecture-5.3.0.svg)
 
-> ビジュアル資料、アニメーションフロー、編集可能な図の source、参照規格一覧は `docs/assets/`、`docs/en/17-reference.md`、`docs/en/17-reference.md` に含まれています。
+> ビジュアル資料、アニメーションフロー、編集可能な図の source、参照規格一覧は `docs/assets/`、`docs/AUTHORING.md`、`docs/en/17-reference.md` に含まれています。
 
-## 5.3.2 リリース
+## 5.3.3 リリース
 
-5.3.2 は Relay Protocol 2.2 と config schema 5.3.0 を維持したまま、5.3.1 の Event/UI 動作を改善します。Poll は重複集計のない single/multi-select と voter ごとの選択上限をサポートします。Recruitment は operator 定義の role 名を使い、定員省略時は1人、複数 role 応募は既定で禁止し必要に応じて許可でき、single-confirm / multi-confirm policy を独立して選択できます。Android/iOS の public/DM/Group attachment と管理者 multi-emoji upload は逐次転送前に picker file を snapshot し、public chat は `VisualViewport`、`innerHeight`、document viewport の変化が一致しない mobile browser 向けの visible-viewport 補正を維持します。スマートフォン/タブレットの single-pane DM/Group は detached body backdrop や `#kwc-root` の sibling overlay ではなく、public composer が実際に入っている同じ `.kwc-panel` 内の overlay として mount され、private composer も public chat と完全に同じ実際の visible panel 境界に制約されます。map add-on は入力終了後に keyboard 前の frame geometry を正確に復元します。最小化 public chat は drag を許可しつつ最小化座標を保存せず、通常位置と scroll anchor を復元し、resize hitbox は無効のままです。personal block は public/DM/Group typing と public history layout に即時反映され、Relay user も origin server + UUID identity で同じ block policy を受けます。account 保存 emoji Favorites は通常の config/SSE refresh や一時的な read failure で空になりません。account 共通の通知 inbox は未読/既読行を明確に区別し、inbox や room を開くだけでは通知を消費しません。既定 ON の **対象メッセージを読んだら通知一覧からその通知を削除** により、実際に表示した target message に対応する通知だけを削除し、この既定 ON オプションは一般の Chat 設定ではなく通知 inbox 下部に表示され、無効にするとその行を **既読** として残します。DM/Group の history 閲覧も public chat と同じ **最新メッセージへ移動** control と共通の history-end 案内を使い、過去の search result へ移動した後も latest page へ正しく戻れます。DM/Group cleanup-preview counter は削除しますが、実際の retention/lock/cleanup/exclusion は維持します。PC map add-on + PiP、PC Standalone + PiP、mobile map add-on、mobile Standalone は同じ canonical feature/config/state path を使用し、mobile PiP は supported matrix に含めません。
-
+5.3.3 は最終 5.3.2 を基準としたメンテナンスリリースです。Relay Protocol **2.2** と config schema **5.3.0** は維持し、en/ko/ja/zh-CN 文書を KWC サーバー自身が提供するオフライン Help、製品表示用 `release-version` と設定スキーマ用 `config-version` の分離、Forge 26.3 の Java 25 exact target を追加しました。Public/DM/Group の正確な対象メッセージが実際に表示された時点で通知を既読または削除し、モバイルの foreground 復帰、ソフトキーボード、画面回転、browser viewport 変化でも同じ判定を即時再実行します。削除済みメッセージの正確な通知 target も同時に整理します。touch 対応 PC を mobile と誤判定する問題を修正して desktop DM/Group multi-window を維持し、private の送信者名/本文 typography を public chat と統一しました。Game/Web online count、upload retention、pin upload preservation、pin/unpin confirmation、build progress と loader version reporting も修正しています。
 
 ## 5.3.0 リリース
 
@@ -37,7 +36,7 @@
 
 5.2.0 以降、updater は canonical Modrinth `kokoto-webchat` project のみを照会します。旧 BMWC project URL は実際の update source または現在の配布先として使用しません。
 
-Bukkit/Paper/Spigot では BlueMap、squaremap、Dynmap、Pl3xMap、LiveAtlas、uNmINeD、Minecraft Overviewer、または standalone WebChat を利用できます。Fabric 1.18.2〜26.3、NeoForge 1.20.2〜26.3、Forge 1.18.2〜26.2 の exact-target build は共通 core/standalone frontend を使用し、squaremap、Dynmap、LiveAtlas、uNmINeD、Overviewer の filesystem adapter に対応します。Pl3xMap filesystem adapter は Fabric でも利用でき、BlueMapAPI 連携は対応する Fabric/NeoForge 26.1.2/26.2/26.3 と Forge 26.1.2/26.2 target で利用できます。
+Bukkit/Paper/Spigot では BlueMap、squaremap、Dynmap、Pl3xMap、LiveAtlas、uNmINeD、Minecraft Overviewer、または standalone WebChat を利用できます。Fabric 1.18.2〜26.3、NeoForge 1.20.2〜26.3、Forge 1.18.2〜26.3 の exact-target build は共通 core/standalone frontend を使用し、squaremap、Dynmap、LiveAtlas、uNmINeD、Overviewer の filesystem adapter に対応します。Pl3xMap filesystem adapter は Fabric でも利用でき、BlueMapAPI 連携は対応する Fabric/NeoForge 26.1.2/26.2/26.3 と Forge 26.1.2/26.2/26.3 target で利用できます。
 
 ## 主な機能
 
@@ -82,7 +81,7 @@ mvn clean package
 ```
 
 ```text
-kwc-platform-bukkit/target/KOKOTO-WebChat-5.3.2-Bukkit-1.18-26.3.jar
+kwc-platform-bukkit/target/KOKOTO-WebChat-5.3.3-Bukkit-1.18-26.3.jar
 ```
 
 ### Fabric exact-target
@@ -93,7 +92,7 @@ Fabric は Minecraft version 別の 17 exact-target JAR として build しま�
 kwc-platform-fabric\build-all.bat
 ```
 
-Targets: `1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`. 生成物は `kwc-platform-fabric/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-Fabric-<Minecraft>.jar` です。
+Targets: `1.18.2`, `1.19.2`, `1.19.4`, `1.20.1`, `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`. 生成物は `kwc-platform-fabric/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.3-Fabric-<Minecraft>.jar` です。
 
 ### NeoForge exact-target
 
@@ -103,7 +102,7 @@ NeoForge は 13 exact-target JAR として build します。1.20.2〜1.20.6 は
 kwc-platform-neoforge\build-all.bat
 ```
 
-Targets: `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`. 生成物は `kwc-platform-neoforge/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.2-NeoForge-<Minecraft>.jar` です。
+Targets: `1.20.2`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.3`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.10`, `1.21.11`, `26.1.2`, `26.2`, `26.3`. 生成物は `kwc-platform-neoforge/targets/<Minecraft>/build/libs/KOKOTO-WebChat-5.3.3-NeoForge-<Minecraft>.jar` です。
 
 ### Forge exact-target
 
@@ -113,13 +112,13 @@ Forge は単一の広域 JAR ではなく、16 個の Minecraft version 別 exac
 kwc-platform-forge\build-all.bat
 ```
 
-script が target ごとに JDK 17/21/25 を選択し、各 target の `build/libs/` に `KOKOTO-WebChat-5.3.2-Forge-<Minecraft>.jar` を生成します。
+script が target ごとに JDK 17/21/25 を選択し、各 target の `build/libs/` に `KOKOTO-WebChat-5.3.3-Forge-<Minecraft>.jar` を生成します。
 
 ### Windows 最終 release 検証
 
-> **release build/validation workflow は source package に含まれています。** `validate-release-windows.bat` と、それが必要とする PowerShell helper は source に同梱されています。別の `KWC-5.3.2-validation-tools.zip` には開発専用の browser regression tool のみが含まれ、通常 build / release build には不要です。
+> **release build/validation workflow は source package に含まれています。** `validate-release-windows.bat` と、それが必要とする PowerShell helper は source に同梱されています。別の `KWC-5.3.3-validation-tools.zip` には開発専用の browser regression tool のみが含まれ、通常 build / release build には不要です。
 
-source root で `validate-release-windows.bat` を実行すると、Bukkit、Fabric 17 target、NeoForge 13 target、Forge 16 target を連続 build します。`FINAL RELEASE BUILD PASS` が表示され、`release-5.3.2/` に配布用 JAR が正確に 47 個集まり、`SHA256SUMS.txt` が生成された場合のみ実 build まで最終検証済みと判定します。
+source root で `validate-release-windows.bat` を実行すると、Bukkit、Fabric 17 target、NeoForge 13 target、Forge 17 target を連続 build します。`FINAL RELEASE BUILD PASS` が表示され、`release-5.3.3/` に配布用 JAR が正確に 48 個集まり、`SHA256SUMS.txt` が生成された場合のみ実 build まで最終検証済みと判定します。
 
 Windows の反復 build では、同じ script で platform 選択、incremental cache、platform 並列 build、live progress を使用できます。
 
@@ -132,7 +131,7 @@ validate-release-windows.bat --forge --fast
 validate-release-windows.bat --parallel
 ```
 
-platform option は組み合わせ可能です。`--bukkit` は Bukkit/Paper artifact と必要な Maven reactor dependency だけを build します。`--fast` は `clean` を省略し、既存の Maven/Gradle 出力と dependency cache を再利用して Gradle build cache を有効化します。`--parallel` は選択した build mode を維持し、Bukkit が選択されている場合は Bukkit を先に build し、PASS 後に Fabric/NeoForge/Forge をそれぞれ別の live build window で並列実行します。そのため `validate-release-windows.bat --parallel` は clean 47-target 最終検証として扱われ、成功時は `FINAL RELEASE BUILD PASS` を表示します。main console には経過時間、全体完了 target 数、platform 別完了数と現在の Minecraft target が表示され、各 worker window には実際の build log が表示されます。詳細 log は `validation-logs/` に残ります。部分 build または `--fast` build は `build-5.3.2/` に出力され、最終 release validation にはなりません。source root の `mvn clean package` は引き続き Bukkit 専用 Maven build です。
+platform option は組み合わせ可能です。`--bukkit` は Bukkit/Paper artifact と必要な Maven reactor dependency だけを build します。`--fast` は `clean` を省略し、既存の Maven/Gradle 出力と dependency cache を再利用して Gradle build cache を有効化します。`--parallel` は選択した build mode を維持し、Bukkit が選択されている場合は Bukkit を先に build し、PASS 後に Fabric/NeoForge/Forge をそれぞれ別の live build window で並列実行します。そのため `validate-release-windows.bat --parallel` は clean 48-target 最終検証として扱われ、成功時は `FINAL RELEASE BUILD PASS` を表示します。main console には経過時間、全体完了 target 数、platform 別完了数と現在の Minecraft target が表示され、各 worker window には実際の build log が表示されます。詳細 log は `validation-logs/` に残ります。部分 build または `--fast` build は `build-5.3.3/` に出力され、最終 release validation にはなりません。source root の `mvn clean package` は引き続き Bukkit 専用 Maven build です。
 Loader worker が Gradle cache/workspace の破損または cache lock と明確に判定できるエラー（例: `caches/<Gradle>/transforms/.../metadata.bin` の読み取り失敗）で終了した場合、検証 runner は lock されている可能性がある既存 cache を自動削除しません。代わりに `.build-cache/gradle-recovery/` 配下の新しい分離 cache を使って、その platform を 1 回だけ再試行します。ソースのコンパイルエラーや通常の dependency/build failure は自動再試行しません。復旧ビルドが成功しても元の cache は変更しないため、Explorer・antivirus・他プロセスの lock が解除された後に必要に応じて手動で整理できます。
 
 
@@ -142,7 +141,7 @@ Loader worker が Gradle cache/workspace の破損または cache lock と明確
 2. サーバーを一度起動して `<KWC data dir>/config.yml` を生成します。`<KWC data dir>` は Bukkit 系では `plugins/KOKOTO-WebChat`、Fabric/NeoForge/Forge では `config/KOKOTO-WebChat` です。
 3. 新規生成された config は最上位の `enabled: false` から始まります。設定確認前は config 生成以外の機能は開始されませんが、`/kchat reload` は使用できます。
 4. 保存方式、保持期間、アップロード、プレビュー、認証、公開設定を確認してから `enabled: true` に変更します。
-5. BlueMap 埋め込みで使う場合は `adapters.bluemap.enabled: true` にします。Bukkit 系では BlueMap Web ファイルを手動管理しない限り `auto-install` と `auto-patch-webapp-conf` を `true` のままにします。Fabric/NeoForge 26.1.2/26.2/26.3 と Forge 26.1.2/26.2 は BlueMap mod がある場合 BlueMapAPI で登録し、26 より前の Forge target は BlueMap 連携を提供しません。
+5. BlueMap 埋め込みで使う場合は `adapters.bluemap.enabled: true` にします。Bukkit 系では BlueMap Web ファイルを手動管理しない限り `auto-install` と `auto-patch-webapp-conf` を `true` のままにします。Fabric/NeoForge 26.1.2/26.2/26.3 と Forge 26.1.2/26.2/26.3 は BlueMap mod がある場合 BlueMapAPI で登録し、26 より前の Forge target は BlueMap 連携を提供しません。
 6. squaremap は `adapters.squaremap.enabled: true`、Dynmap は `adapters.dynmap.enabled: true` にします。Dynmap では `configuration.txt` の `webpath` を読み、KWC 専用 asset と `index.html` の marker block を管理します。
 7. Pl3xMap は Bukkit/Paper 系または Fabric で `adapters.pl3xmap.enabled: true` にします。KWC は Pl3xMap `config.yml` の `settings.web-directory.path` を読み、専用 asset と `index.html` marker block を管理します。現在の Pl3xMap 26.2 は NeoForge build を公開していません。
 8. LiveAtlas を使う場合は Bukkit/Fabric/NeoForge/Forge で `adapters.liveatlas.enabled: true` にします。既存 LiveAtlas `index.html` のある Web root だけを更新し、外部 Web server の共有/マウント directory を使う場合は `web-root` を指定します。同じ物理 Web root で LiveAtlas adapter と backend 固有 adapter を同時に有効化しないでください。
@@ -354,7 +353,7 @@ kwc.update.notify
 - `docs/ja/README.md` - 全機能のユーザー・運用総合マニュアル
 - `docs/ja/17-reference.md`
 - `docs/ja/13-relay-multi-server.md` - Relay Protocol v2 公開チャット・サーバー間 DM/既読 receipt・trust/forwarding 規則
-- `docs/ja/15-upgrades-migration.md` - 5.3.2 までの統合アップグレード / 移行ガイド
+- `docs/ja/15-upgrades-migration.md` - 5.3.3 までの統合アップグレード / 移行ガイド
 - `docs/ja/14-https-hosting.md`
 - `docs/ja/17-reference.md`
 - `docs/ja/16-troubleshooting.md`
@@ -400,7 +399,7 @@ SQLite 履歴ストレージを使用している場合、チャットパネル�
 
 ## Forge
 
-Forge は Minecraft 1.18.2〜26.2 を単一の広域 JAR ではなく、Minecraft バージョン別の exact-target サーバー JAR として提供します。ソースは `src/common` と `compat118` / `compatClassic` / `compatModern` / `compat26` に分離されています。詳細は `kwc-platform-forge/README.md` を参照してください。BlueMapAPI の直接統合は Forge 26.1.2/26.2 のみです。 全ターゲットのビルドには `kwc-platform-forge/build-all.bat`（Windows）または `build-all.sh` を使用し、スクリプトが各 exact target に必要な JDK 17/21/25 を選択します。
+Forge は Minecraft 1.18.2〜26.3 を単一の広域 JAR ではなく、Minecraft バージョン別の exact-target サーバー JAR として提供します。ソースは `src/common` と `compat118` / `compatClassic` / `compatModern` / `compat26` に分離されています。詳細は `kwc-platform-forge/README.md` を参照してください。BlueMapAPI の直接統合は Forge 26.1.2/26.2/26.3 のみです。 全ターゲットのビルドには `kwc-platform-forge/build-all.bat`（Windows）または `build-all.sh` を使用し、スクリプトが各 exact target に必要な JDK 17/21/25 を選択します。
 
 ## 生成AI利用の開示
 

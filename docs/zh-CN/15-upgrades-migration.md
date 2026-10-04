@@ -1,5 +1,7 @@
 # 升级与迁移
 
+`release-version` 是当前 KWC 产品发行版本显示值，会自动同步为当前版本。`config-version` 是独立的配置架构/迁移标记。
+
 [文档首页](README.md)
 
 ## 使用方法
@@ -22,7 +24,7 @@
 
 它是当前默认设置的管理员可读参考文件，展示语言与 `ui.language` 选择的内置语言（`en-US`、`ko-KR`、`ja-JP`、`zh-CN`）一致；不受支持或自定义的 UI 语言使用英文展示。reference 文件不会作为迁移输入。`/kchat reload` 会在替换正在运行的服务之前验证 YAML；无效 YAML 会保留此前正在运行的配置。
 
-当 `config-version` 缺失或与运行版本不同时，KWC 会对实际 `config.yml` 执行一次迁移：
+当 `config-version` 缺失或与当前 config 架构版本不同时，KWC 会对实际 `config.yml` 执行一次迁移：
 
 - 使用最新内置 `config.yml` 作为新文件模板。
 - 把现有管理员设置值覆盖到该模板上。

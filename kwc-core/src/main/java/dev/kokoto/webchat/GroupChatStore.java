@@ -1312,6 +1312,21 @@ public class GroupChatStore {
         return JsonUtil.obj(m);
     }
 
+    /** Returns retained group-pin body snapshots for upload/cache preservation. */
+    public synchronized List<String> pinnedMessageTexts() {
+        List<String> out = new ArrayList<>();
+        if (connection == null) return out;
+        try (Statement st = connection.createStatement(); ResultSet rs = st.executeQuery("SELECT body FROM group_pins")) {
+            while (rs.next()) {
+                String body = rs.getString(1);
+                if (body != null && !body.isBlank()) out.add(body);
+            }
+        } catch (SQLException ex) {
+            host.warn("Failed to read group pinned-message upload references: " + ex.getMessage());
+        }
+        return out;
+    }
+
     public synchronized boolean uploadNameReferenced(String name, String ignoreRoomId) {
         String n = String.valueOf(name == null ? "" : name).trim();
         if (!safeUploadReferenceName(n)) return false;

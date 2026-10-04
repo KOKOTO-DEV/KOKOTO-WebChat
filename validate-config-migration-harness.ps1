@@ -17,6 +17,7 @@ $javaHome=[IO.File]::ReadAllText($jdkFile,[Text.Encoding]::Default).Trim()
 $javac=Join-Path $javaHome 'bin\javac.exe'; $java=Join-Path $javaHome 'bin\java.exe'
 if(-not (Test-Path -LiteralPath $javac)){ throw "JDK 17 javac not found: $javac" }
 $sources=@(
+ 'kwc-core\src\main\java\dev\kokoto\webchat\KwcVersion.java',
  'kwc-core\src\main\java\dev\kokoto\webchat\ContentFilterRule.java',
  'kwc-core\src\main\java\dev\kokoto\webchat\ConfigTextEditor.java',
  'kwc-core\src\main\java\dev\kokoto\webchat\PortableConfigMigration.java',

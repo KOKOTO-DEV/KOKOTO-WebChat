@@ -40,6 +40,7 @@ import java.util.Objects;
  */
 public final class PortableConfigMigration {
     public static final String CONFIG_SCHEMA_VERSION = "5.3.0";
+    public static final String RELEASE_VERSION = KwcVersion.PRODUCT_VERSION;
     private static final DateTimeFormatter BACKUP_TIMESTAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
     private static final java.util.Set<String> RETIRED_SETTINGS = java.util.Set.of(
             "ui.show-login-only-when-hidden",
@@ -130,6 +131,7 @@ public final class PortableConfigMigration {
         // explicitly while preserving scalar send/receive shortcuts and every operator value.
         int relayPeerPolicyInsertions = augmentRelayPeerPolicies(actual);
         String declared = safe(string(actual.get("config-version")));
+        String declaredRelease = safe(string(actual.get("release-version")));
         String configLanguage = normalizeConfigLanguage(actual.get("ui.language"));
         String templateResource = configTemplateResource(configLanguage);
         byte[] templateBytes = resourceBytes(opener, templateResource);
@@ -143,6 +145,11 @@ public final class PortableConfigMigration {
         String renderedLanguage = detectConfigCommentLanguage(beforeText);
 
         if (target.equals(declared)) {
+            boolean releaseChanged = !RELEASE_VERSION.equals(declaredRelease);
+            if (releaseChanged) {
+                ConfigTextEditor.setScalar(configPath, "release-version", RELEASE_VERSION);
+                actual.put("release-version", RELEASE_VERSION);
+            }
             boolean languageChanged = !configLanguage.equals(renderedLanguage);
             boolean retiredPresent = actual.keySet().stream().anyMatch(RETIRED_SETTINGS::contains);
             boolean relayPeerPolicyChanged = relayPeerPolicyInsertions > 0;
@@ -166,7 +173,7 @@ public final class PortableConfigMigration {
                             : prefix + " Migration comparison was skipped.");
                 }
             }
-            return new Result(languageChanged || retiredPresent || relayPeerPolicyChanged, false, relayPeerPolicyInsertions);
+            return new Result(releaseChanged || languageChanged || retiredPresent || relayPeerPolicyChanged, false, relayPeerPolicyInsertions);
         }
 
         if (autoVersion.equals(declared)) {
@@ -294,6 +301,7 @@ public final class PortableConfigMigration {
         LinkedHashMap<String,Object> overlay = new LinkedHashMap<>();
         if (actual != null) overlay.putAll(actual);
         overlay.remove("config-version");
+        overlay.remove("release-version");
         for (Map.Entry<String,String> rename : RENAMED_SETTINGS.entrySet()) {
             Object oldValue = overlay.get(rename.getKey());
             if (oldValue != null && !overlay.containsKey(rename.getValue())) overlay.put(rename.getValue(), oldValue);
@@ -428,7 +436,7 @@ public final class PortableConfigMigration {
         List<Map<String,Object>> changed = new ArrayList<>();
         for (Map.Entry<String,Object> entry : current.entrySet()) {
             String path = entry.getKey();
-            if ("config-version".equals(path)) continue;
+            if ("config-version".equals(path) || "release-version".equals(path)) continue;
             if (!actual.containsKey(path)) {
                 missing.put(path, entry.getValue());
                 continue;
@@ -611,7 +619,7 @@ public final class PortableConfigMigration {
         for (String path : paths) {
             // config-version is the migration mode/stop marker, not an operator setting
             // difference. Excluding it keeps the report focused on actual configured values.
-            if ("config-version".equals(path) || RETIRED_SETTINGS.contains(path)) continue;
+            if ("config-version".equals(path) || "release-version".equals(path) || RETIRED_SETTINGS.contains(path)) continue;
             boolean inCurrent = current.containsKey(path);
             boolean inDefault = defaults.containsKey(path);
             if (inCurrent != inDefault || !valuesEqual(current.get(path), defaults.get(path))) changedPaths.add(path);

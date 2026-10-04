@@ -12,7 +12,7 @@
 
 ### 插件概述
 
-KOKOTO WebChat 用于把 Minecraft 服务器聊天连接到浏览器。5.3.2 提供 Bukkit/Paper/Spigot，以及 Fabric 1.18.2～26.3、NeoForge 1.20.2～26.3、Forge 1.18.2～26.2 exact-target 构建。
+KOKOTO WebChat 用于把 Minecraft 服务器聊天连接到浏览器。5.3.3 提供 Bukkit/Paper/Spigot，以及 Fabric 1.18.2～26.3、NeoForge 1.20.2～26.3、Forge 1.18.2～26.3 exact-target 构建。
 
 支持：
 
@@ -30,7 +30,7 @@ KOKOTO WebChat 用于把 Minecraft 服务器聊天连接到浏览器。5.3.2 提
 
 必需：
 
-- 支持平台：Bukkit/Paper/Spigot **1.18～26.3**、Fabric exact-target **1.18.2～26.2**、NeoForge exact-target **1.20.2～26.2**、Forge exact-target **1.18.2～26.2**
+- 支持平台：Bukkit/Paper/Spigot **1.18～26.3**、Fabric exact-target **1.18.2～26.3**、NeoForge exact-target **1.20.2～26.3**、Forge exact-target **1.18.2～26.3**
 - 所选 Minecraft/server target 要求的 Java。Bukkit 构建以 Java 17 为目标。Fabric/NeoForge/Forge exact-target 构建脚本会按 Minecraft target 选择 JDK 17/21/25；26.x 使用 Java 25。
 - Bukkit 系可向 `plugins/` 安装 JAR，Fabric/NeoForge/Forge 可向 `mods/` 安装平台 JAR 的权限
 
@@ -55,6 +55,7 @@ KOKOTO WebChat 用于把 Minecraft 服务器聊天连接到浏览器。5.3.2 提
 
 ```yaml
 config-version: "5.3.0"
+release-version: "5.3.3"
 enabled: false
 ```
 

@@ -28,8 +28,8 @@ has(history,'function captureScrollAnchor(box, options = {})','scroll anchors su
 has(history,'if (!el || el.classList.contains("kwc-personally-blocked")) return false;','anchor restore refuses hidden blocked rows');
 has(dm,'label: plainLegacyText(item && (item.label || item.displayName || item.username))','loaded block-list labels strip Minecraft formatting client-side');
 has(dm,'const label = plainLegacyText(String(item && (item.label || item.displayName || item.username) || uuid)).trim() || uuid;','rendered block-list labels are always plain text');
-has(dm,'normalized.startsWith("remote~")','already-canonical remote block ids stay server-scoped');
-has(dm,'return normalizedPersonalBlockId(`remote~${serverId}~${playerUuid}`);','relayed public messages reconstruct the same server-scoped block id as remote profiles');
+has(dm,'const remote = /^remote~[^~]+~(.+)$/.exec(cleaned);','remote block ids collapse to their underlying UUID');
+has(dm,'return normalizedPersonalBlockId(raw);','public/DM/group block matching uses the same UUID-wide canonicalization');
 
 has(config,'const previousEmojiFavoritesStorage = state.emojiFavoritesStorage;','config refresh tracks previous favorite storage mode');
 has(config,'const previousEmojiFavoritesLoaded = state.emojiFavoritesLoaded === true;','config refresh tracks whether account favorites were actually loaded');

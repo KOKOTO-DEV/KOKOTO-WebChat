@@ -1,5 +1,7 @@
 # 通知と Web Push
 
+> **機能の場所:** ユーザー設定 → 通知設定
+
 [ドキュメントホーム](README.md)
 
 ## 使い方
@@ -90,6 +92,8 @@ VAPID key が空なら plugin が永続 key を生成します。iOS/iPadOS は 
 
 - 通常 public chat は idle one-shot（既定 30 分、15/30/60/120）です。
 - 通常 group は room ごとに未確認の最初 3 件だけ外部通知し、その後は inbox unread のみ増えます。keyword/@mention/reply は制限を回避します。
+
+モバイルでは、ページが foreground に戻った時、ソフトキーボードの開閉、画面回転、browser UI による visual viewport の変化でも、同じ exact-message 可視判定を直ちに再実行します。これらのイベント自体では通知を消費せず、正確な target が実際に表示されている場合だけ既読/削除します。
 
 通知受信箱はアカウント記録で、OS/ブラウザーへの実配送とは分離されています。外部通知を抑制しても未読受信箱項目は保持できます。
 

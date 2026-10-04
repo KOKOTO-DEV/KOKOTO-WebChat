@@ -56,8 +56,8 @@ check(css.includes('.kwc-modal-backdrop.kwc-user-prefs-backdrop .kwc-admin-user-
 check(admin.includes('const splitAt = Math.ceil(capabilities.length / 2)') && admin.includes('kwc-admin-capability-column'), 'moderator capabilities split into balanced 5/4 columns');
 check(profileUi.includes('state.blockedUserUuids = Array.from(ids)') && profileUi.includes('captureScrollAnchor(publicBox, {') && profileUi.includes('renderVirtualMessages({'), 'block success updates local state and reflows public rows with pre-transition scroll anchoring');
 check(profileUi.includes('renderDirectMessageThreads()') && profileUi.includes('renderGroupChatMessages'), 'block success refreshes private surfaces immediately');
-check(profileUi.includes('return normalizedPersonalBlockId(`remote~${serverId}~${playerUuid}`);'), 'remote public block matching reconstructs server-scoped participant key');
-check(server.includes('private String personalBlockSenderId(ChatMessage msg)') && server.includes('RemotePlayerRef.key(originServerId, rawUuid)'), 'server canonicalizes relayed public sender ids for SSE and push block filtering');
+check(profileUi.includes('const remote = /^remote~[^~]+~(.+)$/.exec(cleaned);'), 'remote personal-block ids collapse to the underlying account uuid');
+check(server.includes('private String personalBlockSenderId(ChatMessage msg)') && server.includes('if (existing != null) return existing.playerUuid;'), 'server canonicalizes relayed public sender ids to account uuid for SSE and push block filtering');
 check(publicVirtual.includes('kwc-personally-blocked') && publicVirtual.includes('messageElementNeedsRebuild'), 'virtual public rows rebuild when personal block state changes');
 check(profileUi.includes('id="kwc-user-profile-role-select"') && profileUi.includes('/admin/account-role'), 'profile role-change control uses admin API');
 check(server.includes('cannot_change_own_role') && server.includes('storage.setRole(target, role)'), 'server role change blocks self-change and persists target role');
@@ -67,5 +67,5 @@ for(const lang of ['en-US','ko-KR','ja-JP','zh-CN']){
 }
 
 check(server.includes('String blockedDisplayName = identity == null ? "" : stripMinecraftFormatting(identity.outputDisplayName());'), 'blocked-user API strips Minecraft formatting from display names');
-check(server.includes('String blockedLabel = identity == null ? uuid : stripMinecraftFormatting(identity.label());'), 'blocked-user API strips Minecraft formatting from labels');
+check(server.includes('RemotePlayerRef.baseDisplayName(') && server.includes('blockedLabel = blockedLabel + " (" + blockedUsername + ")";'), 'blocked-user API emits one plain account label without relay server decoration');
 console.log('USER_CONTROL_UI_PASS assertions='+n);

@@ -1,5 +1,7 @@
 # 업데이트 및 마이그레이션
 
+`release-version`은 현재 KWC 제품 릴리즈 표시값이며 자동으로 현재 버전에 맞춰집니다. `config-version`은 이와 별개인 설정 스키마/마이그레이션 표식입니다.
+
 [문서 홈](README.md)
 
 ## 사용 방법
@@ -22,7 +24,7 @@
 
 이 파일은 `ui.language`가 선택한 내장 언어(`en-US`, `ko-KR`, `ja-JP`, `zh-CN`)와 같은 언어로 렌더링한 현재 기본 설정의 관리자 확인용 사본입니다. 지원하지 않는 사용자 정의 UI 언어는 영어 설정 표현을 사용합니다. reference 파일은 migration 입력으로 사용하지 않습니다. `/kchat reload`는 실제 서비스를 중지하기 전에 YAML을 검증하므로 잘못된 YAML이면 기존 실행 설정을 유지합니다.
 
-`config-version`이 없거나 실행 버전과 다르면 KWC가 실제 `config.yml`에 대해 한 번의 마이그레이션을 수행합니다.
+`config-version`이 없거나 현재 config 스키마 버전과 다르면 KWC가 실제 `config.yml`에 대해 한 번의 마이그레이션을 수행합니다.
 
 - 최신 번들 `config.yml`을 새 파일의 뼈대로 사용합니다.
 - 기존 사용자 설정값을 그 위에 덮어씁니다.

@@ -27,8 +27,8 @@ const server=read('kwc-core/src/main/java/dev/kokoto/webchat/WebChatServer.java'
 const pom=read('pom.xml');
 const plugin=read('kwc-platform-bukkit/src/main/resources/plugin.yml');
 
-has(pom,'<version>5.3.2</version>','product Maven version is 5.3.2');
-has(plugin,'version: 5.3.2','Bukkit version is 5.3.2');
+has(pom,'<version>5.3.3</version>','product Maven version is 5.3.3');
+has(plugin,'version: 5.3.3','Bukkit version is 5.3.3');
 has(frame,'resizable: !state.minimized && uiResizeEnabled()','adapter resize hit targets are disabled while minimized');
 has(frame,'state.minimized || root.dataset.kwcMaximized === "1"','standalone resize zones consider minimized hidden');
 has(frame,'handle.style.pointerEvents = hidden ? "none" : "auto"','hidden standalone resize zones cannot intercept clicks');
@@ -111,6 +111,13 @@ has(notifications,'if (!notificationInboxRemoveReadItemsEnabled() && !notificati
 has(css,'.kwc-notification-unread','notification inbox visually distinguishes unread rows');
 has(css,'.kwc-notification-read','notification inbox visually distinguishes read rows');
 has(notifications,'scheduleVisiblePublicNotificationRead','public message visibility can acknowledge matching inbox notifications');
+has(notifications,'function scheduleVisibleNotificationReadSweep()','notification inbox changes trigger a unified visible-target read sweep');
+has(notifications,'scheduleVisibleNotificationReadSweep();\n    return true;','canonical inbox synchronization rechecks targets that were already visible before the row arrived');
+has(notifications,'addMutation.then(() => {','new inbox rows are rechecked again after the server returns canonical ids/revision');
+has(notifications,'[80, 240, 700, 1400].forEach','new inbox rows receive bounded post-render visibility retries');
+has(notifications,'type:"reaction", tag, messageId, publicChat:true','public reaction notifications identify public-chat attention target');
+has(notifications,'type: "keyword", messageId: msg.id || "", publicChat:true','public keyword notifications identify public-chat attention target');
+has(notifications,'type: "reply", messageId: msg.id || "", publicChat:true','public reply notifications identify public-chat attention target');
 lacks(notifications,'state.notificationInboxReadAt = Date.now();\n    updateNotificationInboxButton();\n    mutateNotificationInbox("read").catch(() => {});','opening the inbox itself no longer marks everything read');
 has(notifications,'mutateNotificationInbox("clear")','clearing the inbox synchronizes clear state');
 has(notifications,'if (!state.browserNotificationsEnabled || !notificationsEnabledLocal()) return false;','system notification permission remains device-local after account inbox insertion');

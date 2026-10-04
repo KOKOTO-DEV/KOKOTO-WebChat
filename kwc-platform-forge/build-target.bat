@@ -5,7 +5,7 @@ REM This batch file is a Windows build/validation entry point or helper that coo
 REM CMD label/call 동작을 위해 CRLF 줄바꿈을 반드시 유지한다.
 REM Keep CRLF line endings because CMD label/call behavior depends on the Windows batch format.
 
-setlocal EnableExtensions
+setlocal EnableExtensions EnableDelayedExpansion
 set "MC=%~1"
 if /I "%~2"=="--fast" (
   set "KWC_SKIP_CLEAN=1"
@@ -98,6 +98,17 @@ set "KWC_GRADLE_TASKS=clean build"
 if /I "%KWC_SKIP_CLEAN%"=="1" set "KWC_GRADLE_TASKS=build"
 call "%~dp0gradlew.bat" -p "%~dp0targets\%MC%" %KWC_GRADLE_TASKS% %KWC_GRADLE_ARGS%
 set "RC=%ERRORLEVEL%"
+if not "%RC%"=="0" (
+  REM ForgeGradle/Mavenizer downloads can be interrupted by a reboot or network failure and leave a truncated JAR in the shared cache.
+  REM Validate Mavenizer's Forge-side cached JARs, delete only corrupt archives, then retry this target once when a repair occurred.
+  powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0repair-mavenizer-cache.ps1" -GradleUserHome "%GRADLE_USER_HOME%"
+  set "REPAIR_RC=!ERRORLEVEL!"
+  if "!REPAIR_RC!"=="10" (
+    echo [KWC Forge] Corrupt Mavenizer cache repaired; retrying Minecraft %MC% once...
+    call "%~dp0gradlew.bat" -p "%~dp0targets\%MC%" %KWC_GRADLE_TASKS% %KWC_GRADLE_ARGS%
+    set "RC=!ERRORLEVEL!"
+  )
+)
 if not "%RC%"=="0" (
   echo [KWC Forge] FAILED: Minecraft %MC% 1>&2
   exit /b %RC%

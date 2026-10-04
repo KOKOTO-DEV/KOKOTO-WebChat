@@ -1275,7 +1275,7 @@ upload:
   max-files-per-message: 3
   directory: "uploads"
   # random = timestamp/random storage name (default, avoids exposing the original name).
-  # original = preserve a sanitized Unicode original filename; collisions become -2, -3, ...
+  # original = preserve a sanitized Unicode original filename; whitespace becomes -, collisions become -2, -3, ...
   filename-mode: "random"
   # Public URL base for uploaded files.
   # Recommended: keep empty. Empty means active public API base + /uploads.
@@ -1288,7 +1288,9 @@ upload:
   #   when http.cors-origin is a real origin; otherwise it becomes "/chat/api/uploads".
   # - Full URL: "https://map.example.com/chat/api/uploads" is used as-is.
   public-base-url: ""
-  # Delete unreferenced uploaded files older than this many days.
+  # Delete uploaded files older than this many days. Normal message references do not extend retention.
+  # When pinned.preserve-uploads is true, files referenced by public/group pinned messages are preserved.
+  # Cleanup runs at startup, on upload, and periodically while the server stays online.
   # 0 = disable age-based upload cleanup. Default: 5.
   retention-days: 5
   allowed-extensions:
@@ -1351,7 +1353,8 @@ preview:
   external-media-cache-directory: "uploads/external-media-cache"
   # 0 = unlimited per external cached media file.
   external-media-cache-max-size-mb: 20
-  # Delete unreferenced external media cache files older than this many days.
+  # Delete external media cache files older than this many days; pinned-message cache entries are preserved when pinned.preserve-uploads is true.
+  # Cleanup runs periodically even if new external-media caching is disabled.
   # <= 0 disables age-based external media cache cleanup. Default: 5.
   external-media-cache-retention-days: 5
   # External media fetch/connect timeout in seconds. Runtime enforces a minimum of 1 second.

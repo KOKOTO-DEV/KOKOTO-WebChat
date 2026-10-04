@@ -80,7 +80,10 @@ public final class FabricRelayHost implements RelayHost {
     @Override public boolean applyDirectMessageDelete(String originServerId, String senderUuid, String messageRelayId) {
         DirectMessageStore.DeleteApplyResult applied = runtime.directMessages() == null ? null : runtime.directMessages().applyRelayedDelete(originServerId, senderUuid, messageRelayId);
         if (applied == null || !applied.ok) return false;
-        if (applied.changed && runtime.webServer() != null) runtime.webServer().publishDirectMessageUpdate(applied.localUserUuid, applied.remoteUserUuid, applied.threadId);
+        if (applied.changed && runtime.webServer() != null) {
+            runtime.webServer().purgeDeletedMessageNotifications("", applied.threadId, Long.toString(applied.messageId), "", "");
+            runtime.webServer().publishDirectMessageUpdate(applied.localUserUuid, applied.remoteUserUuid, applied.threadId);
+        }
         return true;
     }
     @Override public void publishDirectMessageUpdate(String localUserUuid, String remoteUserUuid, String threadId) {

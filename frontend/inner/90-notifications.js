@@ -119,6 +119,12 @@
     updateNotificationInboxButton();
     const open = document.querySelector(".kwc-notification-inbox-backdrop");
     if (open && typeof refreshOpenNotificationInboxModal === "function") refreshOpenNotificationInboxModal(open);
+    // Inbox synchronization and message rendering are asynchronous. A target can
+    // already be on screen before the corresponding inbox row arrives (notably
+    // replies/mentions generated from the same live message event). Re-run the
+    // visibility sweep whenever canonical inbox state changes so either ordering
+    // still retires the notification as soon as its target is actually visible.
+    scheduleVisibleNotificationReadSweep();
     return true;
   }
 
@@ -259,6 +265,14 @@
     return consumeNotificationInboxItemIds(notificationInboxMatchingIds(target));
   }
 
+  function scheduleVisibleNotificationReadSweep() {
+    // These schedulers independently verify active/focused host state, the exact
+    // conversation, and actual message/viewport overlap before consuming rows.
+    scheduleVisiblePublicNotificationRead();
+    scheduleVisiblePrivateNotificationRead("dm");
+    scheduleVisiblePrivateNotificationRead("group");
+  }
+
   var visiblePublicNotificationReadTimer = null;
   function scheduleVisiblePublicNotificationRead() {
     if (visiblePublicNotificationReadTimer) clearTimeout(visiblePublicNotificationReadTimer);
@@ -351,7 +365,7 @@
     state.notificationInboxItems = items.slice(0, 100);
     state.notificationInboxLoaded = true;
     updateNotificationInboxButton();
-    mutateNotificationInbox("add", {
+    const addMutation = mutateNotificationInbox("add", {
       time: String(Math.max(0, Number(entry.time || 0) || 0)),
       type: entry.type,
       title: entry.title,
@@ -363,6 +377,18 @@
       groupMessageId: entry.groupMessageId,
       url: entry.url,
       tag: entry.tag
+    });
+    // Check immediately, after the next render frames, and again after the server
+    // returns its canonical row/revision. Notification delivery, virtual-list DOM
+    // reconciliation, and canonical inbox persistence are independent async paths;
+    // a single delayed check can still run before the target node is mounted.
+    // These bounded retries keep the rule deterministic without a permanent poll:
+    // once the exact target becomes visible it is read/removed immediately.
+    scheduleVisibleNotificationReadSweep();
+    [80, 240, 700, 1400].forEach(delay => setTimeout(() => scheduleVisibleNotificationReadSweep(), delay));
+    addMutation.then(() => {
+      scheduleVisibleNotificationReadSweep();
+      setTimeout(() => scheduleVisibleNotificationReadSweep(), 180);
     }).catch(() => {});
   }
 
@@ -1229,10 +1255,29 @@
     const refresh = () => {
       publishNotificationViewState();
       publishWebPushViewState(true).catch(() => {});
+      // Mobile browsers can keep the exact target message rendered while the page
+      // transitions between background/foreground without firing a chat-box scroll.
+      // Re-check the canonical inbox immediately; the sweep itself still requires
+      // genuine host attention and exact message/viewport overlap before consuming.
+      scheduleVisibleNotificationReadSweep();
+    };
+    const refreshVisibleTargets = () => {
+      scheduleVisibleNotificationReadSweep();
     };
     document.addEventListener("visibilitychange", refresh, true);
     window.addEventListener("focus", refresh, true);
     window.addEventListener("blur", refresh, true);
+    window.addEventListener("resize", refreshVisibleTargets, {passive:true});
+    window.addEventListener("orientationchange", refreshVisibleTargets, {passive:true});
+    if (window.visualViewport) {
+      // On mobile the software keyboard and browser chrome change visualViewport
+      // geometry without necessarily scrolling the chat element itself. Debounced
+      // visibility sweeps make the invariant explicit: once an exact target becomes
+      // visibly exposed, its inbox row is read/removed without waiting for another
+      // message, inbox sync, or manual chat scroll.
+      window.visualViewport.addEventListener("resize", refreshVisibleTargets, {passive:true});
+      window.visualViewport.addEventListener("scroll", refreshVisibleTargets, {passive:true});
+    }
     window.addEventListener("pagehide", () => { publishWebPushViewState(true, false).catch(() => {}); }, true);
     window.addEventListener("beforeunload", () => { publishWebPushViewState(true, false).catch(() => {}); }, true);
   }
@@ -1518,7 +1563,7 @@
     // controls the browser/in-chat notification path, while the same preference
     // is synchronized to background Web Push subscriptions server-side.
     if (!browserNotificationOption("reactions")) return;
-    showBrowserNotification(title, body, {type:"reaction", tag, messageId, time: data.time || data.createdAt || Date.now()});
+    showBrowserNotification(title, body, {type:"reaction", tag, messageId, publicChat:true, time: data.time || data.createdAt || Date.now()});
   }
 
   function maybeNotifyChatMessage(msg) {
@@ -1533,12 +1578,12 @@
     const systemAllowed = !system || systemNotificationAllowedForMessage(msg);
     const keyword = systemAllowed ? notificationKeywordMatch(sender + " " + body) : "";
     if (keyword && browserNotificationOption("keywords")) {
-      showBrowserNotification(keywordNotificationTitle(keyword), (system ? configuredNotificationTitle() : sender) + (body ? ": " + body : ""), {tag: "kwc-keyword-" + keyword, type: "keyword", messageId: msg.id || "", time: msg.time || msg.timestamp || msg.createdAt || Date.now()});
+      showBrowserNotification(keywordNotificationTitle(keyword), (system ? configuredNotificationTitle() : sender) + (body ? ": " + body : ""), {tag: "kwc-keyword-" + keyword, type: "keyword", messageId: msg.id || "", publicChat:true, time: msg.time || msg.timestamp || msg.createdAt || Date.now()});
       return;
     }
     const replyToMe = messageRepliesToCurrentUser(msg);
     if (!system && replyToMe && browserNotificationOption("replies")) {
-      showBrowserNotification(replyNotificationTitle(sender), body, {tag: "kwc-reply-" + String(msg.replyToId || msg.id || ""), type: "reply", messageId: msg.id || "", time: msg.time || msg.timestamp || msg.createdAt || Date.now()});
+      showBrowserNotification(replyNotificationTitle(sender), body, {tag: "kwc-reply-" + String(msg.replyToId || msg.id || ""), type: "reply", messageId: msg.id || "", publicChat:true, time: msg.time || msg.timestamp || msg.createdAt || Date.now()});
       return;
     }
     const mention = messageMentionsCurrentUser(msg);
@@ -2253,7 +2298,7 @@
         webPushEnabledStatus: t("preferences.webPushEnabledStatus", "Enabled on this browser."),
         webPushDisabledStatus: t("preferences.webPushDisabledStatus", "Disabled on this browser."),
         notifyTypes: t("preferences.notifyTypes", "Notification types"),
-        notifyTypesHelp: t("preferences.notifyTypesHelp", "Signed-in users share these notification type settings across their KWC account; browser notification permission remains device-specific."),
+        notifyTypesHelp: t("preferences.notifyTypesHelp", "Notification type settings are shared across the signed-in account. Actual delivery is browser/device-specific, so enable notifications and grant permission separately on each browser/device that should receive them."),
         notifyNormalChat: t("preferences.notifyNormalChat", "Normal chat"),
         notifyDm: t("preferences.notifyDm", "DM"),
         notifyGroupChat: t("preferences.notifyGroupChat", "Group chat"),
@@ -2267,7 +2312,7 @@
         notifyKeywords: t("preferences.notifyKeywords", "Keyword alerts"),
         notifyRemoveReadInboxItems: t("preferences.notifyRemoveReadInboxItems", "Remove inbox notification after viewing its message"),
         notifyKeywordsList: t("preferences.notifyKeywordsList", "Keyword alert words"),
-        notifyKeywordsHelp: t("preferences.notifyKeywordsHelp", "Comma or line separated. Signed-in users share this keyword list across their KWC account and all registered Web Push devices."),
+        notifyKeywordsHelp: t("preferences.notifyKeywordsHelp", "Comma or line separated. Signed-in users share this keyword list across their KWC account. Actual notification delivery is enabled separately on each browser/device."),
         notifyKeywordsApply: t("preferences.notifyKeywordsApply", "Apply keywords"),
         notifyKeywordsSaved: t("preferences.notifyKeywordsSaved", "Keyword alerts saved."),
         notifyKeywordsNeedsApply: t("preferences.notifyKeywordsNeedsApply", "Keyword list changed. Tap Apply keywords to update push filtering."),

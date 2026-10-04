@@ -29,9 +29,9 @@ const bukkit = read('kwc-platform-bukkit/src/main/java/dev/kokoto/webchat/KwcCom
 has(account, 'id="kwc-account-profile-open"', 'account modal keeps Profile button');
 has(account, 'id="kwc-account-help-open"', 'account modal renders Help beside Profile');
 check(account.indexOf('id="kwc-account-help-open"') > account.indexOf('id="kwc-account-profile-open"'), 'Help follows Profile in account modal');
-has(account, 'function documentationLanguageFolderForUi()', 'Web Help has localized documentation language mapper');
+has(account, 'function documentationLocaleForUi()', 'Web Help preserves a safe UI locale for local/custom documentation');
 has(account, 'state.selectedLanguage || localStorage.getItem("kwc.language")', 'Web Help follows current UI language preference');
-has(account, 'return "https://github.com/KOKOTO-DEV/KOKOTO-WebChat/blob/main/docs/" + documentationLanguageFolderForUi() + "/README.md";', 'Web Help opens localized docs index');
+has(account, 'return apiBase + "/help?lang=" + encodeURIComponent(documentationLocaleForUi());', 'Web Help opens same-server offline Help endpoint');
 has(account, 'helpOpen.onclick = openLocalizedDocumentation;', 'Help button is wired to docs opener');
 
 // R10 must not introduce a forced browser refresh policy.
@@ -53,7 +53,8 @@ has(core, 'if (sub.equals("wiki")) return docs(sender, tail, true);', '/kchat wi
 has(core, 'Set.of("ko","kr","ko-kr","korean","한국어")', 'Korean aliases supported');
 has(core, 'Set.of("ja","jp","ja-jp","japanese","日本語")', 'Japanese aliases supported');
 has(core, 'Set.of("zh","cn","zh-cn","chinese","中文","简体中文")', 'Chinese aliases supported');
-has(core, 'DOCUMENTATION_REPOSITORY + "/blob/main/docs/" + lang + "/README.md"', 'localized docs command targets docs index');
+has(core, 'server.localDocumentationUrlForGame(language)', 'docs command prefers local Help when a public API URL is configured');
+has(core, 'DOCUMENTATION_REPOSITORY + "/blob/main/docs/" + lang + "/README.md"', 'docs command retains online fallback when no public local URL can be formed');
 has(core, 'if (wikiRequested && (lang.isBlank() || lang.equals("en"))) return DOCUMENTATION_WIKI;', 'bare/English wiki targets English Wiki');
 has(bukkit, '!"docs".equals(sub) && !"wiki".equals(sub)', 'Bukkit disabled guard allows documentation commands');
 has(bukkit, 'config != null && !config.pluginEnabled', 'Bukkit retains disabled-mode command gate');
@@ -135,6 +136,16 @@ const legacy = [
   'STANDALONE_REVIEW.md','NGINX_HTTPS.md','CADDY_HTTPS.md'
 ];
 for (const lang of Object.keys(langs)) for (const file of legacy) check(!exists(`docs/${lang}/${file}`), `legacy fragmented doc removed: ${lang}/${file}`);
+
+// Bundled offline Help resources must stay byte-identical to the canonical docs trees.
+for (const lang of Object.keys(langs)) {
+  for (const file of ['README.md', ...docFiles]) {
+    const canonical = read(`docs/${lang}/${file}`);
+    const bundled = read(`kwc-standalone-frontend/src/main/resources/help-docs/${lang}/${file}`);
+    check(canonical === bundled, `offline Help resource matches canonical docs: ${lang}/${file}`);
+  }
+}
+has(read('kwc-standalone-frontend/src/main/resources/help-docs/TRANSLATING.md'), 'docs/_template/en/', 'offline Help ships custom-translation instructions');
 
 for (const [readme, lang] of [['README.md','en'],['README_KO.md','ko'],['README_JA.md','ja'],['README_ZH_CN.md','zh-CN']]) {
   const top = read(readme);

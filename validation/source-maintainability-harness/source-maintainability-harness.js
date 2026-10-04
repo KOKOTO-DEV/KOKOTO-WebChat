@@ -91,8 +91,8 @@ for (const p of batFiles) {
   check(lf === crlf && crlf > 0, `BAT is not pure CRLF: ${path.relative(root, p)}`);
 }
 
-// 현재 loader/runtime에서 5.2.0을 출력하면 5.3.2 JAR이 구버전으로 보인다.
-// If an active loader/runtime prints 5.2.0, a 5.3.2 JAR reports itself as the old release.
+// 현재 loader/runtime에서 5.2.0을 출력하면 5.3.3 JAR이 구버전으로 보인다.
+// If an active loader/runtime prints 5.2.0, a 5.3.3 JAR reports itself as the old release.
 const activeRoots = ['kwc-platform-bukkit', 'kwc-platform-fabric', 'kwc-platform-forge', 'kwc-platform-neoforge'];
 for (const top of activeRoots) {
   for (const p of walk(path.join(root, top))) {
@@ -103,7 +103,7 @@ for (const top of activeRoots) {
 }
 
 const pluginYml = fs.readFileSync(path.join(root, 'kwc-platform-bukkit', 'src', 'main', 'resources', 'plugin.yml'), 'utf8');
-check(/^version:\s*5\.3\.2\s*$/m.test(pluginYml), 'Bukkit plugin.yml runtime version is not 5.3.2');
+check(/^version:\s*5\.3\.3\s*$/m.test(pluginYml), 'Bukkit plugin.yml runtime version is not 5.3.3');
 const mainConfig = fs.readFileSync(path.join(root, 'kwc-platform-bukkit', 'src', 'main', 'resources', 'config.yml'), 'utf8');
 check(mainConfig.includes('config-version: "5.3.0"'), 'current config.yml schema is not 5.3.0');
 for (const lang of ['ko-KR','ja-JP','zh-CN']) {

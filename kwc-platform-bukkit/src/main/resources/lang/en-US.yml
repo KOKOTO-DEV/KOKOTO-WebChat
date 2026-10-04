@@ -112,6 +112,8 @@ web:
     emojiBatchUploadFailed: 'Uploaded {uploaded}/{total}. Failed: {failed}'
     uploadFailed: 'Upload failed: {error}'
     confirmDelete: Delete this message?
+    confirmPin: Pin this message?
+    confirmUnpin: Unpin this message?
     deleteFailed: 'Delete failed: {error}'
     confirmClearHistory: "WARNING: All public chat history, related reactions, and saved public-chat archives will be permanently deleted from the server. This cannot be undone or recovered. Are you sure you want to delete them?"
     adminActionFailed: 'Admin action failed: {error}'
@@ -607,7 +609,7 @@ web:
     webPushEnabledStatus: 'Mobile/background push is enabled on this device.'
     webPushDisabledStatus: 'Disabled in this browser.'
     notifyTypes: 'Notification types'
-    notifyTypesHelp: 'These notification types are account-wide when signed in and apply to both browser notifications and Web Push.'
+    notifyTypesHelp: 'Notification type settings are shared across the signed-in account. Actual delivery is browser/device-specific, so enable notifications and grant permission separately on each PC browser or mobile/background Push device that should receive them.'
     notifyNormalChat: 'Normal chat'
     notifyNormalChatIdleAfter: 'Normal chat alert after not viewing for'
     notifyNormalChatIdleMinutesOption: '{minutes} min'
@@ -624,7 +626,7 @@ web:
     notifyRemoveReadInboxItems: 'Remove inbox notification after viewing its message'
     notifyKeywords: 'Keyword alerts'
     notifyKeywordsList: 'Keyword alert words'
-    notifyKeywordsHelp: 'Comma or line separated. Signed-in users sync keywords across browsers on this KWC server; guest keywords stay in this browser.'
+    notifyKeywordsHelp: 'Comma or line separated. Signed-in users share this keyword list across their KWC account. Actual browser notifications and mobile/background Push are enabled per browser/device, so enable notifications and grant permission on each browser/device that should receive keyword alerts; guest keywords stay in this browser.'
     notifyKeywordsApply: 'Apply keywords'
     notifyKeywordsSaved: 'Keyword alerts saved.'
     notifyKeywordsNeedsApply: 'Keyword list changed. Tap Apply keywords to update push filtering.'
@@ -826,7 +828,6 @@ web:
     failed: 'Failed'
     retry: 'Retry'
   receipt:
-    read: 'Read by recipient'
     readAll: 'Read by all recipients'
     read: 'Read'
     unread: 'Unread'

@@ -1270,6 +1270,10 @@
       const ua = String(navigator.userAgent || "");
       if (/Android|iPhone|iPad|iPod|Mobile|Phone/i.test(ua)) return true;
       if (/Macintosh/i.test(ua) && Number(navigator.maxTouchPoints || 0) > 1) return true;
+      // Do not classify touch-capable desktop Windows/ChromeOS/Linux machines as
+      // mobile merely because maxTouchPoints is greater than one. That heuristic
+      // forced desktop Standalone DM/Group into the mobile single-pane path.
+      if (/Windows NT|CrOS|X11/i.test(ua)) return false;
       return Number(navigator.maxTouchPoints || 0) > 1 && Math.min(Number(screen.width || 0), Number(screen.height || 0)) < 1100;
     } catch (_) { return false; }
   }

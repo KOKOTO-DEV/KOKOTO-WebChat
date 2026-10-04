@@ -1,5 +1,7 @@
 # Upgrades & Migration
 
+`release-version` is the current KWC product release display and is synchronized automatically. `config-version` is the independent configuration schema/migration marker.
+
 [Documentation home](README.md)
 
 ## How to use
@@ -22,7 +24,7 @@ The complete current reference is always written as:
 
 It is an administrator-readable copy of the current default rendered in the same built-in language selected by `ui.language` (`en-US`, `ko-KR`, `ja-JP`, or `zh-CN`). Unsupported/custom UI languages use the English configuration presentation. The reference is never migration input. `/kchat reload` validates YAML before any live service is stopped; invalid YAML leaves the previous running configuration active.
 
-When `config-version` is missing or differs from the running plugin version, KWC performs one migration pass on the real `config.yml`:
+When `config-version` is missing or differs from the current config schema version, KWC performs one migration pass on the real `config.yml`:
 
 - The current bundled `config.yml` is copied as a fresh template.
 - Existing configured values are overlaid onto that template; removed settings are not copied back.

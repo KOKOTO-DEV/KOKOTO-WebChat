@@ -107,6 +107,7 @@
   async function pinGroupMessage(messageId) {
     const roomId = String(state.groupActiveRoomId || "");
     if (!messageId || !roomId || !state.token || !groupCanManage()) return;
+    if (!confirmPlain(t("alert.confirmPin", "Pin this message?"))) return;
     try {
       await api("/group/pin-message", {method: "POST", body: JSON.stringify({roomId, messageId})});
       await loadGroupPins(roomId);
@@ -126,6 +127,7 @@
   async function unpinGroupMessage(pinId) {
     const roomId = String(state.groupActiveRoomId || "");
     if (!pinId || !roomId || !groupCanManage()) return;
+    if (!confirmPlain(t("alert.confirmUnpin", "Unpin this message?"))) return;
     try {
       await api("/group/unpin-message", {method: "POST", body: JSON.stringify({roomId, pinId})});
       await loadGroupPins(roomId); refreshOpenGroupPinnedModal();
@@ -396,6 +398,7 @@
 
   async function pinMessage(id) {
     if (!id || !state.token || !(state.role === "ADMIN" || state.role === "MODERATOR")) return;
+    if (!confirmPlain(t("alert.confirmPin", "Pin this message?"))) return;
     const res = await adminWrite("/admin/pin-message", {id});
     if (!res.ok) {
       alertResponse("alert.pinFailed", "Pin failed: {error}", res);
@@ -417,6 +420,7 @@
 
   async function unpinMessage(pinId) {
     if (!pinId || !state.token || !(state.role === "ADMIN" || state.role === "MODERATOR")) return;
+    if (!confirmPlain(t("alert.confirmUnpin", "Unpin this message?"))) return;
     const res = await adminWrite("/admin/unpin-message", {pinId});
     if (!res.ok) {
       alertResponse("alert.unpinFailed", "Unpin failed: {error}", res);
@@ -649,7 +653,7 @@
 
   async function saveAdminSettingElements(content, selector = "[data-setting-path]") {
     const resultBox = content.querySelector("#kwc-settings-result") || content.querySelector("#kwc-filter-result");
-    const saveButton = content.querySelector("#kwc-settings-save") || content.querySelector("#kwc-filter-settings-save") || content.closest(".kwc-admin-modal")?.querySelector("#kwc-admin-header-save");
+    const saveButton = content.querySelector("#kwc-settings-save") || content.closest(".kwc-admin-modal")?.querySelector("#kwc-admin-header-save");
     const changes = {};
     for (const el of content.querySelectorAll(selector)) {
       // Submit the complete visible panel on every Save. The server validates and
@@ -969,7 +973,7 @@
           adminSettingInput("content-filter.anti-evasion.repeat-limit", v["content-filter.anti-evasion.repeat-limit"], "number")
         ])}
       </div>
-      <div class="kwc-row kwc-admin-save-row"><button class="kwc-button" type="button" id="kwc-filter-settings-save">${t("button.save", "Save")}</button><small class="kwc-admin-result" id="kwc-filter-result"></small></div>
+      <div class="kwc-row kwc-admin-save-row"><small class="kwc-admin-result" id="kwc-filter-result"></small></div>
 
       <section class="kwc-admin-section-card kwc-filter-management-card">
         <div class="kwc-filter-section-head"><h4>${t("admin.filterWordLists", "Filter word lists")}</h4><div class="kwc-row"><span class="kwc-filter-rule-count">${fmt("admin.filterWordListsSummary", "{files} file(s) · {words} active words", {files:wordLists.length, words:Number(data.activeWordCount || 0)})}</span><button class="kwc-button" type="button" id="kwc-filter-list-new">${t("admin.filterListNew", "New list")}</button><button class="kwc-button" type="button" id="kwc-filter-list-import">${t("admin.filterListImport", "Import TXT")}</button></div></div>
@@ -1022,7 +1026,11 @@
         </div>
       </section>`
 
-    content.querySelector("#kwc-filter-settings-save").onclick = () => saveAdminSettingElements(content, "[data-setting-path]");
+    const headerSave = content.closest(".kwc-admin-modal")?.querySelector("#kwc-admin-header-save");
+    if (headerSave) {
+      headerSave.classList.remove("kwc-hidden");
+      headerSave.onclick = () => saveAdminSettingElements(content, "[data-setting-path]");
+    }
 
     const listEditor = content.querySelector("#kwc-filter-list-editor");
     const listName = content.querySelector("#kwc-filter-list-name");

@@ -14,7 +14,7 @@ $targetBat = Join-Path $forge 'build-target.bat'
 $targetSh = Join-Path $forge 'build-target.sh'
 $allBat = Join-Path $forge 'build-all.bat'
 $allSh = Join-Path $forge 'build-all.sh'
-$fg7Targets = @('1.21.1','1.21.3','1.21.4','1.21.5','1.21.8','1.21.10','1.21.11','26.1.2','26.2')
+$fg7Targets = @('1.21.1','1.21.3','1.21.4','1.21.5','1.21.8','1.21.10','1.21.11','26.1.2','26.2','26.3')
 $forgeVersions = [ordered]@{
     '1.18.2'  = '40.2.24'
     '1.19.2'  = '43.4.2'
@@ -32,6 +32,7 @@ $forgeVersions = [ordered]@{
     '1.21.11' = '61.2.0'
     '26.1.2'  = '64.1.0'
     '26.2'    = '65.1.0'
+    '26.3'    = '66.0.3'
 }
 
 function Read-Text([string]$Path) {

@@ -1,5 +1,7 @@
 # Group Chat
 
+> **Feature location:** Group button → room
+
 [Documentation home](README.md)
 
 ## How to use

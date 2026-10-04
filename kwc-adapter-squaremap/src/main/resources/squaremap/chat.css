@@ -10873,7 +10873,7 @@ body.kwc-standalone-mode {
 
 /* RC15 profile blocking and moderation controls */
 .kwc-pref-subsection { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.12); }
-.kwc-pref-blocked-users { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.kwc-pref-blocked-users { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; max-height: min(44vh, 360px); overflow-y: auto; overflow-x: hidden; padding-right: 3px; scrollbar-gutter: stable; }
 .kwc-pref-blocked-user { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .kwc-user-profile-identity-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .kwc-user-profile-block { margin-left: 2px; }
@@ -12572,5 +12572,15 @@ body.kwc-standalone-mode {
 .kwc-notification-inbox-option input {
   flex: 0 0 auto;
   margin-top: 2px;
+}
+/* 5.3.3 CP12R1: private-chat message typography parity.
+   DM/Group sender names and message bodies are chat content, so they use the
+   same user-selected message size as public chat. Timestamp/status metadata
+   deliberately keeps the existing compact private-meta size. */
+.kwc-dm-modal-backdrop .kwc-dm-messages .kwc-dm-message-meta > .kwc-sender,
+.kwc-dm-modal-backdrop .kwc-dm-messages .kwc-dm-message-meta > .kwc-dm-identity,
+.kwc-dm-modal-backdrop .kwc-dm-messages .kwc-dm-message-body,
+.kwc-dm-modal-backdrop .kwc-dm-messages .kwc-dm-message-text {
+  font-size: var(--kwc-chat-message-font-size, var(--kwc-message-font-size, 13px)) !important;
 }
 

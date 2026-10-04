@@ -1,5 +1,7 @@
 # Events
 
+> **Feature location:** Events → Create
+
 [Documentation home](README.md)
 
 ## How to use

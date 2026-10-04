@@ -1264,7 +1264,10 @@ public class KwcCommand implements CommandExecutor, TabCompleter {
         DirectMessageStore.DeleteApplyResult deleted = plugin.directMessages().deleteOwnedMessage(senderUuid, messageId);
         if (deleted == null || !deleted.ok) { sender.sendMessage(red(msg("dmDeleteFailed", "Failed to delete message."))); return true; }
         WebChatServer server = plugin.webServer();
-        if (server != null) server.publishDirectMessageUpdate(senderUuid, plan.otherUuid, plan.threadId);
+        if (server != null) {
+            server.purgeDeletedMessageNotifications("", plan.threadId, Long.toString(messageId), "", "");
+            server.publishDirectMessageUpdate(senderUuid, plan.otherUuid, plan.threadId);
+        }
         sender.sendMessage(green(msg("dmDeleted", "Direct message deleted for both participants.")));
         return true;
     }

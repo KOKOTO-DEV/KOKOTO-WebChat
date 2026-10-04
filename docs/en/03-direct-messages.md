@@ -1,5 +1,7 @@
 # Direct Messages
 
+> **Feature location:** DM button → conversation
+
 [Documentation home](README.md)
 
 ## How to use

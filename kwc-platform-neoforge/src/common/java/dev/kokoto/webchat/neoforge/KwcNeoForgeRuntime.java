@@ -437,7 +437,7 @@ public final class KwcNeoForgeRuntime {
     public ServerRelay serverRelay() { return serverRelay; }
     public WebChatServer webServer() { return webServer; }
 
-    public String version() { return "5.3.1"; }
+    public String version() { return dev.kokoto.webchat.KwcVersion.PRODUCT_VERSION; }
 
     public String serverName() {
         if (configValues != null && configValues.serverRelayServerName != null && !configValues.serverRelayServerName.isBlank()) return configValues.serverRelayServerName;

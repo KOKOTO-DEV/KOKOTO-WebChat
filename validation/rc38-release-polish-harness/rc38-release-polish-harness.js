@@ -45,9 +45,9 @@ ok(!server.includes('applyReactionSearchAlias' + 'EmojiTokens'), 'server has no 
 ok(!admin.includes('reactionAlias' + 'EmojiTokens'), 'Admin UI has no alias-token option');
 ok(!admin.includes('kwc-reaction-alias-' + 'token-enabled'), 'Admin UI has no alias-token checkbox');
 ok(!c53.includes('Reaction search aliases as chat ' + 'emoji tokens'), 'changelog does not advertise withdrawn alias-token feature');
-ok(c53.includes('`Display name (Real name)`') || c53.includes('표시명 (실제이름)'), 'changelog documents event winner identity form');
+ok(c53.includes('Display Name (RealName)') || c53.includes('Display name (Real name)'), 'changelog documents event winner identity form');
 
-// Distribution-facing release notes remain byte-equal to each other. The root CHANGELOG may be localized.
+// Distribution-facing release notes remain byte-equal to each other. The root CHANGELOG is English-only.
 const modrinth = read('distribution/modrinth/RELEASE_NOTES_5.3.0.md').trim();
 const curseforge = read('distribution/curseforge/CHANGELOG_5.3.0.md').trim();
 ok(modrinth === curseforge, 'Modrinth and CurseForge 5.3.0 release notes remain byte-equal');

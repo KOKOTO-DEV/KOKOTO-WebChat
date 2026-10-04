@@ -1,12 +1,14 @@
 # プロフィール・プレゼンス・ブロック
 
+> **機能の場所:** プロフィール / ユーザー設定
+
 [ドキュメントホーム](README.md)
 
 ## 使い方
 
 - ユーザー名から profile を開き、自分の profile で表示情報/visible status を管理します。
 - compact list は代表 presence 1 つ、profile は Game/Web を個別表示できます。
-- block は personal/account 単位で content と typing activity を非表示にします。
+- block は personal/account 単位で content と typing activity を非表示にします。block key は実際の Minecraft UUID に統一されるため、同じ account は Relay server ごとに別々ではなく全 server で一度に block されます。KWC がゲームへ配信する chat にも同じ block list が適用され、Bukkit/Paper では通常の game chat の受信者にも適用されます。
 
 ### 詳しい使い方
 

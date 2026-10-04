@@ -52,7 +52,52 @@ try {
     if (-not (Test-Path -LiteralPath $zipPath)) {
         if (Test-Path -LiteralPath $partialZip) { Remove-Item -LiteralPath $partialZip -Force -ErrorAction SilentlyContinue }
         Write-Host "$label Downloading $DistributionUrl"
-        Invoke-WebRequest -UseBasicParsing -Uri $DistributionUrl -OutFile $partialZip
+
+        # Invoke-WebRequest with ProgressPreference=SilentlyContinue can make a large Gradle
+        # distribution download look completely frozen. Stream the response ourselves so the
+        # build console gets bounded progress updates and a stalled socket eventually fails.
+        $request = $null
+        $response = $null
+        $input = $null
+        $output = $null
+        try {
+            $request = [System.Net.HttpWebRequest]::Create($DistributionUrl)
+            $request.AllowAutoRedirect = $true
+            $request.Timeout = 30000
+            $request.ReadWriteTimeout = 60000
+            $request.UserAgent = 'KOKOTO-WebChat-Gradle-Bootstrap'
+            $response = $request.GetResponse()
+            $totalBytes = [int64]$response.ContentLength
+            $input = $response.GetResponseStream()
+            $output = New-Object System.IO.FileStream($partialZip, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+            $buffer = New-Object byte[] (1024 * 1024)
+            $received = [int64]0
+            $lastPercent = -5
+            $lastReport = [DateTime]::UtcNow
+            while (($read = $input.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                $output.Write($buffer, 0, $read)
+                $received += $read
+                $now = [DateTime]::UtcNow
+                if ($totalBytes -gt 0) {
+                    $percent = [int][Math]::Floor(($received * 100.0) / $totalBytes)
+                    if (($percent -ge ($lastPercent + 5)) -or (($now - $lastReport).TotalSeconds -ge 10)) {
+                        Write-Host ("$label Download {0}% ({1:N1}/{2:N1} MiB)" -f $percent, ($received / 1MB), ($totalBytes / 1MB))
+                        $lastPercent = $percent
+                        $lastReport = $now
+                    }
+                } elseif (($now - $lastReport).TotalSeconds -ge 10) {
+                    Write-Host ("$label Downloaded {0:N1} MiB" -f ($received / 1MB))
+                    $lastReport = $now
+                }
+            }
+            $output.Flush()
+            Write-Host ("$label Download complete ({0:N1} MiB)" -f ($received / 1MB))
+        }
+        finally {
+            if ($null -ne $output) { $output.Dispose() }
+            if ($null -ne $input) { $input.Dispose() }
+            if ($null -ne $response) { $response.Dispose() }
+        }
         Move-Item -LiteralPath $partialZip -Destination $zipPath -Force
     } else {
         Write-Host "$label Downloading skipped; cached archive is ready."

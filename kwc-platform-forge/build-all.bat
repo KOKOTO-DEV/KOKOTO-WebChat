@@ -44,14 +44,14 @@ echo.
 echo [KWC Forge] Building all exact targets...
 
 set /a KWC_DONE=0
-set /a KWC_TOTAL=16
-for %%M in (1.18.2 1.19.2 1.19.4 1.20.1 1.20.2 1.20.4 1.20.6 1.21.1 1.21.3 1.21.4 1.21.5 1.21.8 1.21.10 1.21.11 26.1.2 26.2) do (
+set /a KWC_TOTAL=17
+for %%M in (1.18.2 1.19.2 1.19.4 1.20.1 1.20.2 1.20.4 1.20.6 1.21.1 1.21.3 1.21.4 1.21.5 1.21.8 1.21.10 1.21.11 26.1.2 26.2 26.3) do (
   call "%~dp0build-target.bat" %%M
   if errorlevel 1 exit /b 1
   set /a KWC_DONE+=1
   echo [KWC Forge] Progress: !KWC_DONE!/!KWC_TOTAL! completed.
 )
-echo [KWC Forge] ALL 16 TARGETS BUILT SUCCESSFULLY.
+echo [KWC Forge] ALL 17 TARGETS BUILT SUCCESSFULLY.
 exit /b 0
 
 :checkJdk

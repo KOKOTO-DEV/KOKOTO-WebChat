@@ -1,5 +1,7 @@
 # アップグレードと移行
 
+`release-version` は現在の KWC 製品リリース表示で、自動的に現在のバージョンへ同期されます。`config-version` はそれとは独立した設定スキーマ/移行マーカーです。
+
 [ドキュメントホーム](README.md)
 
 ## 使い方
@@ -22,7 +24,7 @@
 
 これは `ui.language` で選択した内蔵言語（`en-US`、`ko-KR`、`ja-JP`、`zh-CN`）と同じ言語で表示した現在のデフォルト設定の管理者向けコピーです。未対応/カスタム UI 言語では英語の設定表示を使用します。reference は migration 入力には使用しません。`/kchat reload` は live service を停止する前に YAML を検証し、不正な YAML なら現在の実行設定を維持します。
 
-`config-version` がない、または実行 version と異なる場合、KWC は実 `config.yml` に対して一度だけ migration を行います。
+`config-version` がない、または現在の config スキーマ version と異なる場合、KWC は実 `config.yml` に対して一度だけ migration を行います。
 
 - 最新 bundled `config.yml` を新しい file の template にします。
 - 既存 operator 値をその template に overlay します。

@@ -12,7 +12,7 @@
 
 ### Overview
 
-KOKOTO WebChat connects Minecraft server chat to a browser-based chat interface. Version 5.3.2 provides Bukkit/Paper/Spigot plus exact-target Fabric 1.18.2–26.3, NeoForge 1.20.2–26.3, and Forge 1.18.2–26.2 builds.
+KOKOTO WebChat connects Minecraft server chat to a browser-based chat interface. Version 5.3.3 provides Bukkit/Paper/Spigot plus exact-target Fabric 1.18.2–26.3, NeoForge 1.20.2–26.3, and Forge 1.18.2–26.3 builds.
 
 Supported deployment and feature areas:
 
@@ -30,11 +30,11 @@ The default HTTP port is `8899`; the internal API prefix is `/api`. With the def
 
 Required:
 
-- One supported server platform: Bukkit/Paper/Spigot **1.18–26.3**, Fabric exact targets **1.18.2–26.2**, NeoForge exact targets **1.20.2–26.2**, or a documented Forge exact target **1.18.2–26.2**
+- One supported server platform: Bukkit/Paper/Spigot **1.18–26.3**, Fabric exact targets **1.18.2–26.3**, NeoForge exact targets **1.20.2–26.3**, or a documented Forge exact target **1.18.2–26.3**
 - A Java runtime supported by that Minecraft/server target. The Bukkit artifact is compiled for Java 17. Fabric/NeoForge/Forge exact-target helpers select JDK 17, 21, or 25 according to the Minecraft target; 26.x targets use Java 25.
 - Permission to install the platform JAR in `plugins/` (Bukkit family) or `mods/` (Fabric/NeoForge/Forge)
 
-KOKOTO WebChat 5.3.2 declares `api-version: '1.18'` and compiles against `spigot-api:1.18.2-R0.1-SNAPSHOT`. Minecraft 1.17 and older are not claimed by this release.
+KOKOTO WebChat 5.3.3 declares `api-version: '1.18'` and compiles against `spigot-api:1.18.2-R0.1-SNAPSHOT`. Minecraft 1.17 and older are not claimed by this release.
 
 Optional integrations:
 
@@ -59,6 +59,7 @@ Safe initial state:
 
 ```yaml
 config-version: "5.3.0"
+release-version: "5.3.3"
 enabled: false
 ```
 

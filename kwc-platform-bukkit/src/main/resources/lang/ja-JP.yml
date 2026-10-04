@@ -112,6 +112,8 @@ web:
     emojiBatchUploadFailed: '{total} 件中 {uploaded} 件をアップロードしました。失敗: {failed}'
     uploadFailed: 'アップロード失敗: {error}'
     confirmDelete: このメッセージを削除しますか？
+    confirmPin: このメッセージを固定しますか？
+    confirmUnpin: このメッセージの固定を解除しますか？
     deleteFailed: '削除失敗: {error}'
     confirmClearHistory: "警告: サーバー上の公開チャット履歴、関連するリアクション、保存済みの公開チャットアーカイブがすべて完全に削除されます。この操作は取り消しも復元もできません。本当に削除しますか？"
     adminActionFailed: '管理操作に失敗しました: {error}'
@@ -607,7 +609,7 @@ web:
     webPushEnabledStatus: 'この端末でモバイル/バックグラウンドプッシュが有効です。'
     webPushDisabledStatus: 'このブラウザーで無効です。'
     notifyTypes: '通知の種類'
-    notifyTypesHelp: 'ログインユーザーの通知種類はアカウント共通で、ブラウザ通知と Web Push の両方に適用されます。'
+    notifyTypesHelp: '通知種類の設定はログインアカウント全体で共有されます。実際の通知受信はブラウザ/端末ごとなので、通知を受けたい各 PC ブラウザまたはモバイル/バックグラウンド Push 端末で個別に通知を有効化し、権限を許可してください。'
     notifyNormalChat: '通常チャット'
     notifyNormalChatIdleAfter: '通常チャットを最後に確認してから通知'
     notifyNormalChatIdleMinutesOption: '{minutes}分'
@@ -624,7 +626,7 @@ web:
     notifyRemoveReadInboxItems: '対象メッセージを読んだら通知一覧からその通知を削除'
     notifyKeywords: 'キーワード通知'
     notifyKeywordsList: 'キーワード通知ワード'
-    notifyKeywordsHelp: 'カンマまたは改行で区切ります。ログインユーザーはこの KWC サーバー内の複数ブラウザでキーワードが同期され、ゲストはこのブラウザにのみ保存されます。'
+    notifyKeywordsHelp: 'カンマまたは改行で区切ります。ログインユーザーのキーワード一覧は KWC アカウント全体で共有されます。実際の PC ブラウザ通知とモバイル/バックグラウンド Push はブラウザ/端末ごとなので、受信する各環境で通知を有効化し権限を許可してください。ゲストのキーワードはこのブラウザにのみ保存されます。'
     notifyKeywordsApply: 'キーワードを適用'
     notifyKeywordsSaved: 'キーワード通知を保存しました。'
     notifyKeywordsNeedsApply: 'キーワード一覧が変更されました。プッシュフィルターを更新するにはキーワードを適用してください。'
@@ -826,7 +828,6 @@ web:
     failed: '失敗'
     retry: '再試行'
   receipt:
-    read: '受信者既読'
     readAll: '全受信者既読'
     read: '既読'
     unread: '未読'

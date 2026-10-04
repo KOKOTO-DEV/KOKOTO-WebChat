@@ -135,6 +135,8 @@ SQLite 파일은 서버를 정상 종료한 뒤 복사하는 것이 가장 안�
 - `data files`
 
 실시간 변경을 지원하는 값은 Web Admin Settings에서, 기동/배포 관련 값은 `config.yml`에서 관리합니다. UI에서 버튼을 숨기는 것은 서버 권한 검증을 대체하지 않습니다.
+오프라인 도움말은 WebChat과 같은 KWC HTTP API에서 제공됩니다. 브라우저에는 Markdown 원문이 아니라 렌더링된 HTML이 전달되며 제목, 목록, 표, 코드 블록, 내부 문서 링크와 안전한 외부 링크가 정상 동작합니다. 각 로컬 페이지의 상단/하단에는 같은 언어의 온라인 GitHub 문서와 영문 Wiki 링크가 있습니다. 공식 `en`, `ko`, `ja`, `zh-CN` 문서는 JAR에 포함됩니다. KWC는 시작할 때 `plugins/KOKOTO-WebChat/docs/_template/en/`과 `docs/TRANSLATING.md`를 갱신하므로, 번역할 때는 이 템플릿을 `docs/<locale>/`로 복사한 뒤 수정하세요. 사용자 locale 폴더는 업데이트로 덮어쓰지 않습니다. 선택 순서는 서버 사용자 번역 → 내장 공식 언어 → 내장 영문입니다.
+
 
 ## 동작 방식
 

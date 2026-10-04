@@ -134,6 +134,8 @@ The most relevant top-level configuration areas are:
 - `data files`
 
 Use Web Admin Settings for live-editable values; use `config.yml` for startup/deployment values. UI visibility never replaces server-side permission checks.
+Offline Help is served from the same KWC HTTP API as the WebChat UI. The browser receives rendered HTML rather than raw Markdown; headings, lists, tables, code blocks, internal documentation links, and safe external links remain usable. Every local page includes top/bottom links to the matching online GitHub document and the English Wiki. Official `en`, `ko`, `ja`, and `zh-CN` pages are bundled in the JAR. On startup KWC refreshes `plugins/KOKOTO-WebChat/docs/_template/en/` plus `docs/TRANSLATING.md`; copy that template to `docs/<locale>/` before translating. Custom locale folders are never overwritten by KWC updates. Resolution order is custom server locale → bundled official locale → bundled English.
+
 
 ## How it works
 

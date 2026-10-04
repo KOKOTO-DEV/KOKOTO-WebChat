@@ -4,8 +4,8 @@ package dev.kokoto.webchat;
  * ImageMetadataStripper는 사용자 이미지 업로드를 저장하기 전에 위치/기기/작성자 같은 메타데이터 컨테이너를 제거한다.
  * ImageMetadataStripper removes metadata containers that may expose location, device, or author information before user image uploads are stored.
  *
- * 픽셀 payload는 재인코딩하지 않고 JPEG/PNG/WebP 컨테이너만 보존적으로 재작성하며, 형식 파싱 실패 시 원본 손상을 피해야 한다.
- * Preserve image payloads without recompression, rewrite only recognized JPEG/PNG/WebP containers conservatively, and avoid corrupting malformed inputs.
+ * 픽셀 payload는 재인코딩하지 않고 JPEG/PNG/WebP 컨테이너만 보존적으로 재작성한다. JPEG는 모바일 사진의 표시 방향이 깨지지 않도록 EXIF Orientation(2~8)만 최소 구조로 보존하며, 그 외 위치/기기/작성자 메타데이터는 제거한다. 형식 파싱 실패 시 원본 손상을 피해야 한다.
+ * Preserve image payloads without recompression and rewrite only recognized JPEG/PNG/WebP containers conservatively. For JPEG, retain only a minimal EXIF Orientation tag (2-8) so mobile photos keep their intended display direction while location/device/author metadata is removed. Avoid corrupting malformed inputs.
  */
 
 import java.io.ByteArrayOutputStream;
@@ -15,7 +15,9 @@ import java.util.Set;
 
 /**
  * Losslessly removes privacy-sensitive metadata containers from uploaded images.
- * Pixel/image payloads are not decoded or recompressed.
+ * Pixel/image payloads are not decoded or recompressed. JPEG EXIF Orientation 2-8 is
+ * preserved as a minimal standalone EXIF block because removing it can rotate portrait
+ * phone photos sideways even though all privacy-sensitive EXIF fields are discarded.
  */
 public final class ImageMetadataStripper {
     private ImageMetadataStripper() {}
@@ -72,12 +74,96 @@ public final class ImageMetadataStripper {
             if (len < 2 || p + len > data.length) return data;
             int segmentEnd = p + len;
             // APP1 carries EXIF/XMP; APP13 carries IPTC; COM may contain user/device metadata.
-            boolean drop = marker == 0xE1 || marker == 0xED || marker == 0xFE;
-            if (drop) changed = true;
-            else out.write(data, markerStart, segmentEnd - markerStart);
+            // Preserve only a minimal EXIF Orientation tag when the camera stored pixels in a
+            // rotated/mirrored orientation. Mobile JPEGs commonly rely on this tag for portrait
+            // display; dropping APP1 wholesale makes the stored image appear sideways.
+            if (marker == 0xE1) {
+                int orientation = jpegExifOrientation(data, p + 2, segmentEnd);
+                if (orientation >= 2 && orientation <= 8) {
+                    byte[] minimalOrientation = minimalExifOrientationSegment(orientation);
+                    out.write(minimalOrientation, 0, minimalOrientation.length);
+                }
+                changed = true;
+            } else if (marker == 0xED || marker == 0xFE) {
+                changed = true;
+            } else {
+                out.write(data, markerStart, segmentEnd - markerStart);
+            }
             p = segmentEnd;
         }
         return changed ? out.toByteArray() : data;
+    }
+
+
+    private static int jpegExifOrientation(byte[] data, int payloadStart, int payloadEnd) {
+        // APP1 payload: "Exif\0\0" + TIFF header + IFD0. We only read tag 0x0112.
+        if (payloadStart < 0 || payloadEnd > data.length || payloadEnd - payloadStart < 14) return 0;
+        if (u8(data[payloadStart]) != 'E' || u8(data[payloadStart + 1]) != 'x' ||
+                u8(data[payloadStart + 2]) != 'i' || u8(data[payloadStart + 3]) != 'f' ||
+                data[payloadStart + 4] != 0 || data[payloadStart + 5] != 0) return 0;
+        int tiff = payloadStart + 6;
+        boolean little;
+        if (data[tiff] == 'I' && data[tiff + 1] == 'I') little = true;
+        else if (data[tiff] == 'M' && data[tiff + 1] == 'M') little = false;
+        else return 0;
+        if (read16(data, tiff + 2, little) != 42) return 0;
+        long ifdOffset = read32u(data, tiff + 4, little);
+        if (ifdOffset > Integer.MAX_VALUE) return 0;
+        int ifd = tiff + (int) ifdOffset;
+        if (ifd < tiff || ifd + 2 > payloadEnd) return 0;
+        int count = read16(data, ifd, little);
+        int entry = ifd + 2;
+        for (int i = 0; i < count; i++, entry += 12) {
+            if (entry < 0 || entry + 12 > payloadEnd) return 0;
+            int tag = read16(data, entry, little);
+            if (tag != 0x0112) continue;
+            int type = read16(data, entry + 2, little);
+            long values = read32u(data, entry + 4, little);
+            if (type != 3 || values < 1) return 0; // Orientation is SHORT.
+            int orientation;
+            if (values == 1) {
+                orientation = read16(data, entry + 8, little);
+            } else {
+                long valueOffset = read32u(data, entry + 8, little);
+                if (valueOffset > Integer.MAX_VALUE) return 0;
+                int valueAt = tiff + (int) valueOffset;
+                if (valueAt < tiff || valueAt + 2 > payloadEnd) return 0;
+                orientation = read16(data, valueAt, little);
+            }
+            return orientation >= 1 && orientation <= 8 ? orientation : 0;
+        }
+        return 0;
+    }
+
+    private static byte[] minimalExifOrientationSegment(int orientation) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(36);
+        out.write(0xFF); out.write(0xE1);
+        // JPEG segment length includes these two length bytes, not the FF/E1 marker.
+        out.write(0x00); out.write(0x22); // 34 = 2 + 32-byte EXIF payload.
+        out.write('E'); out.write('x'); out.write('i'); out.write('f'); out.write(0); out.write(0);
+        // Big-endian TIFF with one IFD0 entry: Orientation (0x0112), SHORT, count=1.
+        out.write('M'); out.write('M'); out.write(0); out.write(42);
+        out.write(0); out.write(0); out.write(0); out.write(8);
+        out.write(0); out.write(1);
+        out.write(0x01); out.write(0x12);
+        out.write(0); out.write(3);
+        out.write(0); out.write(0); out.write(0); out.write(1);
+        out.write(0); out.write(orientation & 0xFF); out.write(0); out.write(0);
+        out.write(0); out.write(0); out.write(0); out.write(0);
+        return out.toByteArray();
+    }
+
+    private static int read16(byte[] data, int p, boolean little) {
+        if (p < 0 || p + 2 > data.length) return -1;
+        return little ? (u8(data[p]) | (u8(data[p + 1]) << 8)) : ((u8(data[p]) << 8) | u8(data[p + 1]));
+    }
+
+    private static long read32u(byte[] data, int p, boolean little) {
+        if (p < 0 || p + 4 > data.length) return -1L;
+        if (little) {
+            return u8(data[p]) | ((long)u8(data[p + 1]) << 8) | ((long)u8(data[p + 2]) << 16) | ((long)u8(data[p + 3]) << 24);
+        }
+        return ((long)u8(data[p]) << 24) | ((long)u8(data[p + 1]) << 16) | ((long)u8(data[p + 2]) << 8) | u8(data[p + 3]);
     }
 
     private static byte[] stripPng(byte[] data) {

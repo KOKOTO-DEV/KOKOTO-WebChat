@@ -12,7 +12,7 @@
 
 ### 概要
 
-KOKOTO WebChat は Minecraft サーバーのチャットをブラウザーに接続するサーバー側 Web チャットです。5.3.2 は Bukkit/Paper/Spigot に加え、Fabric 1.18.2〜26.3、NeoForge 1.20.2〜26.3、Forge 1.18.2〜26.2 の exact-target build を提供します。
+KOKOTO WebChat は Minecraft サーバーのチャットをブラウザーに接続するサーバー側 Web チャットです。5.3.3 は Bukkit/Paper/Spigot に加え、Fabric 1.18.2〜26.3、NeoForge 1.20.2〜26.3、Forge 1.18.2〜26.3 の exact-target build を提供します。
 
 主な利用形態:
 
@@ -30,7 +30,7 @@ KOKOTO WebChat は Minecraft サーバーのチャットをブラウザーに接
 
 必須:
 
-- 対応 platform: Bukkit/Paper/Spigot **1.18〜26.3**、Fabric exact-target **1.18.2〜26.2**、NeoForge exact-target **1.20.2〜26.2**、Forge exact-target **1.18.2〜26.2**
+- 対応 platform: Bukkit/Paper/Spigot **1.18〜26.3**、Fabric exact-target **1.18.2〜26.3**、NeoForge exact-target **1.20.2〜26.3**、Forge exact-target **1.18.2〜26.3**
 - 選択した Minecraft/server target が要求する Java。Bukkit artifact は Java 17 target です。Fabric/NeoForge/Forge exact-target build script は Minecraft target に応じて JDK 17/21/25 を選択し、26.x は Java 25 を使用します。
 - Bukkit 系は `plugins/`、Fabric/NeoForge/Forge は `mods/` に platform JAR を配置できる管理権限
 
@@ -55,6 +55,7 @@ KOKOTO WebChat は Minecraft サーバーのチャットをブラウザーに接
 
 ```yaml
 config-version: "5.3.0"
+release-version: "5.3.3"
 enabled: false
 ```
 

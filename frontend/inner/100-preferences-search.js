@@ -420,7 +420,7 @@
             <button class="kwc-button" id="kwc-prefs-notify-keywords-apply" type="button">${esc(labels.notifyKeywordsApply || "Apply keywords")}</button>
             <span class="kwc-pref-inline-status" id="kwc-prefs-notify-keywords-status" aria-live="polite"></span>
           </div>
-          <p class="kwc-pref-font-help">${esc(labels.notifyKeywordsHelp || "Comma or line separated. Signed-in users share this keyword list across their KWC account and all registered Web Push devices.")}</p>
+          <p class="kwc-pref-font-help">${esc(labels.notifyKeywordsHelp || "Comma or line separated. Signed-in users share this keyword list across their KWC account. Actual notification delivery is enabled separately on each browser/device.")}</p>
         </details>
 
         <div class="kwc-pref-section kwc-pref-static">

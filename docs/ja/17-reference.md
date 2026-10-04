@@ -119,6 +119,8 @@ Restart 必須:
 - `data files`
 
 ライブ変更可能な値は Web Admin Settings、起動/配備値は `config.yml` で管理します。UI 非表示はサーバー側権限確認の代わりにはなりません。
+オフライン Help は WebChat と同じ KWC HTTP API から配信されます。ブラウザには Markdown 原文ではなくレンダリング済み HTML が返され、見出し、リスト、表、コードブロック、内部文書リンク、安全な外部リンクが利用できます。各ローカルページの上部/下部には同じ言語のオンライン GitHub 文書と英語 Wiki へのリンクがあります。公式 `en` / `ko` / `ja` / `zh-CN` 文書は JAR に内蔵されます。起動時に `plugins/KOKOTO-WebChat/docs/_template/en/` と `docs/TRANSLATING.md` が更新されるので、翻訳するときはテンプレートを `docs/<locale>/` にコピーして編集してください。カスタム locale フォルダーは KWC 更新で上書きされません。解決順は server custom locale → bundled official locale → bundled English です。
+
 
 ## 動作の仕組み
 

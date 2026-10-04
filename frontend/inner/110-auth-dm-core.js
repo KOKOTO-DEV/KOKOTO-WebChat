@@ -369,7 +369,10 @@
   let presenceProfileDelegationInstalled = false;
 
   function normalizedPersonalBlockId(value) {
-    return String(value || "").trim().toLowerCase().replace(/[^a-z0-9._~:-]/g, "");
+    const cleaned = String(value || "").trim().toLowerCase().replace(/[^a-z0-9._~:-]/g, "");
+    if (!cleaned) return "";
+    const remote = /^remote~[^~]+~(.+)$/.exec(cleaned);
+    return remote ? String(remote[1] || "").replace(/[^a-z0-9._:-]/g, "") : cleaned.replace(/[^a-z0-9._:-]/g, "");
   }
 
   function isPersonallyBlockedUuid(uuid) {
@@ -381,30 +384,7 @@
   function messagePersonalBlockUuid(message) {
     if (!message || typeof message !== "object") return "";
     const raw = String(message.senderUuid || message.playerUuid || message.uuid || message.actorUuid || "").trim();
-    if (!raw) return "";
-    const normalized = normalizedPersonalBlockId(raw);
-    // Relay DM/group payloads already use the server-scoped remote~server~uuid key.
-    if (normalized.startsWith("remote~")) return normalized;
-
-    // Public Relay messages intentionally keep the player's real UUID in playerUuid and
-    // carry the owning server separately in originServerId. Profile/block management,
-    // however, stores remote users under RemotePlayerRef.key(server, uuid). Reconstruct
-    // that same canonical key here so a block made from a remote profile also hides
-    // current/history public messages from that remote server.
-    const originServerId = String(message.originServerId || "").trim();
-    const source = String(message.source || "").trim().toLowerCase();
-    const playerUuid = String(message.playerUuid || "").trim().toLowerCase();
-    if (originServerId && playerUuid && (source === "game" || source === "web") && !playerUuid.includes("~") && !playerUuid.includes(":")) {
-      const localServerId = String(state.config && state.config.serverRelayServerId || "").trim();
-      const remoteOrigin = Number(message.relayHop || 0) > 0 || !localServerId || originServerId.toLowerCase() !== localServerId.toLowerCase();
-      if (remoteOrigin) {
-        let serverId = originServerId.toLowerCase().replace(/[^a-z0-9._-]/g, "-");
-        while (serverId.includes("--")) serverId = serverId.replace(/--/g, "-");
-        serverId = serverId.replace(/^-+|-+$/g, "").slice(0, 64);
-        if (serverId) return normalizedPersonalBlockId(`remote~${serverId}~${playerUuid}`);
-      }
-    }
-    return normalized;
+    return normalizedPersonalBlockId(raw);
   }
 
   function isPersonallyBlockedMessage(message) {
@@ -552,7 +532,7 @@
     const aboutHtml = selfProfile
       ? `<label class="kwc-user-profile-about-edit"><span>${esc(t("presence.about", "About / status message"))}</span><textarea class="kwc-input" id="kwc-user-profile-about" maxlength="280" rows="3" placeholder="${esc(t("presence.aboutPlaceholder", "Write a short introduction or status message."))}">${esc(String(card.about || ""))}</textarea></label>`
       : `<div class="kwc-user-profile-about"><span>${esc(t("presence.about", "About / status message"))}</span><p>${esc(String(card.about || "").trim() || t("presence.aboutEmpty", "No introduction or status message."))}</p></div>`;
-    const avatarActions = selfProfile ? `<div class="kwc-row kwc-user-profile-avatar-actions"><button type="button" class="kwc-button" id="kwc-user-profile-avatar-upload"${card.avatarUploadAllowed === false ? " disabled" : ""}>${esc(t("presence.uploadProfileImage", "Upload image"))}</button><button type="button" class="kwc-button" id="kwc-user-profile-avatar-delete">${esc(t("presence.deleteProfileImage", "Delete image"))}</button><input type="file" id="kwc-user-profile-avatar-file" accept="image/png,image/jpeg,image/webp" hidden></div>` : "";
+    const avatarActions = selfProfile ? `<div class="kwc-row kwc-user-profile-avatar-actions"><button type="button" class="kwc-button" id="kwc-user-profile-avatar-upload"${card.avatarUploadAllowed === false ? " disabled" : ""}>${esc(t("presence.uploadProfileImage", "Upload image"))}</button><button type="button" class="kwc-button" id="kwc-user-profile-avatar-delete">${esc(t("presence.deleteProfileImage", "Delete image"))}</button><input type="file" id="kwc-user-profile-avatar-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></div>` : "";
     const saveProfileButton = selfProfile ? `<button type="button" class="kwc-button" id="kwc-user-profile-card-save">${esc(t("presence.saveProfile", "Save profile"))}</button>` : "";
     let role = String(res.role || (selfProfile ? state.role : "")).toUpperCase();
     const roleText = value => value === "ADMIN" ? t("presence.roleAdmin", "Admin") : value === "MODERATOR" ? t("presence.roleModerator", "Moderator") : value === "USER" ? t("presence.roleUser", "User") : value;

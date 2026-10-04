@@ -32,7 +32,7 @@ import java.util.Map;
 @Mod(KwcNeoForgeMod.MOD_ID)
 public final class KwcNeoForgeMod {
     public static final String MOD_ID = "kokoto_webchat";
-    public static final String VERSION = "5.3.1";
+    public static final String VERSION = dev.kokoto.webchat.KwcVersion.PRODUCT_VERSION;
     public static final Logger LOGGER = LoggerFactory.getLogger("KOKOTO WebChat");
     private static final KwcNeoForgeRuntime RUNTIME = new KwcNeoForgeRuntime();
     private static final NeoForgeWebChatHost COMMAND_HOST = new NeoForgeWebChatHost(RUNTIME);

@@ -321,6 +321,11 @@ public class ChatListener implements Listener {
 
         ConfigValues config = plugin.configValues();
         WebChatServer server = plugin.webServer();
+        if (server != null) {
+            String senderUuid = event.getPlayer().getUniqueId().toString();
+            event.getRecipients().removeIf(recipient -> recipient != null
+                    && server.gameRecipientBlocksSender(recipient.getUniqueId(), senderUuid));
+        }
         boolean tokenMultiline = hasConfiguredGameLineBreak(message);
         boolean interactive = config != null && config.replyGameClickEnabled
                 && config.replyGameClickLocalChat && config.broadcastIngameChatToWeb && server != null;
@@ -452,6 +457,9 @@ public class ChatListener implements Listener {
 
         ConfigValues config = plugin.configValues();
         WebChatServer server = plugin.webServer();
+        if (server != null && player != null) {
+            removeBlockedPaperPlayerViewers(event, server, player.getUniqueId().toString());
+        }
         boolean tokenMultiline = hasConfiguredGameLineBreak(original);
         boolean interactive = config != null && config.replyGameClickEnabled
                 && config.replyGameClickLocalChat && config.broadcastIngameChatToWeb && server != null;
@@ -475,6 +483,16 @@ public class ChatListener implements Listener {
         String finalGameMessage = gameMessage;
         plugin.platformAdapter().runMainThread(
                 () -> server.broadcastClickableLocalGameMessage(finalMsg, line, finalGameMessage, recipients));
+    }
+
+    private void removeBlockedPaperPlayerViewers(Event event, WebChatServer server, String senderUuid) {
+        Object viewers = callNoArg(event, "viewers");
+        if (!(viewers instanceof Collection<?> collection) || server == null) return;
+        try {
+            collection.removeIf(viewer -> viewer instanceof Player player
+                    && server.gameRecipientBlocksSender(player.getUniqueId(), senderUuid));
+        } catch (Throwable ignored) {
+        }
     }
 
     private void removePaperPlayerViewers(Event event) {

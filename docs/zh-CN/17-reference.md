@@ -119,6 +119,8 @@ kwc.update.notify
 - `data files`
 
 可实时修改的值使用 Web Admin Settings，启动/部署相关值使用 `config.yml`。隐藏 UI 不能替代服务器端权限校验。
+离线帮助通过与 WebChat 相同的 KWC HTTP API 提供。浏览器收到的是渲染后的 HTML，而不是 Markdown 原文；标题、列表、表格、代码块、内部文档链接和安全的外部链接都可正常使用。每个本地页面的顶部和底部都提供同语言的在线 GitHub 文档以及英文 Wiki 链接。官方 `en`、`ko`、`ja`、`zh-CN` 文档内置于 JAR。KWC 启动时会刷新 `plugins/KOKOTO-WebChat/docs/_template/en/` 和 `docs/TRANSLATING.md`；翻译时请先把模板复制到 `docs/<locale>/` 再编辑。自定义 locale 目录不会被 KWC 更新覆盖。解析顺序为：服务器自定义语言 → 内置官方语言 → 内置英文。
+
 
 ## 工作原理
 
