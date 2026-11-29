@@ -22,22 +22,42 @@
     const wrap = document.createElement("div");
     wrap.className = "kwc-modal-backdrop kwc-user-prefs-backdrop";
     applyDetachedModalTheme(wrap);
+    const registerPasswordMin = Math.max(8, Math.min(128, Number(state.config?.registrationPasswordMinLength) || 12));
+    const registerPasswordMax = Math.max(registerPasswordMin, Math.min(256, Number(state.config?.registrationPasswordMaxLength) || 128));
+    const passwordRangeLabel = t("registration.passwordRange", "Password ({min}–{max} characters)")
+      .replace("{min}", String(registerPasswordMin)).replace("{max}", String(registerPasswordMax));
     wrap.innerHTML = `
       <div class="kwc-modal">
         <h3>${t("login.title", "KOKOTO WebChat Login")}</h3>
         <div class="kwc-tabs">
           <button class="kwc-button kwc-tab" id="kwc-tab-login">${t("login.tabLogin", "Login")}</button>
           <button class="kwc-button kwc-tab" id="kwc-tab-link">${t("login.tabLink", "Link")}</button>
+          ${state.config?.onlineRegistrationEnabled ? `<button class="kwc-button kwc-tab" id="kwc-tab-register">${t("registration.tab", "Sign up")}</button>` : ""}
         </div>
 
         <div id="kwc-login-pane">
           <p>${t("login.description", "Log in with an already linked account.")}</p>
-          <input class="kwc-input" id="kwc-login-id" placeholder="${t("placeholder.username", "username")}">
+          <p>${state.config?.webLoginWithoutPrefix
+            ? t("login.webPrefixOptional", "Web-only accounts may log in without web: unless another account has the same name. Use web: to select the web account.")
+            : t("login.webPrefixRequired", "For web-only accounts, put web: before your username.")}</p>
+          <input class="kwc-input" id="kwc-login-id" placeholder="${t("placeholder.username", "username")} / web:username">
           <br><br>
           <input class="kwc-input" id="kwc-login-pw" type="password" placeholder="${t("placeholder.password", "password")}">
           <br><br>
           <button class="kwc-button" id="kwc-login-submit">${t("button.login", "Login")}</button>
           <button class="kwc-button" id="kwc-close">${t("button.close", "Close")}</button>
+        </div>
+
+        <div id="kwc-register-pane" class="kwc-hidden">
+          <p>${t("registration.description", "Create a web-only chat account without Minecraft.")}</p>
+          <input class="kwc-input" id="kwc-register-id" maxlength="16" autocomplete="username" placeholder="${t("registration.username", "Username (3–16 letters, digits, underscore)")}">
+          <br><br>
+          <input class="kwc-input" id="kwc-register-pw" type="password" minlength="${registerPasswordMin}" maxlength="${registerPasswordMax}" autocomplete="new-password" placeholder="${passwordRangeLabel}">
+          <br><br>
+          <input class="kwc-input" id="kwc-register-confirm" type="password" minlength="${registerPasswordMin}" maxlength="${registerPasswordMax}" autocomplete="new-password" placeholder="${t("registration.confirm", "Confirm password")}">
+          <br><br>
+          <button class="kwc-button" id="kwc-register-submit">${t("registration.submit", "Create web account")}</button>
+          <button class="kwc-button" id="kwc-close3">${t("button.close", "Close")}</button>
         </div>
 
         <div id="kwc-link-pane" class="kwc-hidden">
@@ -54,14 +74,53 @@
 
     const loginPane = wrap.querySelector("#kwc-login-pane");
     const linkPane = wrap.querySelector("#kwc-link-pane");
+    const registerPane = wrap.querySelector("#kwc-register-pane");
 
     wrap.querySelector("#kwc-tab-login").onclick = () => {
       loginPane.classList.remove("kwc-hidden");
       linkPane.classList.add("kwc-hidden");
+      registerPane.classList.add("kwc-hidden");
     };
     wrap.querySelector("#kwc-tab-link").onclick = () => {
       loginPane.classList.add("kwc-hidden");
+      registerPane.classList.add("kwc-hidden");
       linkPane.classList.remove("kwc-hidden");
+    };
+    const registerTab = wrap.querySelector("#kwc-tab-register");
+    if (registerTab) registerTab.onclick = () => {
+      loginPane.classList.add("kwc-hidden");
+      linkPane.classList.add("kwc-hidden");
+      registerPane.classList.remove("kwc-hidden");
+    };
+    const registerButton = wrap.querySelector("#kwc-register-submit");
+    if (registerButton) registerButton.onclick = async () => {
+      if (registerButton.disabled) return;
+      const username = wrap.querySelector("#kwc-register-id").value.trim();
+      const password = wrap.querySelector("#kwc-register-pw").value;
+      const confirm = wrap.querySelector("#kwc-register-confirm").value;
+      if (!/^[A-Za-z0-9_]{3,16}$/.test(username) || password.length < registerPasswordMin || password.length > registerPasswordMax) {
+        alert(t("registration.invalidRange", "Username must be 3–16 letters, digits or underscore; password must be {min}–{max} characters.")
+          .replace("{min}", String(registerPasswordMin)).replace("{max}", String(registerPasswordMax)));
+        return;
+      }
+      if (password !== confirm) {
+        alert(t("registration.mismatch", "Passwords do not match."));
+        return;
+      }
+      registerButton.disabled = true;
+      try {
+        const res = await api("/auth/register", {method:"POST", body:JSON.stringify({username,password})});
+        if (!res.ok) {
+          alertResponse("registration.failed", "Sign up failed: {error}", res);
+          return;
+        }
+        setLogin(res);
+        wrap.remove();
+        state.loginModalOpen = false;
+        updateFrameSize();
+      } finally {
+        if (document.body.contains(wrap)) registerButton.disabled = false;
+      }
     };
     const closeLoginModal = () => {
       wrap.remove();
@@ -70,6 +129,7 @@
     };
     wrap.querySelector("#kwc-close").onclick = closeLoginModal;
     wrap.querySelector("#kwc-close2").onclick = closeLoginModal;
+    wrap.querySelector("#kwc-close3").onclick = closeLoginModal;
 
     const submitLogin = async () => {
       const submit = wrap.querySelector("#kwc-login-submit");
@@ -167,6 +227,57 @@
     return stripWrappingParentheses(text);
   }
 
+
+
+  // The displayed days are the configured message-age limit, not a per-room expiration date.
+  // A shield icon indicates exemption from AGE-based cleanup only; message-count caps may still prune.
+  function kwcRoomRetentionBadge(kind, room) {
+    const show = kind === "dm" ? state.directMessageShowRetentionBadge : state.groupChatShowRetentionBadge;
+    if (!show) return "";
+    const days = Math.max(0, Math.floor(Number(kind === "dm" ? state.directMessageRetentionDays : state.groupChatRetentionDays) || 0));
+    const exempt = !!(room && room.retentionExempt === true);
+    const description = kind === "dm"
+      ? (days > 0 ? fmt("dm.retentionLimited", "Retention: {days} days", {days: String(days)}) : t("dm.retentionUnlimited", "Retention: no time limit"))
+      : (days > 0 ? fmt("group.retentionLimited", "Retention: {days} days", {days: String(days)}) : t("group.retentionUnlimited", "Retention: no time limit"));
+    const hint = description + (exempt ? " · " + t("retention.timeExempt", "Excluded from time-based automatic deletion; message-count limits may still apply.") : "");
+    return `<span class="kwc-retention-indicator${exempt ? " kwc-retention-exempt" : ""}" data-kwc-retention-hint="${esc(hint)}" title="${esc(hint)}" aria-label="${esc(hint)}" tabindex="0"><span aria-hidden="true">${kwcFaIcon("calendar-days")}</span><span aria-hidden="true">${days > 0 ? esc(String(days)) : "∞"}</span>${exempt ? `<span class="kwc-retention-exemption" aria-hidden="true">${kwcFaIcon("shield-halved")}</span>` : ""}</span>`;
+  }
+
+  function wireKwcRetentionBadges(root) {
+    if (!root) return;
+    root.querySelectorAll(".kwc-retention-indicator").forEach(badge => {
+      if (badge.dataset.kwcRetentionBound) return;
+      badge.dataset.kwcRetentionBound = "1";
+      const show = event => {
+        event.preventDefault();
+        event.stopPropagation();
+        document.querySelectorAll(".kwc-retention-popup").forEach(p => p.remove());
+        const hint = badge.getAttribute("data-kwc-retention-hint") || "";
+        if (!hint) return;
+        const popup = document.createElement("div");
+        popup.className = "kwc-retention-popup";
+        popup.setAttribute("role", "status");
+        popup.textContent = hint;
+        document.body.appendChild(popup);
+        const box = badge.getBoundingClientRect();
+        const width = popup.getBoundingClientRect().width;
+        const left = Math.max(8, Math.min(box.left, window.innerWidth - width - 8));
+        const height = popup.getBoundingClientRect().height;
+        const top = box.bottom + height + 12 > window.innerHeight ? Math.max(8, box.top - height - 8) : box.bottom + 8;
+        popup.style.left = left + "px";
+        popup.style.top = top + "px";
+      };
+      badge.addEventListener("click", show);
+      badge.addEventListener("keydown", event => {
+        if (event.key === "Enter" || event.key === " ") show(event);
+      });
+    });
+  }
+  document.addEventListener("pointerdown", event => {
+    if (event.target && event.target.closest && event.target.closest(".kwc-retention-indicator,.kwc-retention-popup")) return;
+    document.querySelectorAll(".kwc-retention-popup").forEach(p => p.remove());
+  });
+  window.addEventListener("resize", () => document.querySelectorAll(".kwc-retention-popup").forEach(p => p.remove()));
 
   function retentionRemainingText(baseAt, days, scopeKey, expiresAtValue) {
     const d = Math.max(0, Math.floor(Number(days) || 0));
@@ -528,7 +639,7 @@
     const dmButton = !selfProfile && state.directMessageEnabled && playerUuid ? `<button type="button" class="kwc-button" id="kwc-user-profile-dm">${esc(t("presence.sendDirectMessage", "Send DM"))}</button>` : "";
     const blockButton = !selfProfile && profileTargetUuid ? `<button type="button" class="kwc-button kwc-user-profile-block" id="kwc-user-profile-block">${esc(res.blockedByMe === true || isPersonallyBlockedUuid(profileTargetUuid) ? t("presence.unblockUser", "Unblock") : t("presence.blockUser", "Block"))}</button>` : "";
     const initial = String(res.displayName || res.username || "?").trim().slice(0, 1).toUpperCase() || "?";
-    const avatarModeOptions = selfProfile ? `<label class="kwc-user-profile-avatar-mode"><span>${esc(t("presence.profileImage", "Profile image"))}</span><select class="kwc-input" id="kwc-user-profile-avatar-mode"><option value="minecraft"${card.avatarMode !== "custom" ? " selected" : ""}>${esc(t("presence.profileImageMinecraft", "Minecraft Head"))}</option><option value="custom"${card.avatarMode === "custom" ? " selected" : ""}>${esc(t("presence.profileImageCustom", "Custom image"))}</option></select></label>` : "";
+    const avatarModeOptions = selfProfile ? `<label class="kwc-user-profile-avatar-mode"><span>${esc(t("presence.profileImage", "Profile image"))}</span><select class="kwc-input" id="kwc-user-profile-avatar-mode"><option value="minecraft"${card.avatarMode !== "custom" ? " selected" : ""}>${esc(res.webOnly ? t("presence.profileImageDefault", "Default avatar") : t("presence.profileImageMinecraft", "Minecraft Head"))}</option><option value="custom"${card.avatarMode === "custom" ? " selected" : ""}>${esc(t("presence.profileImageCustom", "Custom image"))}</option></select></label>` : "";
     const aboutHtml = selfProfile
       ? `<label class="kwc-user-profile-about-edit"><span>${esc(t("presence.about", "About / status message"))}</span><textarea class="kwc-input" id="kwc-user-profile-about" maxlength="280" rows="3" placeholder="${esc(t("presence.aboutPlaceholder", "Write a short introduction or status message."))}">${esc(String(card.about || ""))}</textarea></label>`
       : `<div class="kwc-user-profile-about"><span>${esc(t("presence.about", "About / status message"))}</span><p>${esc(String(card.about || "").trim() || t("presence.aboutEmpty", "No introduction or status message."))}</p></div>`;
@@ -1104,7 +1215,7 @@
       const badge = unread > 0 ? `<span class="kwc-dm-thread-badge">${esc(unread > 99 ? "99+" : String(unread))}</span>` : "";
       return `<button type="button" class="kwc-dm-thread${active}" data-dm-thread="${esc(thread.id)}">
         ${directMessageIdentityHtml(thread, "kwc-dm-thread-name")}${presenceCompactHtml(thread, thread.otherUuid || "")}${badge}
-        <span class="kwc-dm-thread-preview" title="${esc(plainLegacyText(thread.lastMessage || ""))}">${directMessageBodyHtml(thread.lastMessage || "")}</span>
+        <span class="kwc-dm-thread-preview" title="${esc(plainLegacyText(thread.lastMessage || ""))}">${kwcRoomRetentionBadge("dm", thread)}${directMessageBodyHtml(thread.lastMessage || "")}</span>
       </button>`;
     }).join("");
     const adminTitle = state.privateChatContentAccess
@@ -1125,6 +1236,7 @@
       return `<div class="kwc-dm-thread kwc-admin-meta-row${openClass}"${openAttrs} title="${esc(openTitle)}"><span class="kwc-dm-thread-name">${kwcFaIcon("shield-halved")} ${directMessageAdminIdentityHtml(item)}</span><span class="kwc-admin-meta-actions"><button type="button" class="kwc-button" data-dm-admin-lock-thread="${esc(item.id || "")}" data-next-locked="${item.locked ? "false" : "true"}" title="${esc(lockTitle)}" aria-label="${esc(lockTitle)}">${esc(lockLabel)}</button><button type="button" class="kwc-button" data-dm-admin-retention-thread="${esc(item.id || "")}" data-next-exempt="${item.retentionExempt ? "false" : "true"}" title="${esc(exemptTitle)}" aria-label="${esc(exemptTitle)}">${esc(exemptLabel)}</button><button type="button" class="kwc-button kwc-admin-meta-danger" data-dm-admin-delete-thread="${esc(item.id || "")}" title="${esc(deleteTitle)}" aria-label="${esc(deleteTitle)}">${esc(t("admin.deleteThread", "Delete"))}</button></span><span class="kwc-dm-thread-preview" title="${esc(meta.replace(/<[^>]*>/g, ""))}">${meta}</span></div>`;
     }).join("") : "";
     list.innerHTML = userHtml + adminHtml;
+    wireKwcRetentionBadges(list);
     list.querySelectorAll("[data-dm-thread]").forEach(btn => {
       btn.addEventListener("click", async event => {
         if (event && event.target && event.target.closest && event.target.closest(senderIdentitySelector())) return;
@@ -1203,12 +1315,13 @@
       title.innerHTML = `<span class="kwc-private-audit-badge">${kwcFaIcon("shield-halved")} ${esc(t("admin.dmAuditView", "DM audit"))}</span><span class="kwc-dm-audit-identity">${directMessageAdminIdentityHtml(state.dmAuditThread)}</span>`;
       title.dataset.dmPlainTitle = directMessagePlainLabel(value);
     } else if (target) {
-      title.innerHTML = directMessageHeaderIdentityHtml(target, "kwc-dm-title-name");
+      title.innerHTML = directMessageHeaderIdentityHtml(target, "kwc-dm-title-name") + (thread ? kwcRoomRetentionBadge("dm", thread) : "");
       title.dataset.dmPlainTitle = directMessageHeaderPlainLabel(target, value);
     } else {
       title.innerHTML = directMessageLabelHtml(value);
       title.dataset.dmPlainTitle = directMessagePlainLabel(value);
     }
+    wireKwcRetentionBadges(title);
     installSenderIdentityToggle(title);
     updateDirectMessageViewMode();
     syncPrivateConversationWindowTitle("dm");

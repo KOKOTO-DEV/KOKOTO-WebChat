@@ -808,11 +808,11 @@
         : null;
       if (!target) return null;
       const root = document.getElementById("kwc-root");
-      const dmModal = document.querySelector(".kwc-dm-modal-backdrop");
-      const pinnedModal = document.querySelector(".kwc-pinned-backdrop");
+      // DM lists, group rooms and detached conversations can coexist. Resolve
+      // the clicked timestamp's own container, not the first modal in the DOM.
+      const privateOrPinned = target.closest(".kwc-dm-modal-backdrop, .kwc-pinned-backdrop");
       return (!root || root.contains(target)
-        || (dmModal && dmModal.contains(target))
-        || (pinnedModal && pinnedModal.contains(target))) ? target : null;
+        || privateOrPinned) ? target : null;
     };
 
     document.addEventListener("click", event => {

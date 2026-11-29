@@ -595,5 +595,7 @@ public class ChatListener implements Listener {
         String displayName = plugin.displayPlayerName(player);
         if (displayName == null || displayName.isBlank()) return;
         plugin.storage().updateLastDisplayName(uuid, player.getName(), displayName);
+        GameAccountSync.refreshOne(plugin.storage(), plugin.platformAdapter(), plugin.configValues(),
+                new PlatformPlayer(player.getUniqueId(), player.getName(), displayName, player.isOp()));
     }
 }

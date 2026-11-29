@@ -31,11 +31,11 @@ const configFiles=[
  'kwc-platform-bukkit/src/main/resources/config-templates/config-ko-KR.yml',
  'kwc-platform-bukkit/src/main/resources/config-templates/config-ja-JP.yml',
  'kwc-platform-bukkit/src/main/resources/config-templates/config-zh-CN.yml',
- 'distribution/config-reference-5.3.0.yml'
+ 'distribution/config-reference-5.4.0.yml'
 ];
 for(const file of configFiles){const x=read(file); check(x.includes('mode: "math"'), file+' default math'); check(x.includes('math-complexity: "normal"'), file+' default math complexity'); check(x.includes('text')&&x.includes('mixed')&&x.includes('off'), file+' mode docs');}
-const spec=read('distribution/config-setting-input-specs-5.3.0.tsv');
-const sem=read('distribution/config-setting-semantics-5.3.0.tsv');
+const spec=read('distribution/config-setting-input-specs-5.4.0.tsv');
+const sem=read('distribution/config-setting-semantics-5.4.0.tsv');
 check(spec.includes('captcha.mode\tstr\tmath\tmath | text | mixed | off'), 'input spec mode choices');
 check(spec.includes('captcha.math-complexity\tstr\tnormal\teasy | normal | hard'), 'input spec math complexity choices');
 check(sem.includes('captcha.mode\tmath\tGuest CAPTCHA mode'), 'semantics mode description');

@@ -1,15 +1,35 @@
-# Shared build/download caches
+# Local toolchains and caches
 .build-cache/
 .tools/
 .gradle/
 .jdks/
 .gradle-bootstrap/
 
-# Maven / Gradle outputs
+# Maven / Gradle / Python outputs
 target/
 build/
+*.class
+__pycache__/
+*.py[cod]
+.venv/
+venv/
 
-# Root Windows validation outputs
+# Build, collection and publishing outputs
 validation-logs/
-release-5.2.0/
-build-5.2.0/
+/release-*/
+/collected-*/
+/build-*/
+*.log
+MODRINTH_DRAFT_IDS_*.json
+RECOVERED_DRAFT_IDS_*.json
+MODRINTH_DRAFT_REVIEW_*.html
+
+# Editor / OS state and local credentials
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+.env
+.env.*
+!.env.example

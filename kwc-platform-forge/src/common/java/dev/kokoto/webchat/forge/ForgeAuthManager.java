@@ -136,6 +136,43 @@ public class ForgeAuthManager implements WebChatAuth {
         return JsonUtil.obj(m);
     }
 
+    /** Independent public web identity. Never grants a role higher than USER. */
+    @Override
+    public String registerOnlineAccount(String username, String password, String ip) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        ConfigValues config = plugin.configValues();
+        if (!config.authEnabled || !config.passwordLogin || !config.onlineRegistrationEnabled) {
+            m.put("ok", false);
+            m.put("error", "registration_disabled");
+            return JsonUtil.obj(m);
+        }
+        if (username == null || !username.matches("[A-Za-z0-9_]{3,16}")) {
+            m.put("ok", false);
+            m.put("error", "invalid_username");
+            return JsonUtil.obj(m);
+        }
+        if (password == null || password.length() < config.registrationPasswordMinLength || password.length() > config.registrationPasswordMaxLength) {
+            m.put("ok", false);
+            m.put("error", "invalid_password_length");
+            return JsonUtil.obj(m);
+        }
+        Account account = storage.registerOnlineAccount(username, password);
+        if (account == null) {
+            m.put("ok", false);
+            m.put("error", "username_unavailable");
+            return JsonUtil.obj(m);
+        }
+        String token = storage.createSessionForDuration(account, ip, sessionDurationMillis(account));
+        m.put("ok", true);
+        m.put("token", token);
+        m.put("username", account.safeUsername());
+        m.put("uuid", account.uuid);
+        m.put("displayName", account.lastDisplayName);
+        m.put("role", "USER");
+        m.put("accountType", "WEB");
+        return JsonUtil.obj(m);
+    }
+
     public String login(String username, String password, String ip) {
         Map<String, Object> m = new LinkedHashMap<>();
         ConfigValues config = plugin.configValues();
@@ -145,7 +182,15 @@ public class ForgeAuthManager implements WebChatAuth {
             return JsonUtil.obj(m);
         }
 
-        String userKey = loginUserKey(username);
+        // An omitted "web:" prefix is accepted only when explicitly enabled and
+        // there is no existing Minecraft/local account under that bare name.
+        // Explicit "web:<name>" always selects the web account. Canonicalize
+        // before applying the per-account login rate limit to prevent alias bypass.
+        String requestedName = username == null ? "" : username.trim();
+        String loginName = WebAccountIdentity.resolvePasswordLogin(requestedName,
+                config.webLoginWithoutPrefix,
+                storage.findAccountByUsername(requestedName) != null);
+        String userKey = loginUserKey(loginName);
         String ipKey = loginIpKey(ip);
         long lockedUntil = loginLockedUntil(userKey, ipKey);
         long now = System.currentTimeMillis();
@@ -156,7 +201,7 @@ public class ForgeAuthManager implements WebChatAuth {
             return JsonUtil.obj(m);
         }
 
-        Account account = storage.findAccountByUsername(username);
+        Account account = storage.findAccountByUsername(loginName);
         if (account == null || !account.hasPassword() || !SecurityUtil.verifyPassword(password == null ? new char[0] : password.toCharArray(), account.passwordHash)) {
             lockedUntil = recordFailedLogin(userKey, ipKey);
             m.put("ok", false);
@@ -204,7 +249,15 @@ public class ForgeAuthManager implements WebChatAuth {
             m.put("error", "not_logged_in");
             return JsonUtil.obj(m);
         }
-        if (password == null || password.length() < 6) {
+        ConfigValues rules = plugin.configValues();
+        boolean webOnly = WebAccountIdentity.isWebAccount(ctx.account);
+        if (webOnly && (password == null || password.length() < rules.registrationPasswordMinLength
+                || password.length() > rules.registrationPasswordMaxLength)) {
+            m.put("ok", false);
+            m.put("error", "invalid_password_length");
+            return JsonUtil.obj(m);
+        }
+        if (!webOnly && (password == null || password.length() < 6)) {
             m.put("ok", false);
             m.put("error", "password_too_short");
             return JsonUtil.obj(m);

@@ -116,6 +116,7 @@ public class ConfigValues implements MessageTokenConfig {
     public boolean directMessageCaptureGameWhispers;
     public boolean directMessageAdminAuditEnabled;
     public int directMessageRetentionDays;
+    public boolean directMessageShowRetentionBadge;
     public int directMessageMaxMessagesPerThread;
     public int directMessageMaxMessageLength;
     public String directMessageStorage;
@@ -130,6 +131,7 @@ public class ConfigValues implements MessageTokenConfig {
     public boolean groupChatConfirmDelete;
     public boolean groupChatAdminAuditEnabled;
     public int groupChatRetentionDays;
+    public boolean groupChatShowRetentionBadge;
     public int groupChatMaxMessagesPerRoom;
     public int groupChatMaxMessageLength;
     public int groupChatMaxRoomsPerUser;
@@ -354,6 +356,13 @@ public class ConfigValues implements MessageTokenConfig {
     public int authCodeCooldownSeconds;
     public int authCodeMaxPerMinute;
     public boolean passwordLogin;
+    /** Disabled by default: explicit opt-in for public web-only account registration. */
+    public boolean onlineRegistrationEnabled = false;
+    /** Default off: "web:" is required for web-only accounts unless this is enabled. */
+    public boolean webLoginWithoutPrefix = false;
+    /** Registration-only password length policy; existing password logins are unaffected. */
+    public int registrationPasswordMinLength = 12;
+    public int registrationPasswordMaxLength = 128;
     public int rememberSessionDays;
     public boolean autoAdminFromPermission;
     public String adminPermission;
@@ -487,6 +496,7 @@ public class ConfigValues implements MessageTokenConfig {
     public boolean pinnedEnabled;
     public int pinnedMaxPins;
     public boolean pinnedShowToLoggedOut;
+    public String pinnedCountDisplay;
     public boolean pinnedPreserveUploads;
 
     public boolean commandsEnabled;

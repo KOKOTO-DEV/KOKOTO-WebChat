@@ -210,3 +210,12 @@ Placeholder: `{display}`, `{real}`, `{uuid}`, `{source}`
 ---
 
 ← [検索・返信・ピン](06-search-replies-pins.md) · [ドキュメントホーム](README.md) · [リアクションと絵文字](08-reactions-emojis.md) →
+
+### 5.4.0 Web 専用ユーザー登録
+
+Web 登録は**既定で無効**です。Minecraft を使わずに登録できるようにするには `auth.enabled: true`、`auth.password-login: true`、`auth.online-registration: true` を設定して `/kchat reload` を実行し、ログアウト状態のログイン画面で登録タブを開いてください。公開サーバーでは HTTPS を使用します。ID は英数字と `_` の 3～16 文字で、先頭に数字や `_` も使用可能です。重複は大文字と小文字を区別せずに判定されます。Web 専用ログイン名は `web:<username>` です。パスワード長は `auth.registration-password-min-length`（既定12、8～128）と `auth.registration-password-max-length`（既定128、最小値～256）で指定します。既存パスワードのログインには新しい長さ制限を適用しません。
+
+Web ログインには通常 `web:<username>` が必要です。`auth.web-login-without-prefix: true`（既定は `false`）にすると、同名の Minecraft/ローカルアカウントが存在しない場合にユーザー名だけでログインできます。同名のアカウントがある場合、Web アカウントには `web:<username>` を使用してください。
+
+Web 専用アカウントは Minecraft とは別のプロフィール UUID とアバターを持ちます。Minecraft に参加すると別のゲーム UUID アカウントが作成されます。**同じ名前でも自動連携されません**。双方向のアカウント連携や DM・グループ履歴の統合は 5.4.0 に含まれません。更新前に `accounts.yml` をバックアップしてください。
+

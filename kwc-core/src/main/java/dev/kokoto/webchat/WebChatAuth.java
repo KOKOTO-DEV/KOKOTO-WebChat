@@ -13,6 +13,8 @@ public interface WebChatAuth {
     WebAuthCode issueCode();
     String pollStatusJson(String pollToken, String ip);
     String login(String username, String password, String ip);
+    /** Register an independent web-only USER account; never link a Minecraft UUID. */
+    String registerOnlineAccount(String username, String password, String ip);
     String setPassword(String token, String password);
     String me(String token);
 

@@ -17,8 +17,8 @@ for k,v in checks.items():
     if not v:
         print('FAIL',k); sys.exit(1)
 # release notes parity remains exact
-m=(root/'distribution/modrinth/RELEASE_NOTES_5.3.3.md').read_bytes()
-c=(root/'distribution/curseforge/CHANGELOG_5.3.3.md').read_bytes()
+m=(root/'distribution/modrinth/RELEASE_NOTES_5.4.0.md').read_bytes()
+c=(root/'distribution/curseforge/CHANGELOG_5.4.0.md').read_bytes()
 if m!=c:
     print('FAIL release note parity'); sys.exit(1)
 print(f'KWC_533_FORGE_CACHE_RECOVERY_PASS assertions={len(checks)+1}')

@@ -15,9 +15,9 @@ if [ ! -x "$GRADLE_BIN" ]; then
     if [ ! -f "$ZIP_FILE" ]; then
         echo "Downloading Gradle ${GRADLE_VERSION}..." >&2
         if command -v curl >/dev/null 2>&1; then
-            curl -fL --retry 3 --connect-timeout 15 "$DIST_URL" -o "$ZIP_FILE"
+            curl -fL --retry 3 --connect-timeout 15 --max-time 600 --speed-time 60 --speed-limit 1024 "$DIST_URL" -o "$ZIP_FILE"
         elif command -v wget >/dev/null 2>&1; then
-            wget -O "$ZIP_FILE" "$DIST_URL"
+            wget --timeout=60 --tries=3 -O "$ZIP_FILE" "$DIST_URL"
         else
             echo "ERROR: curl or wget is required for the first Gradle download." >&2
             exit 1

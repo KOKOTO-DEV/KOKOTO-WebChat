@@ -1,0 +1,30 @@
+#!/usr/bin/env node
+'use strict';
+const assert=require('node:assert/strict'), fs=require('fs'), path=require('path');
+const root=path.resolve(__dirname,'../..');
+const read = p=>fs.readFileSync(path.join(root,p),'utf8');
+const archive=read('frontend/inner/130-group-rooms-archive.js');
+const css=read('kwc-standalone-frontend/src/main/resources/standalone/chat.css');
+const group=read('frontend/inner/140-group-management.js');
+const migration=read('kwc-core/src/main/java/dev/kokoto/webchat/PortableConfigMigration.java');
+const bukkit=read('kwc-platform-bukkit/src/main/resources/config.yml');
+const auth=read('frontend/inner/110-auth-dm-core.js');
+let n=0; function check(c,m){assert.ok(c,m);n++;}
+check(archive.includes('wrap.className = "kwc-modal-backdrop kwc-archive-backdrop"'), 'archive must not impersonate DM shell');
+check(!archive.includes('wrap.className = "kwc-modal-backdrop kwc-dm-modal-backdrop kwc-archive-backdrop"'), 'legacy invalid mixed backdrops removed');
+check(archive.includes('mountPrivateListSurface(wrap);'), 'mobile archive mounted to active private panel');
+for(const event of ['pointerdown','touchstart','click']) check(archive.includes(`wrap.addEventListener("${event}"`), 'archive stops '+event+' bubbling');
+check(css.includes('.kwc-panel > .kwc-archive-backdrop.kwc-private-panel-mounted'), 'panel anchored archive CSS');
+check(css.includes('pointer-events: auto !important'), 'archive hit testing enabled');
+check(css.includes('overscroll-behavior: contain'), 'inner modal scroll contained');
+check(group.includes('data-kwc-live-conversation="group"'), 'group picker still lives within room');
+check(css.includes('bottom: auto !important;'), 'group search does not stretch to bottom');
+check(css.includes('max-height: min(360px, calc(100% - 64px))'), 'group search max-height bounded');
+check(migration.includes('CONFIG_SCHEMA_VERSION = "5.4.0"'), 'schema version matches product');
+check(bukkit.includes('config-version: "5.4.0"'), 'default config schema 5.4.0');
+check(bukkit.includes('online-registration: false'), 'default signup remains opt-in');
+check(auth.includes('state.config?.onlineRegistrationEnabled'), 'signup tab guarded by server config');
+check(auth.includes('"/auth/register"'), 'signup endpoint wired');
+check(bukkit.includes('message-tokens:'), 'message control token config retained');
+check(bukkit.includes('message-token-limit: 12'), 'emoji token limit still separate');
+console.log(`KWC_540_CP4D_STATIC_PASS assertions=${n}`);

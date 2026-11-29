@@ -717,6 +717,7 @@
     state.dmEmojiPanelOpen = false;
     resetEmojiSearchState("dm");
     const panel = document.getElementById("kwc-dm-emoji-panel");
+    disposeEmojiVirtualGrid(panel);
     if (panel) {
       panel.classList.add("kwc-hidden");
       panel.hidden = true;

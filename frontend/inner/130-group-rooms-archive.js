@@ -137,7 +137,7 @@
       const privacyIcon = room.visibility === "public" ? kwcFaIcon("globe") : kwcFaIcon("lock");
       const passwordIcon = room.passwordProtected ? ` ${kwcFaIcon("key")}` : "";
       const join = room.member ? "" : ` <span class="kwc-group-join-hint">${esc(t("group.join", "join"))}</span>`;
-      return `<button type="button" class="kwc-dm-thread kwc-group-room${active}" data-group-room="${esc(room.id)}"><span class="kwc-dm-thread-name"><span class="kwc-group-room-icon" aria-hidden="true">${privacyIcon}</span> ${esc(groupRoomLabel(room))}${passwordIcon}</span>${badge}<span class="kwc-dm-thread-preview">${esc(visibility)} · ${esc(room.memberCount || 0)} ${esc(t("group.membersShort", "members"))}${join}</span></button>`;
+      return `<button type="button" class="kwc-dm-thread kwc-group-room${active}" data-group-room="${esc(room.id)}"><span class="kwc-dm-thread-name"><span class="kwc-group-room-icon" aria-hidden="true">${privacyIcon}</span> ${esc(groupRoomLabel(room))}${passwordIcon}</span>${badge}<span class="kwc-dm-thread-preview">${esc(visibility)} · ${esc(room.memberCount || 0)} ${esc(t("group.membersShort", "members"))}${join}${kwcRoomRetentionBadge("group", room)}</span></button>`;
     }).join("");
     const hiddenHtml = hiddenRooms.length ? `<div class="kwc-admin-meta-title">${esc(t("group.hiddenRooms", "Hidden rooms"))}</div>` + hiddenRooms.map(room => {
       const privacyIcon = room.visibility === "public" ? kwcFaIcon("globe") : kwcFaIcon("lock");
@@ -165,6 +165,7 @@
       return `<div class="kwc-dm-thread kwc-admin-meta-row${openClass}"${openAttrs}><span class="kwc-dm-thread-name" title="${esc(openTitle)}">${kwcFaIcon("shield-halved")} ${privacyIcon} ${esc(room.name || t("group.untitled", "Untitled room"))}${passwordIcon}</span><span class="kwc-admin-meta-actions"><button type="button" class="kwc-button" data-group-admin-lock-room="${esc(room.id || "")}" data-next-locked="${room.locked ? "false" : "true"}" title="${esc(lockTitle)}" aria-label="${esc(lockTitle)}">${esc(lockLabel)}</button><button type="button" class="kwc-button" data-group-admin-retention-room="${esc(room.id || "")}" data-next-exempt="${room.retentionExempt ? "false" : "true"}" title="${esc(exemptTitle)}" aria-label="${esc(exemptTitle)}">${esc(exemptLabel)}</button><button type="button" class="kwc-button kwc-admin-meta-danger" data-group-admin-delete-room="${esc(room.id || "")}" title="${esc(deleteTitle)}" aria-label="${esc(deleteTitle)}">${esc(t("admin.deleteRoom", "Delete"))}</button></span><span class="kwc-dm-thread-preview" title="${esc(meta.replace(/<[^>]*>/g, ""))}">${meta}</span></div>`;
     }).join("") : "";
     list.innerHTML = roomHtml + hiddenHtml + adminHtml;
+    wireKwcRetentionBadges(list);
     list.querySelectorAll("[data-group-admin-open-room]").forEach(row => {
       const open = event => {
         if (event && event.target && event.target.closest && event.target.closest(".kwc-admin-meta-actions")) return;
@@ -270,6 +271,7 @@
 
     const previousRoomId = state.groupActiveRoomId;
     const previousRoom = state.groupActiveRoom;
+    if (String(previousRoomId || "") !== roomId) closeGroupPlayerSearch();
     if (previousRoomId && String(previousRoomId) !== roomId) saveConversationView("group", previousRoomId);
 
     state.groupActiveRoomId = roomId;
@@ -446,7 +448,7 @@
     const memberCount = Math.max(0, Number(room.memberCount || 0));
     const onlineCount = Math.max(0, Number(room.onlineMemberCount || 0));
     const countText = fmt("group.memberOnlineCount", "{online}/{total} online", {online: onlineCount, total: memberCount});
-    title.innerHTML = `<span class="kwc-group-title-main"><span class="kwc-group-visibility-badge">${esc(privacyLabel)}</span><span class="kwc-group-title-name">${esc(groupRoomLabel(room))}</span>${passwordBadge}<span class="kwc-group-member-counts" id="kwc-group-member-counts" role="button" tabindex="0" title="${esc(t("group.members", "Members"))}" aria-label="${esc(t("group.members", "Members"))}">${esc(countText)}</span></span><span class="kwc-group-actions">${backButton}<button class="kwc-button" id="kwc-group-settings">${esc(t("group.settings", "Settings"))}</button><button class="kwc-button" id="kwc-group-leave">${esc(t("group.leave", "Leave"))}</button></span>`;
+    title.innerHTML = `<span class="kwc-group-title-main"><span class="kwc-group-visibility-badge">${esc(privacyLabel)}</span><span class="kwc-group-title-name">${esc(groupRoomLabel(room))}</span>${passwordBadge}${kwcRoomRetentionBadge("group", room)}<span class="kwc-group-member-counts" id="kwc-group-member-counts" role="button" tabindex="0" title="${esc(t("group.members", "Members"))}" aria-label="${esc(t("group.members", "Members"))}">${esc(countText)}</span></span><span class="kwc-group-actions">${backButton}<button class="kwc-button" id="kwc-group-settings">${esc(t("group.settings", "Settings"))}</button><button class="kwc-button" id="kwc-group-leave">${esc(t("group.leave", "Leave"))}</button></span>`;
     const back = document.getElementById("kwc-group-back-to-list");
     if (back) back.onclick = event => { event.preventDefault(); event.stopPropagation(); returnGroupChatToList(); };
     const settings = document.getElementById("kwc-group-settings");
@@ -463,6 +465,7 @@
     }
     const leave = document.getElementById("kwc-group-leave");
     if (leave) leave.onclick = event => { event.preventDefault(); event.stopPropagation(); leaveGroupRoom(); };
+    wireKwcRetentionBadges(title);
     renderGroupPinnedBar();
     updateGroupChatComposeControls();
     installGroupHeaderLayout(title);
@@ -831,8 +834,38 @@
   }
 
   function nextArchiveRenderTurn(callback) {
-    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => callback());
-    else setTimeout(callback, 0);
+    // Use a fresh task instead of chaining requestAnimationFrame callbacks. Large saved
+    // conversations must leave an input-processing opportunity between render slices so
+    // Close/PDF controls remain responsive even on slower browsers/mobile devices.
+    setTimeout(callback, 0);
+  }
+
+  function archiveRenderNow() {
+    try { return typeof performance !== "undefined" && performance.now ? performance.now() : Date.now(); }
+    catch (_) { return Date.now(); }
+  }
+
+  function appendArchiveRenderSlice(archive, context, renderState, box, startIndex, options) {
+    const opts = options || {};
+    const maxMessages = Math.max(1, Number(opts.maxMessages || 12));
+    const budgetMs = Math.max(1, Number(opts.budgetMs || 8));
+    const imageLoading = opts.imageLoading || "lazy";
+    const started = archiveRenderNow();
+    let index = startIndex;
+    const holder = document.createElement("div");
+    while (index < context.messages.length && index - startIndex < maxMessages) {
+      holder.insertAdjacentHTML("beforeend", archiveMessageHtml(context.messages[index], archive, renderState, imageLoading));
+      index++;
+      if (index > startIndex && archiveRenderNow() - started >= budgetMs) break;
+    }
+    const added = Array.from(holder.children);
+    const fragment = document.createDocumentFragment();
+    while (holder.firstChild) fragment.appendChild(holder.firstChild);
+    box.appendChild(fragment);
+    // Hydrate only nodes created by this slice. Re-scanning the whole archive box on every
+    // batch reintroduced an O(n^2)-like cost as saved conversations grew.
+    for (const node of added) hydrateConversationArchiveMedia(node);
+    return index;
   }
 
   function renderConversationArchiveIncrementally(archive, wrap) {
@@ -840,31 +873,21 @@
     if (!box) return;
     const context = createArchiveRenderContext(archive);
     const total = context.messages.length;
-    const batchSize = 64;
+    const renderState = {dayKey:"", messageIndex:context.messageIndex};
     let index = 0;
-    let dayKey = "";
     const generation = String(Date.now()) + ":" + Math.random().toString(36).slice(2);
     wrap.dataset.kwcArchiveRenderGeneration = generation;
     box.innerHTML = `<div class="kwc-dm-empty kwc-archive-loading">${esc(t("admin.loading", "Loading..."))}</div>`;
 
-    const renderBatch = () => {
+    const renderSlice = () => {
       if (!wrap.isConnected || wrap.dataset.kwcArchiveRenderGeneration !== generation) return;
       if (index === 0) box.innerHTML = "";
-      const end = Math.min(total, index + batchSize);
-      const rendered = archiveMessagesHtml(archive, {context, start:index, end, dayKey, imageLoading:"lazy"});
-      dayKey = rendered.dayKey;
-      if (rendered.html) {
-        const holder = document.createElement("div");
-        holder.innerHTML = rendered.html;
-        while (holder.firstChild) box.appendChild(holder.firstChild);
-        hydrateConversationArchiveMedia(box);
-      }
-      index = end;
-      if (index < total) nextArchiveRenderTurn(renderBatch);
+      index = appendArchiveRenderSlice(archive, context, renderState, box, index, {maxMessages:12, budgetMs:8, imageLoading:"lazy"});
+      if (index < total) nextArchiveRenderTurn(renderSlice);
       else if (total === 0) box.innerHTML = `<div class="kwc-dm-empty">${esc(t("archive.empty", "No saved conversations."))}</div>`;
     };
 
-    nextArchiveRenderTurn(renderBatch);
+    nextArchiveRenderTurn(renderSlice);
   }
 
   async function openConversationArchive(id) {
@@ -880,30 +903,59 @@
     const archive = res.archive;
     if (!archive) return;
     const wrap = document.createElement("div");
-    wrap.className = "kwc-modal-backdrop kwc-dm-modal-backdrop kwc-archive-backdrop";
+    wrap.className = "kwc-modal-backdrop kwc-archive-backdrop";
     applyDetachedModalTheme(wrap);
     wrap.innerHTML = `<div class="kwc-modal kwc-archive-viewer"><div class="kwc-archive-view-head"><div><div class="kwc-archive-view-title">${esc(archive.title || t("archive.defaultTitle", "Saved conversation"))}</div><div class="kwc-archive-view-meta">${esc(archiveSourceLabel(archive.sourceType))} · ${esc(String(archive.messageCount || 0))} · ${esc(archiveMetadataTime(archive.firstMessageAt))} ~ ${esc(archiveMetadataTime(archive.lastMessageAt))}</div></div><div class="kwc-row"><button class="kwc-button" id="kwc-archive-pdf">${esc(t("archive.exportPdf", "Export PDF"))}</button><button class="kwc-button" id="kwc-archive-view-close">${esc(t("button.close", "Close"))}</button></div></div><div class="kwc-archive-messages"></div></div>`;
-    document.body.appendChild(wrap);
+    // Mobile private chats are mounted in the same visible .kwc-panel as public chat.
+    // Mount the archive there too so its visual z-order and hit testing agree,
+    // including while the software keyboard is open.
+    mountPrivateListSurface(wrap);
     const close = () => {
       wrap.dataset.kwcArchiveRenderGeneration = "closed";
       if (wrap.isConnected) wrap.remove();
     };
-    wrap.addEventListener("click", e => { if (e.target === wrap) close(); });
+    // Do not pass clicks through to an underlying mobile DM/group/main menu.
+    wrap.addEventListener("pointerdown", e => e.stopPropagation());
+    wrap.addEventListener("touchstart", e => e.stopPropagation(), {passive:true});
+    wrap.addEventListener("click", e => { e.stopPropagation(); if (e.target === wrap) close(); });
     wrap.querySelector("#kwc-archive-view-close").onclick = close;
-    wrap.querySelector("#kwc-archive-pdf").onclick = () => exportConversationArchivePdf(archive, wrap);
+    wrap.querySelector("#kwc-archive-pdf").onclick = () => { void exportConversationArchivePdf(archive, wrap); };
     renderConversationArchiveIncrementally(archive, wrap);
   }
 
-  function exportConversationArchivePdf(archive, sourceWrap) {
+  async function renderArchivePdfMessagesIncrementally(archive, printWindow) {
+    const context = createArchiveRenderContext(archive);
+    const renderState = {dayKey:"", messageIndex:context.messageIndex};
+    const box = printWindow && printWindow.document && printWindow.document.getElementById("kwc-archive-print-messages");
+    const progress = printWindow && printWindow.document && printWindow.document.getElementById("kwc-archive-print-progress");
+    if (!box) return false;
+    let index = 0;
+    while (index < context.messages.length) {
+      if (!printWindow || printWindow.closed) return false;
+      const started = archiveRenderNow();
+      let html = "";
+      let count = 0;
+      while (index < context.messages.length && count < 12) {
+        html += archiveMessageHtml(context.messages[index], archive, renderState, "eager");
+        index++;
+        count++;
+        if (archiveRenderNow() - started >= 8) break;
+      }
+      // Parse the PDF DOM in bounded slices inside the print window. This avoids one huge
+      // content.innerHTML/document.write parse on the chat page's main task.
+      box.insertAdjacentHTML("beforeend", html);
+      if (progress) progress.textContent = `Preparing PDF… ${index}/${context.messages.length}`;
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    if (progress && progress.isConnected) progress.remove();
+    return true;
+  }
+
+  async function exportConversationArchivePdf(archive, sourceWrap) {
     const printWindow = window.open("", "_blank");
     if (!printWindow) { alert(t("archive.popupBlocked", "The PDF export window was blocked by the browser.")); return; }
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-    const detailed = `${archiveSourceLabel(archive.sourceType)} · ${archiveMetadataTime(archive.firstMessageAt)} ~ ${archiveMetadataTime(archive.lastMessageAt)} · ${t("archive.savedAt", "Saved")} ${archiveMetadataTime(archive.createdAt)}${zone ? " · " + zone : ""}`;
-    const printContext = createArchiveRenderContext(archive);
-    const rendered = archiveMessagesHtml(archive, {context:printContext, imageLoading:"eager"});
-    const content = document.createElement("div");
-    content.className = "kwc-modal kwc-archive-viewer";
-    content.innerHTML = `<div class="kwc-archive-view-head"><div><div class="kwc-archive-view-title">${esc(archive.title || t("archive.defaultTitle", "Saved conversation"))}</div><div class="kwc-archive-view-meta">${esc(detailed)}</div></div></div><div class="kwc-archive-messages">${rendered.html}</div>`;
+    // Keep the conversation range, but omit archive-save/export timestamps in the PDF.
+    const detailed = `${archiveSourceLabel(archive.sourceType)} · ${archiveMetadataTime(archive.firstMessageAt)} ~ ${archiveMetadataTime(archive.lastMessageAt)}`;
     const baseHref = document.baseURI || window.location.href;
     const printCss = `
       @page { size: auto; margin: 14mm 13mm 16mm; }
@@ -941,15 +993,21 @@
       .kwc-group-membership-event { text-align: center; background: #f7f7f7 !important; color: #555 !important; font-size: 9pt; }
       .kwc-group-membership-event-time { margin-left: 2mm; }
       .kwc-hidden, .kwc-reaction-tooltip { display: none !important; }
+      .kwc-archive-print-progress { margin: 8mm 0; color: #777; font-size: 9pt; }
       .kwc-archive-print-footer { margin-top: 7mm; padding-top: 3mm; border-top: 1px solid #d7d7d7; color: #777; font-size: 8pt; text-align: right; }
       @media print {
         a { color: #0b57d0 !important; }
         .kwc-archive-view-head { break-after: avoid-page; }
+        .kwc-archive-print-progress { display: none !important; }
       }
     `;
-    printWindow.document.open();
-    printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><base href="${esc(baseHref)}"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(archive.title || "KOKOTO WebChat")}</title><style>${printCss}</style></head><body><main class="kwc-archive-print">${content.outerHTML}<footer class="kwc-archive-print-footer">KOKOTO WebChat · ${esc(archiveMetadataTime(Date.now()))}</footer></main></body></html>`);
-    printWindow.document.close();
+    try {
+      printWindow.document.open();
+      printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><base href="${esc(baseHref)}"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(archive.title || "KOKOTO WebChat")}</title><style>${printCss}</style></head><body><main class="kwc-archive-print"><div class="kwc-modal kwc-archive-viewer"><div class="kwc-archive-view-head"><div><div class="kwc-archive-view-title">${esc(archive.title || t("archive.defaultTitle", "Saved conversation"))}</div><div class="kwc-archive-view-meta">${esc(detailed)}</div></div></div><div id="kwc-archive-print-progress" class="kwc-archive-print-progress">Preparing PDF…</div><div id="kwc-archive-print-messages" class="kwc-archive-messages"></div></div><footer class="kwc-archive-print-footer">KOKOTO WebChat</footer></main></body></html>`);
+      printWindow.document.close();
+    } catch (_) { try { printWindow.close(); } catch (_) {} return; }
+    const rendered = await renderArchivePdfMessagesIncrementally(archive, printWindow);
+    if (!rendered || printWindow.closed) return;
     try { printWindow.opener = null; } catch (_) {}
     const printNow = async () => {
       try { if (printWindow.document.fonts && printWindow.document.fonts.ready) await printWindow.document.fonts.ready; } catch (_) {}
@@ -970,7 +1028,6 @@
       await Promise.race([Promise.all(waits), new Promise(resolve => setTimeout(resolve, 5000))]);
       try { printWindow.focus(); printWindow.print(); } catch (_) {}
     };
-    if (printWindow.document.readyState === "complete") setTimeout(printNow, 150);
-    else printWindow.addEventListener("load", () => setTimeout(printNow, 150), {once:true});
+    setTimeout(printNow, 150);
   }
 

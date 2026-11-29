@@ -162,6 +162,7 @@
   }
 
   function clearAccountNotificationUiState() {
+    disconnectNotificationTargetViewportObservers();
     state.notificationInboxUnread = 0;
     state.notificationInboxItems = [];
     state.notificationInboxReadAt = 0;
@@ -265,12 +266,96 @@
     return consumeNotificationInboxItemIds(notificationInboxMatchingIds(target));
   }
 
+  // A scroll event alone is not a reliable "viewed" signal: public chat
+  // virtualizes/replaces rows after scrolling has gone idle, and private chat
+  // windows can be reparented. Observe ONLY current inbox message targets;
+  // IntersectionObserver fires again when the actual row enters the message
+  // viewport, even if no further scroll event occurs after DOM reconciliation.
+  const notificationTargetViewportObservers = {
+    public: {root:null, observer:null, nodes:new Set()},
+    dm: {root:null, observer:null, nodes:new Set()},
+    group: {root:null, observer:null, nodes:new Set()}
+  };
+
+  function disconnectNotificationTargetViewportObservers() {
+    Object.values(notificationTargetViewportObservers).forEach(entry => {
+      if (entry.observer) entry.observer.disconnect();
+      entry.root = null;
+      entry.observer = null;
+      entry.nodes.clear();
+    });
+  }
+
+  function watchNotificationTargetViewport(type, root, candidates) {
+    const record = notificationTargetViewportObservers[type];
+    if (!record) return;
+    if (record.root !== root) {
+      if (record.observer) record.observer.disconnect();
+      record.root = root;
+      record.observer = null;
+      record.nodes.clear();
+    }
+    if (!root || typeof IntersectionObserver !== "function") return;
+    if (!record.observer) {
+      record.observer = new IntersectionObserver(entries => {
+        // Do not acknowledge in the observer callback. The normal sweep also
+        // checks host attention, exact room/message id and overlap; a background
+        // tab, covered modal, or scrolled-past row is never acknowledged.
+        if (!entries.some(entry => entry.isIntersecting)) return;
+        if (type === "public") scheduleVisiblePublicNotificationRead();
+        else scheduleVisiblePrivateNotificationRead(type);
+      }, {root, threshold:[0, 0.25, 0.5]});
+    }
+    const next = new Set((Array.isArray(candidates) ? candidates : []).filter(el => el && el.isConnected));
+    record.nodes.forEach(node => {
+      if (!next.has(node)) {
+        record.observer.unobserve(node);
+        record.nodes.delete(node);
+      }
+    });
+    next.forEach(node => {
+      if (!record.nodes.has(node)) {
+        record.nodes.add(node);
+        record.observer.observe(node);
+      }
+    });
+  }
+
   function scheduleVisibleNotificationReadSweep() {
     // These schedulers independently verify active/focused host state, the exact
     // conversation, and actual message/viewport overlap before consuming rows.
     scheduleVisiblePublicNotificationRead();
     scheduleVisiblePrivateNotificationRead("dm");
     scheduleVisiblePrivateNotificationRead("group");
+  }
+
+  function notificationMessageViewportOverlap(rect, boxRect) {
+    const viewport = window.visualViewport;
+    const top = viewport ? Number(viewport.offsetTop) || 0 : 0;
+    const height = viewport ? Number(viewport.height) : Number(window.innerHeight);
+    const bottom = height > 0 ? top + height : Infinity;
+    return Math.min(rect.bottom, boxRect.bottom, bottom) - Math.max(rect.top, boxRect.top, top);
+  }
+
+  function notificationMessageActuallyExposed(el, boxRect) {
+    if (typeof document.elementFromPoint !== "function") return true;
+    const rect = el.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const leftEdge = viewport ? Number(viewport.offsetLeft) || 0 : 0;
+    const topEdge = viewport ? Number(viewport.offsetTop) || 0 : 0;
+    const width = viewport ? Number(viewport.width) : Number(window.innerWidth);
+    const height = viewport ? Number(viewport.height) : Number(window.innerHeight);
+    const left = Math.max(rect.left, boxRect.left, leftEdge);
+    const right = Math.min(rect.right, boxRect.right, width > 0 ? leftEdge + width : Infinity);
+    const top = Math.max(rect.top, boxRect.top, topEdge);
+    const bottom = Math.min(rect.bottom, boxRect.bottom, height > 0 ? topEdge + height : Infinity);
+    if (!(right > left && bottom > top)) return false;
+    const x = (left + right) / 2;
+    // A selected room behind another modal is not a viewed message.
+    return [0.2, 0.5, 0.8].some(ratio => {
+      const hit = document.elementFromPoint(x, top + (bottom - top) * ratio);
+      return hit === el || !!(hit && el.contains(hit));
+    });
   }
 
   var visiblePublicNotificationReadTimer = null;
@@ -286,6 +371,7 @@
       if (!box || box.clientHeight <= 0) return;
       const boxRect = box.getBoundingClientRect();
       const ids = [];
+      const watchedTargets = [];
       readNotificationInbox().forEach(item => {
         const messageId = String(item && item.messageId || "").trim();
         if (!messageId) return;
@@ -294,11 +380,13 @@
         if (!notificationInboxRemoveReadItemsEnabled() && !notificationInboxItemUnread(item)) return;
         const el = box.querySelector(`.kwc-msg[data-id="${cssEscapeValue(messageId)}"]`);
         if (!el) return;
+        watchedTargets.push(el);
         const rect = el.getBoundingClientRect();
-        const overlap = Math.min(rect.bottom, boxRect.bottom) - Math.max(rect.top, boxRect.top);
+        const overlap = notificationMessageViewportOverlap(rect, boxRect);
         const threshold = Math.min(24, Math.max(1, rect.height * 0.5));
-        if (overlap >= threshold && item.id) ids.push(String(item.id));
+        if (overlap >= threshold && notificationMessageActuallyExposed(el, boxRect) && item.id) ids.push(String(item.id));
       });
+      watchNotificationTargetViewport("public", box, watchedTargets);
       if (ids.length) consumeNotificationInboxItemIds(ids).catch(() => {});
     }, 120);
   }
@@ -319,6 +407,7 @@
       if (!box || box.clientHeight <= 0) return;
       const boxRect = box.getBoundingClientRect();
       const ids = [];
+      const watchedTargets = [];
       readNotificationInbox().forEach(item => {
         if (!item) return;
         const itemConversation = String(type === "group" ? item.groupRoomId : item.dmThreadId || "").trim();
@@ -337,11 +426,13 @@
         const attr = type === "group" ? "data-group-message-id" : "data-dm-message-id";
         const el = box.querySelector(`[${attr}="${cssEscapeValue(messageId)}"]`);
         if (!el) return;
+        watchedTargets.push(el);
         const rect = el.getBoundingClientRect();
-        const overlap = Math.min(rect.bottom, boxRect.bottom) - Math.max(rect.top, boxRect.top);
+        const overlap = notificationMessageViewportOverlap(rect, boxRect);
         const threshold = Math.min(24, Math.max(1, rect.height * 0.5));
-        if (overlap >= threshold && item.id) ids.push(String(item.id));
+        if (overlap >= threshold && notificationMessageActuallyExposed(el, boxRect) && item.id) ids.push(String(item.id));
       });
+      watchNotificationTargetViewport(type, box, watchedTargets);
       if (ids.length) consumeNotificationInboxItemIds(Array.from(new Set(ids))).catch(() => {});
     }, 120);
   }
@@ -1701,26 +1792,9 @@
   }
 
   function webPushScopeUrl() {
-    // Keep the service worker scope wide enough to see/focus the page where the
-    // user enabled push. In addon mode the chat app itself runs in an about:blank
-    // iframe, so using window.location would incorrectly fall back to /api/push/.
-    // Prefer the parent BlueMap URL that was captured at mount time.
-    try {
-      const pageHref = currentPageOpenUrl() || (window.location.href === "about:blank" ? window.location.origin + "/" : window.location.href);
-      const api = new URL(apiBase + "/push/", pageHref);
-      const current = new URL(pageHref, window.location.href === "about:blank" ? window.location.origin + "/" : window.location.href);
-      if (api.origin !== current.origin) return apiBase + "/push/";
-      const a = api.pathname.split("/").filter(Boolean);
-      const b = current.pathname.split("/").filter(Boolean);
-      const out = [];
-      for (let i = 0; i < Math.min(a.length, b.length); i++) {
-        if (a[i] !== b[i]) break;
-        out.push(a[i]);
-      }
-      return current.origin + "/" + (out.length ? out.join("/") + "/" : "");
-    } catch (_) {
-      try { return new URL("/", currentPageOpenUrl() || window.location.href).href; } catch (__) { return apiBase + "/push/"; }
-    }
+    // One registration per API deployment, even when main/test share an origin,
+    // account credentials and VAPID keys. Never reuse their common page root.
+    return new URL(apiBase.replace(/\/+$/, "") + "/push/", currentPageOpenUrl() || window.location.href).href;
   }
 
   function cleanNavigationBaseUrl(value) {
@@ -1879,7 +1953,7 @@
     }
     if (!("serviceWorker" in navigator)) return "";
     const reg = await navigator.serviceWorker.getRegistration(webPushScopeUrl()).catch(() => null);
-    if (!reg || !reg.pushManager) return "";
+    if (!reg || !reg.pushManager || new URL(reg.scope).href !== new URL(webPushScopeUrl()).href) return "";
     const sub = await reg.pushManager.getSubscription();
     if (!sub) return "";
     const endpoint = sub.endpoint || "";

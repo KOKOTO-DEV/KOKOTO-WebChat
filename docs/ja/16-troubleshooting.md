@@ -117,6 +117,10 @@
 - mobile keyboard は bottom 状態と manual resize 有無を記録します。
 - browser-only failure は clean profile で再試験します。
 
+## ビルドの待機と診断ログ
+
+Forge が `listLibraries` で止まったように見える場合は、`.build-cache/build-logs/` の実行別ログを確認してください。この MCP ステップはライブラリを解決・ダウンロードします。最後のステップ名だけでは失敗原因を確定できません。Windows Gradle の既定の制限は無出力 1,200 秒、全体 7,200 秒です。状態表示は制限時間を延長しません。`KWC_BUILD_IDLE_TIMEOUT_SECONDS` と `KWC_BUILD_TIMEOUT_SECONDS` で変更できます（0 はその制限を無効化）。プロジェクト・キャッシュ・一時フォルダーのドライブ空き容量も確認してください。既定の事前検査基準 3 GiB は、48 種類すべてのビルドに十分な容量を保証するものではありません。`kwc-platform-forge\build-target.bat 1.20.2 --fast` で対象を先に確認し、公開前に全対象の clean ビルドを実行してください。
+
 ---
 
 ← [アップグレードと移行](15-upgrades-migration.md) · [ドキュメントホーム](README.md) · [リファレンス](17-reference.md) →

@@ -10,6 +10,7 @@ package dev.kokoto.webchat;
  */
 import java.util.*;
 import java.time.*;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -25,6 +26,10 @@ import java.util.function.Supplier;
  * KWC maintenance note: Command facade mapping in-game /kchat commands to the same DM/group policy used by web APIs. Pagination cursors are per-sender in-memory state rather than persisted data, and command authorization never bypasses final checks in WebChatServer/storage.
  */
 public final class GameCommandService {
+    // In-game event status uses a human-readable timestamp in the configured UI time zone.
+    // `local` means the Minecraft server JVM's time zone (rather than a player's browser time zone).
+    private static final DateTimeFormatter GAME_END_TIME_FORMAT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z", Locale.ENGLISH);
     private static final String DOCUMENTATION_REPOSITORY = "https://github.com/KOKOTO-DEV/KOKOTO-WebChat";
     private static final String DOCUMENTATION_WIKI = DOCUMENTATION_REPOSITORY + "/wiki";
     public interface Sender {
@@ -726,7 +731,12 @@ public final class GameCommandService {
         int responses = intValue(game.get("autoEndResponseCount"));
         if (responses > 0) conditions.add(msg("gameAutoEndResponses", "{count} responses", "count", String.valueOf(responses)));
         long at = longValue(game.get("autoEndAt"));
-        if (at > 0L) conditions.add(msg("gameAutoEndTime", "at {time}", "time", Instant.ofEpochMilli(at).toString()));
+        if (at > 0L) {
+            ConfigValues config = host.configValues();
+            String requestedTimeZone = config == null ? "local" : config.uiTimeZone;
+            conditions.add(msg("gameAutoEndTime", "at {time}", "time",
+                    formatGameEndTime(at, requestedTimeZone, ZoneId.systemDefault())));
+        }
         sender.send(msg("gameAutoEndSummary", "Automatic end: {value}", "value", conditions.isEmpty() ? msg("gameAutoEndOff", "off") : String.join(" + ", conditions)));
         WebChatServer server = webServer.get();
         if (server != null && server.chatGameRelayTopologyConfigured()) {
@@ -1483,6 +1493,17 @@ public final class GameCommandService {
         if (Set.of("on","true","yes","1","enable","enabled").contains(v)) return true;
         if (Set.of("off","false","no","0","disable","disabled").contains(v)) return false;
         return fallback;
+    }
+
+    // Preserve the epoch-millisecond event deadline. Only format its presentation for game chat.
+    // Explicit IANA/UTC zones follow ui.time-zone; the 'local' default follows server time.
+    static String formatGameEndTime(long epochMillis, String requestedZone, ZoneId serverZone) {
+        ZoneId zone = serverZone == null ? ZoneId.systemDefault() : serverZone;
+        if (requestedZone != null && !requestedZone.isBlank() && !"local".equalsIgnoreCase(requestedZone.trim())) {
+            try { zone = ZoneId.of(requestedZone.trim()); }
+            catch (DateTimeException ignored) { /* Fall back to the server time zone. */ }
+        }
+        return GAME_END_TIME_FORMAT.withZone(zone).format(Instant.ofEpochMilli(epochMillis));
     }
 
     private static long parseAutoEndTime(String value) {

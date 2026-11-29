@@ -57,6 +57,30 @@
     return t("pinned.untitled", "Pinned message");
   }
 
+  function pinnedCountDisplayMode() {
+    const mode = String((state.config && state.config.pinnedCountDisplay) || "MESSAGE").trim().toUpperCase();
+    return mode === "TITLE" || mode === "BOTH" || mode === "NONE" ? mode : "MESSAGE";
+  }
+
+  function showPinnedCountInMessage() {
+    const mode = pinnedCountDisplayMode();
+    return mode === "MESSAGE" || mode === "BOTH";
+  }
+
+  function showPinnedCountInTitle() {
+    const mode = pinnedCountDisplayMode();
+    return mode === "TITLE" || mode === "BOTH";
+  }
+
+  function pinnedModalTitleHtml(count) {
+    return esc(t("pinned.title", "Pinned messages")) + (showPinnedCountInTitle() ? ` <span class="kwc-pinned-title-count">(${Math.max(0, count)})</span>` : "");
+  }
+
+  function updatePinnedModalTitle(modalId, count) {
+    const header = document.querySelector(`#${modalId} .kwc-modal-head h3`);
+    if (header) header.innerHTML = pinnedModalTitleHtml(count);
+  }
+
   function renderGroupPinnedBar() {
     const bar = document.getElementById("kwc-group-pinned-bar");
     const open = document.getElementById("kwc-group-pinned-open");
@@ -68,6 +92,9 @@
     if (!visible) { label.textContent = ""; label.title = ""; return; }
     if (pins.length === 1) {
       label.innerHTML = renderCustomEmojiTokens(fmt("pinned.single", "{title}", {title: groupPinnedTitle(pins[0])}), false, true);
+      label.title = groupPinnedTitle(pins[0]);
+    } else if (!showPinnedCountInMessage()) {
+      label.innerHTML = renderCustomEmojiTokens(groupPinnedTitle(pins[0]), false, true);
       label.title = groupPinnedTitle(pins[0]);
     } else {
       label.textContent = "";
@@ -98,6 +125,7 @@
       if (roomId === String(state.groupActiveRoomId || "")) { state.groupPins = []; state.groupPinsCanPin = false; }
     }
     renderGroupPinnedBar();
+    refreshOpenGroupPinnedModal();
   }
 
   // room-local manager 권한으로 메시지를 고정하고 서버 응답 후 pin 목록을 다시 읽는다. max-pins와 실제 권한 판정은 서버가 최종 결정한다.
@@ -156,6 +184,7 @@
   function refreshOpenGroupPinnedModal() {
     const list = document.getElementById("kwc-group-pinned-list");
     if (!list) return;
+    updatePinnedModalTitle("kwc-group-pinned-modal", state.groupPins.length);
     list.innerHTML = "";
     if (!state.groupPins.length) { list.innerHTML = `<p>${esc(t("pinned.empty", "No pinned messages."))}</p>`; return; }
     state.groupPins.forEach((pin, index) => list.appendChild(renderGroupPinnedItem(pin, index, state.groupPins.length)));
@@ -166,7 +195,7 @@
     const old = document.getElementById("kwc-group-pinned-modal"); if (old) old.remove();
     const wrap = document.createElement("div");
     wrap.className = "kwc-modal-backdrop kwc-pinned-backdrop"; applyDetachedModalTheme(wrap); wrap.id = "kwc-group-pinned-modal";
-    wrap.innerHTML = `<div class="kwc-modal kwc-pinned-modal"><div class="kwc-modal-head"><h3>${esc(t("pinned.title", "Pinned messages"))}</h3><button class="kwc-button" id="kwc-group-pinned-close">${esc(t("button.close", "Close"))}</button></div><div class="kwc-pinned-list" id="kwc-group-pinned-list"></div></div>`;
+    wrap.innerHTML = `<div class="kwc-modal kwc-pinned-modal"><div class="kwc-modal-head"><h3>${pinnedModalTitleHtml(state.groupPins.length)}</h3><button class="kwc-button" id="kwc-group-pinned-close">${esc(t("button.close", "Close"))}</button></div><div class="kwc-pinned-list" id="kwc-group-pinned-list"></div></div>`;
     mountPrivateWindowOwnedOverlay("group", wrap); refreshOpenGroupPinnedModal();
     wrap.querySelector("#kwc-group-pinned-close").onclick = () => wrap.remove();
     wrap.addEventListener("click", e => {
@@ -208,6 +237,7 @@
   function refreshOpenPinnedModal() {
     const list = document.getElementById("kwc-pinned-list");
     if (!list) return;
+    updatePinnedModalTitle("kwc-pinned-modal", state.pins.length);
     list.innerHTML = "";
     if (!state.pins.length) {
       list.innerHTML = `<p>${esc(t("pinned.empty", "No pinned messages."))}</p>`;
@@ -301,10 +331,10 @@
     // Default chat width is around 372px, so do not collapse to a plain count there.
     // Only use compact count when the bar is truly too narrow to show a useful title.
     const compact = rootWidth < 260;
-    if (compact) {
+    if (compact && showPinnedCountInMessage()) {
       label.textContent = fmt("pinned.compact", "{count}", {count});
       label.title = count === 1 ? pinnedTooltip(state.pins[0]) : fmt("pinned.multiple", "{title} and {rest} more", {title: pinnedTooltip(state.pins[0]), rest: count - 1});
-    } else if (count === 1) {
+    } else if (count === 1 || !showPinnedCountInMessage()) {
       label.innerHTML = renderCustomEmojiTokens(fmt("pinned.single", "{title}", {title: pinnedTitle(state.pins[0])}), false, true);
       label.title = pinnedTooltip(state.pins[0]);
     } else {
@@ -391,6 +421,7 @@
       state.pinsCanPin = !!res.canPin;
       state.pins = canViewPinnedMessages() && Array.isArray(res.pins) ? res.pins : [];
       renderPinnedBar();
+      refreshOpenPinnedModal();
       syncRenderedMessageActions();
       if (state.messages && state.messages.length) scheduleVirtualRender({preserveScroll: true});
     } catch (_) {}
@@ -441,7 +472,7 @@
     wrap.innerHTML = `
       <div class="kwc-modal kwc-pinned-modal">
         <div class="kwc-modal-head">
-          <h3>${t("pinned.title", "Pinned messages")}</h3>
+          <h3>${pinnedModalTitleHtml(state.pins.length)}</h3>
           <button class="kwc-button" id="kwc-pinned-close">${t("button.close", "Close")}</button>
         </div>
         <div class="kwc-pinned-list" id="kwc-pinned-list"></div>
@@ -805,6 +836,59 @@
       ? discordAlertChannels.map(value => ({value, label:value}))
       : [{value: configuredAlertChannel, label: configuredAlertChannel || t("admin.discordAlertNoChannels", "No DiscordSRV channels available")}];
 
+    const displayRows = [
+      adminSettingInput("pinned.count-display", v["pinned.count-display"], "text", [
+        {value:"MESSAGE",label:t("admin.optionPinnedMessage","Message bar")},
+        {value:"TITLE",label:t("admin.optionPinnedTitle","Dialog title")},
+        {value:"BOTH",label:t("admin.optionPinnedBoth","Both")},
+        {value:"NONE",label:t("admin.optionPinnedNone","Hidden")}
+      ]),
+      adminSettingInput("pinned.show-to-logged-out", v["pinned.show-to-logged-out"], "boolean"),
+      adminSettingInput("direct-message.show-retention-indicator", v["direct-message.show-retention-indicator"], "boolean"),
+      adminSettingInput("group-chat.show-retention-indicator", v["group-chat.show-retention-indicator"], "boolean"),
+      adminSettingInput("direct-message.confirm-delete", v["direct-message.confirm-delete"], "boolean"),
+      adminSettingInput("group-chat.confirm-leave", v["group-chat.confirm-leave"], "boolean"),
+      adminSettingInput("group-chat.confirm-delete", v["group-chat.confirm-delete"], "boolean")
+    ];
+    const mediaRows = [
+      adminSettingInput("ui.image-preview-enabled", v["ui.image-preview-enabled"], "boolean"),
+      adminSettingInput("ui.image-preview-max-per-message", v["ui.image-preview-max-per-message"], "number"),
+      adminSettingInput("ui.image-preview-max-height", v["ui.image-preview-max-height"], "number"),
+      adminSettingInput("preview.youtube-embed-enabled", v["preview.youtube-embed-enabled"], "boolean"),
+      adminSettingInput("preview.youtube-click-to-load", v["preview.youtube-click-to-load"], "boolean"),
+      adminSettingInput("preview.media-click-to-load", v["preview.media-click-to-load"], "boolean"),
+      adminSettingInput("preview.social-embeds.enabled", v["preview.social-embeds.enabled"], "boolean"),
+      adminSettingInput("preview.social-embeds.click-to-load", v["preview.social-embeds.click-to-load"], "boolean"),
+      adminSettingInput("preview.social-embeds.tiktok.enabled", v["preview.social-embeds.tiktok.enabled"], "boolean"),
+      adminSettingInput("preview.social-embeds.x.enabled", v["preview.social-embeds.x.enabled"], "boolean"),
+      adminSettingInput("emoji.show-button", v["emoji.show-button"], "boolean"),
+      adminSettingInput("emoji.favorites.enabled", v["emoji.favorites.enabled"], "boolean"),
+      adminSettingInput("emoji.render-size-px", v["emoji.render-size-px"], "number"),
+      adminSettingInput("emoji.picker-size-px", v["emoji.picker-size-px"], "number"),
+      adminSettingInput("upload.clipboard-upload-enabled", v["upload.clipboard-upload-enabled"], "boolean"),
+      adminSettingInput("upload.clipboard-upload-send-mode", v["upload.clipboard-upload-send-mode"], "text", [
+        {value:"insert",label:t("admin.optionClipboardInsert","Insert into composer")},
+        {value:"send",label:t("admin.optionClipboardSend","Send immediately")}
+      ]),
+      adminSettingInput("search.enabled", v["search.enabled"], "boolean"),
+      adminSettingInput("search.result-limit", v["search.result-limit"], "number")
+    ];
+    const announcementRows = [
+      adminSettingInput("announcements.broadcast-to-web-chat", v["announcements.broadcast-to-web-chat"], "boolean"),
+      adminSettingInput("announcements.minecraft-join.enabled", v["announcements.minecraft-join.enabled"], "boolean"),
+      adminSettingInput("announcements.minecraft-quit.enabled", v["announcements.minecraft-quit.enabled"], "boolean"),
+      adminSettingInput("announcements.first-join.enabled", v["announcements.first-join.enabled"], "boolean"),
+      adminSettingInput("announcements.death.enabled", v["announcements.death.enabled"], "boolean"),
+      adminSettingInput("announcements.advancement.enabled", v["announcements.advancement.enabled"], "boolean"),
+      adminSettingInput("announcements.server-start.enabled", v["announcements.server-start.enabled"], "boolean"),
+      adminSettingInput("announcements.server-stop.enabled", v["announcements.server-stop.enabled"], "boolean"),
+      adminSettingInput("announcements.world-change.enabled", v["announcements.world-change.enabled"], "boolean"),
+      adminSettingInput("announcements.gamemode-change.enabled", v["announcements.gamemode-change.enabled"], "boolean"),
+      adminSettingInput("announcements.level-change.enabled", v["announcements.level-change.enabled"], "boolean"),
+      adminSettingInput("announcements.bed-enter.enabled", v["announcements.bed-enter.enabled"], "boolean"),
+      adminSettingInput("announcements.web-login.enabled", v["announcements.web-login.enabled"], "boolean"),
+      adminSettingInput("announcements.web-logout.enabled", v["announcements.web-logout.enabled"], "boolean"),
+    ];
     const guestCaptchaRows = [
       adminSettingInput("guest.enabled", v["guest.enabled"], "boolean"),
       adminSettingInput("guest.allow-custom-name", v["guest.allow-custom-name"], "boolean"),
@@ -816,6 +900,10 @@
       adminSettingInput("captcha.pass-valid-minutes", v["captcha.pass-valid-minutes"], "number")
     ];
     const authSessionRows = [
+      adminSettingInput("auth.online-registration", v["auth.online-registration"], "boolean"),
+      adminSettingInput("auth.web-login-without-prefix", v["auth.web-login-without-prefix"], "boolean"),
+      adminSettingInput("auth.registration-password-min-length", v["auth.registration-password-min-length"], "number"),
+      adminSettingInput("auth.registration-password-max-length", v["auth.registration-password-max-length"], "number"),
       adminSettingInput("auth.password-login", v["auth.password-login"], "boolean"),
       adminSettingInput("auth.remember-session-days", v["auth.remember-session-days"], "number"),
       adminSettingInput("admin.admin-session-expire-hours", v["admin.admin-session-expire-hours"], "number")
@@ -871,6 +959,9 @@
       <h4>${t("admin.settings", "Settings")}</h4>
       <p><small>${t("admin.settingsHint", "These settings are applied immediately and written to config.yml. Session lifetime changes also recalculate currently valid sessions from their creation time.")}</small></p>
       <div class="kwc-admin-section-stack kwc-settings-stack">
+        ${adminSettingGroup("admin.settingsGroupChatDisplay", "Chat display / message behavior", displayRows)}
+        ${adminSettingGroup("admin.settingsGroupMedia", "Media, emoji and search", mediaRows)}
+        ${adminSettingGroup("admin.settingsGroupAnnouncements", "Server announcements", announcementRows)}
         ${adminSettingGroup("admin.settingsGroupGuestCaptcha", "Guest & CAPTCHA", guestCaptchaRows)}
         ${adminSettingGroup("admin.settingsGroupAuthSessions", "Authentication & sessions", authSessionRows)}
         ${adminSettingGroup("admin.settingsGroupProfiles", "User profiles", profileRows)}

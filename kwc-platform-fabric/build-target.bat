@@ -1,8 +1,8 @@
 @echo off
-REM KWC 파일 안내 / KWC file guide
-REM 이 배치 파일은 Windows 빌드/검증 진입점 또는 helper이며 PowerShell/Gradle/Maven 작업을 안정적으로 연결한다.
+REM KWC Windows batch file
+REM Windows build and validation entry point; invokes PowerShell, Gradle, or Maven.
 REM This batch file is a Windows build/validation entry point or helper that coordinates PowerShell, Gradle, and Maven work.
-REM CMD label/call 동작을 위해 CRLF 줄바꿈을 반드시 유지한다.
+REM Use CRLF line endings for Windows CMD label and CALL compatibility.
 REM Keep CRLF line endings because CMD label/call behavior depends on the Windows batch format.
 
 setlocal EnableExtensions
@@ -37,7 +37,7 @@ set "TMP=%KWC_TARGET_TEMP%"
 if "%MC%"=="" (echo Usage: build-target.bat ^<minecraft-version^> [--fast] 1>&2& exit /b 2)
 if not exist "%~dp0targets\%MC%\build.gradle" (echo ERROR: Unknown Fabric target: %MC% 1>&2& exit /b 2)
 
-REM 준비 타깃은 디렉터리가 존재해도 명시적으로 활성화하기 전에는 빌드하지 않는다.
+REM Prepared targets remain disabled until explicitly enabled, even if their folders exist.
 REM Preparation targets remain unbuildable even when their directory exists until explicitly activated.
 set "KWC_PREP_ENABLED="
 for /f "tokens=2 delims==" %%A in ('findstr /b "kwc.prep.enabled=" "%~dp0targets\%MC%\gradle.properties" 2^>nul') do set "KWC_PREP_ENABLED=%%A"

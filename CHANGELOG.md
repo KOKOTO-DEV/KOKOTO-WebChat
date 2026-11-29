@@ -1,5 +1,24 @@
 # Changelog
 
+## 5.4.0
+
+- Added opt-in Web-only signup, case-insensitive Java-style Web IDs and independent Web-only profile UUIDs; configurable password-length policy for new registrations.
+- Added optional prefix-free Web login with collision-safe Web account selection; `web:<username>` remains supported.
+- Web/Minecraft account linking and historical DM/group merges are not part of this release.
+- Added Minecraft UUID identity provisioning and profile-head lookup without requiring Web authentication; manual role overrides remain authoritative.
+- Added pinned-message count modes for public/group chat.
+- Improved startup performance with nonblocking custom-emoji catalog loading, conditional catalog revalidation, deferred browser-cache writes, and windowed rendering of large picker/search results. Existing emoji IDs and content remain unchanged.
+- **Web-managed display and behavior (administrator only):** Admin Settings controls pinned count mode, DM/group retention badges, confirmation dialogs, media previews, emoji sizes, clipboard image behavior, search, Web signup and server announcements. Validated changes are persisted to `config.yml` and sent to connected browsers. 
+- Added optional compact per-room DM/group retention badges with a hover/tap explanation, including the time-based cleanup exemption indicator; visibility is configurable per feature.
+- Changed the group-room invitation picker to a compact DM-style panel inside the active room.
+- Changed saved-conversation PDF presentation to omit saved/exported times while retaining message timestamps.
+- Displayed game event deadlines in the configured time zone.
+- Advanced the configuration migration/reference schema to 5.4.0 while preserving operator-set values.
+- **Notification refinements:** isolate same-origin deployments by API-specific Push registration and notification tags, avoid choosing another server page on notification clicks, and exclude messages covered by another modal or hidden below the mobile visual viewport from automatic inbox acknowledgement. Visible-target acknowledgement itself already existed in 5.3.3.
+- **Emoji replacement refresh:** same-name reuploads receive content-versioned image URLs and updated catalog validators; mounted chat/reaction images refresh without recreating media players, and stale retries cannot restore an older image.
+- **Mobile emoji scrolling:** use a stable-height virtual canvas for large folders and search results, preventing row recycling from moving the scroll position while keeping the rendered list bounded.
+
+
 ## 5.3.3
 
 5.3.3 is compared directly with the finalized 5.3.2 maintenance baseline. It keeps configuration schema **5.3.0** and Relay Protocol **2.2**. The release focuses on notification correctness, local/offline Help, upload-retention semantics, private-window presentation fixes, version/reporting consistency, and Forge 26.3 activation.

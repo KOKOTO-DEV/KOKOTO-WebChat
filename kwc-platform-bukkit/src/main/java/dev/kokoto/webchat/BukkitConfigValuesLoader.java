@@ -129,6 +129,7 @@ public final class BukkitConfigValuesLoader {
         v.directMessageCaptureGameWhispers = c.getBoolean("direct-message.capture-game-whispers", true);
         v.directMessageAdminAuditEnabled = c.getBoolean("direct-message.admin-audit.enabled", false);
         v.directMessageRetentionDays = Math.max(0, c.getInt("direct-message.retention-days", 0));
+        v.directMessageShowRetentionBadge = c.getBoolean("direct-message.show-retention-indicator", true);
         v.directMessageMaxMessagesPerThread = Math.max(0, c.getInt("direct-message.max-messages-per-thread", 0));
         v.directMessageMaxMessageLength = Math.max(0, c.getInt("direct-message.max-message-length", 500));
         String configuredDirectMessageStorage = c.getString("direct-message.storage", "auto");
@@ -152,6 +153,7 @@ public final class BukkitConfigValuesLoader {
         v.groupChatConfirmDelete = c.contains("group-chat.confirm-delete") ? c.getBoolean("group-chat.confirm-delete", true) : c.getBoolean("group-chat.confirm-hide", true);
         v.groupChatAdminAuditEnabled = c.getBoolean("group-chat.admin-audit.enabled", false);
         v.groupChatRetentionDays = Math.max(0, c.getInt("group-chat.retention-days", 30));
+        v.groupChatShowRetentionBadge = c.getBoolean("group-chat.show-retention-indicator", true);
         v.groupChatMaxMessagesPerRoom = Math.max(0, c.getInt("group-chat.max-messages-per-room", 1000));
         v.groupChatMaxMessageLength = Math.max(0, c.getInt("group-chat.max-message-length", 500));
         v.groupChatMaxRoomsPerUser = Math.max(0, c.getInt("group-chat.max-rooms-per-user", 20));
@@ -403,6 +405,11 @@ public final class BukkitConfigValuesLoader {
         v.authCodeCooldownSeconds = Math.max(0, c.getInt("auth.link-code-cooldown-seconds", 3));
         v.authCodeMaxPerMinute = Math.max(0, c.getInt("auth.link-code-max-per-minute", 10));
         v.passwordLogin = c.getBoolean("auth.password-login", true);
+        v.onlineRegistrationEnabled = c.getBoolean("auth.online-registration", false);
+        v.webLoginWithoutPrefix = c.getBoolean("auth.web-login-without-prefix", false);
+        v.registrationPasswordMinLength = Math.max(8, Math.min(128, c.getInt("auth.registration-password-min-length", 12)));
+        v.registrationPasswordMaxLength = Math.max(v.registrationPasswordMinLength,
+                Math.min(256, c.getInt("auth.registration-password-max-length", 128)));
         v.rememberSessionDays = c.getInt("auth.remember-session-days", 30);
         v.autoAdminFromPermission = c.getBoolean("auth.auto-admin-from-permission", true);
         v.adminPermission = c.getString("auth.admin-permission", "kwc.admin");
@@ -578,6 +585,11 @@ public final class BukkitConfigValuesLoader {
         v.pinnedEnabled = c.getBoolean("pinned.enabled", true);
         v.pinnedMaxPins = Math.max(0, c.getInt("pinned.max-pins", 20));
         v.pinnedShowToLoggedOut = c.getBoolean("pinned.show-to-logged-out", true);
+        // MESSAGE (legacy default), TITLE, BOTH, NONE; normalize invalid values safely.
+        String pinnedCountDisplay = c.getString("pinned.count-display", "MESSAGE");
+        pinnedCountDisplay = pinnedCountDisplay == null ? "MESSAGE" : pinnedCountDisplay.trim().toUpperCase(java.util.Locale.ROOT);
+        v.pinnedCountDisplay = (pinnedCountDisplay.equals("TITLE") || pinnedCountDisplay.equals("BOTH") || pinnedCountDisplay.equals("NONE"))
+                ? pinnedCountDisplay : "MESSAGE";
         v.pinnedPreserveUploads = c.getBoolean("pinned.preserve-uploads", true);
 
         v.commandsEnabled = c.getBoolean("commands.enabled", false);

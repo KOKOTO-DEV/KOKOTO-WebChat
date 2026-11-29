@@ -322,6 +322,49 @@ web:
     optionCaptchaMathNormal: '標準'
     optionCaptchaMathHard: '難しい'
     setting:
+      pinned-count-display: 'ピン留め件数の表示'
+      pinned-show-to-logged-out: '未ログインでもピン留めを表示'
+      direct-message-show-retention-indicator: 'DM保存期間バッジ'
+      group-chat-show-retention-indicator: 'グループ保存期間バッジ'
+      direct-message-confirm-delete: 'DM削除時に確認'
+      group-chat-confirm-leave: 'グループ退出時に確認'
+      group-chat-confirm-delete: 'グループメッセージ削除時に確認'
+      ui-image-preview-enabled: '画像プレビュー'
+      ui-image-preview-max-per-message: 'メッセージごとのプレビュー上限'
+      ui-image-preview-max-height: '画像プレビューの最大高さ(px)'
+      preview-youtube-embed-enabled: 'YouTube埋め込みプレビュー'
+      preview-youtube-click-to-load: 'YouTubeをクリック時に読み込む'
+      preview-media-click-to-load: '外部メディアをクリック時に読み込む'
+      preview-social-embeds-enabled: 'SNS埋め込み'
+      preview-social-embeds-click-to-load: 'SNSをクリック時に読み込む'
+      preview-social-embeds-tiktok-enabled: 'TikTok埋め込み'
+      preview-social-embeds-x-enabled: 'X/Twitter埋め込み'
+      emoji-show-button: '絵文字ボタンを表示'
+      emoji-favorites-enabled: '絵文字のお気に入り'
+      emoji-render-size-px: 'メッセージ内の絵文字サイズ(px)'
+      emoji-picker-size-px: '絵文字ピッカーのサイズ(px)'
+      upload-clipboard-upload-enabled: 'クリップボード画像の貼り付け'
+      upload-clipboard-upload-send-mode: 'クリップボード画像の動作'
+      search-enabled: 'チャット検索'
+      search-result-limit: '検索結果の上限'
+      auth-online-registration: 'Web専用アカウント登録を許可'
+      auth-web-login-without-prefix: 'web: プレフィックスなしのログイン'
+      auth-registration-password-min-length: '登録パスワードの最小文字数'
+      auth-registration-password-max-length: '登録パスワードの最大文字数'
+      announcements-broadcast-to-web-chat: 'お知らせをWebチャットへ送信'
+      announcements-minecraft-join-enabled: 'プレイヤー参加'
+      announcements-minecraft-quit-enabled: 'プレイヤー退出'
+      announcements-first-join-enabled: '初回参加'
+      announcements-death-enabled: 'プレイヤー死亡'
+      announcements-advancement-enabled: '進捗達成'
+      announcements-server-start-enabled: 'サーバー起動'
+      announcements-server-stop-enabled: 'サーバー停止'
+      announcements-world-change-enabled: 'ワールド移動'
+      announcements-gamemode-change-enabled: 'ゲームモード変更'
+      announcements-level-change-enabled: 'レベル変更'
+      announcements-bed-enter-enabled: '就寝'
+      announcements-web-login-enabled: 'Webログイン'
+      announcements-web-logout-enabled: 'Webログアウト'
       guest-enabled: 'ゲストアクセス'
       guest-allow-custom-name: 'ゲスト名の変更'
       guest-cooldown-seconds: 'ゲスト送信間隔（秒）'
@@ -394,6 +437,15 @@ web:
     capabilityUserRestrictions: 'ユーザーのチャット/アップロードを禁止'
     capabilityProfileAvatarDelete: 'ユーザーのプロフィール画像を削除'
     onlinePermissionMissing: 'このモデレーターにはオンラインユーザー表示権限がありません。'
+    optionPinnedMessage: 'メッセージバー'
+    optionPinnedTitle: 'ダイアログのタイトル'
+    optionPinnedBoth: '両方'
+    optionPinnedNone: '非表示'
+    optionClipboardInsert: '入力欄に挿入'
+    optionClipboardSend: 'すぐに送信'
+    settingsGroupChatDisplay: 'チャット表示と確認'
+    settingsGroupMedia: 'メディア・絵文字・検索'
+    settingsGroupAnnouncements: 'サーバー通知'
     settingsGroupGuestCaptcha: 'ゲスト / CAPTCHA'
     settingsGroupAuthSessions: '認証 / セッション'
     settingsGroupProfiles: 'ユーザープロファイル'
@@ -495,7 +547,21 @@ web:
     renameEmoji: 新しい絵文字名
     androidPhotoPickerEmojiName: "Android の写真選択画面から元のファイル名を取得できませんでした。使用する絵文字名を入力してください。画像の拡張子は自動的に保持されます。"
     renameEmojiPack: 新しいフォルダー名
+  registration:
+    passwordRange: "パスワード（{min}～{max}文字）"
+    invalidRange: "ユーザー名は英数字とアンダースコアの3～16文字、パスワードは{min}～{max}文字にしてください。"
+    tab: "新規登録"
+    description: "Minecraftアカウントなしでチャット専用アカウントを作成します。"
+    username: "ユーザー名（英数字・_、3～16文字）"
+    password: "パスワード（12文字以上）"
+    confirm: "パスワードの確認"
+    submit: "Webアカウントを作成"
+    invalid: "ユーザー名は英数字と_のみで3～16文字、パスワードは12～128文字で入力してください。"
+    mismatch: "パスワードが一致しません。"
+    failed: "登録失敗: {error}"
   login:
+    webPrefixRequired: "Web 専用アカウントのログインには ID の前に web: を付けてください。"
+    webPrefixOptional: "Web 専用アカウントは web: を省略できます。同名の Minecraft/ローカルアカウントがある場合は web: を付けてください。"
     title: KOKOTO WebChat ログイン
     tabLogin: ログイン
     tabLink: 連携
@@ -676,6 +742,7 @@ web:
     note: 'この設定ウィンドウはタイトルをドラッグして移動できます。'
     noteDrag: この設定ウィンドウはタイトルをドラッグして移動できます。
   presence:
+    profileImageDefault: "デフォルトアバター"
     profileTitle: 'ユーザープロファイル'
     game: 'ゲーム'
     web: 'Web'
@@ -801,6 +868,8 @@ web:
     player_not_found: プレイヤーが見つかりません
     remote_server_unavailable: 対象サーバーに接続できません
     self_message: 自分自身には送信できません
+  retention:
+    timeExempt: '保存期間による自動削除の対象外（メッセージ数の上限は引き続き適用される場合があります）'
   dm:
     open: 'DMを開く'
     title: メッセージ

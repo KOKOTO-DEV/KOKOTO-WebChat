@@ -94,8 +94,11 @@ pinned:
   enabled: true
   max-pins: 20
   show-to-logged-out: true
+  count-display: MESSAGE
   preserve-uploads: true
 ```
+
+`pinned.count-display` 可设为 `MESSAGE`（默认：栏内剩余数量）、`TITLE`（窗口标题旁显示总数量）、`BOTH` 或 `NONE`。适用于公开聊天和群聊。
 
 置顶消息独立于普通历史。引用的上传文件可避免被清理。管理按钮需要在管理面板临时开启。公共聊天和群组聊天中的 **置顶者** 会与普通用户名称一样遵循显示名 / 实际账号名切换。对于没有结构化置顶者信息的旧公共置顶记录，会继续使用已保存的名称作为 fallback。
 

@@ -104,8 +104,11 @@ pinned:
   enabled: true
   max-pins: 20
   show-to-logged-out: true
+  count-display: MESSAGE
   preserve-uploads: true
 ```
+
+`pinned.count-display`는 `MESSAGE`(기본값: 고정 바에 "외 N건"), `TITLE`(고정 메시지 창 제목 옆에 전체 건수), `BOTH`(둘 다), `NONE`(미표시)을 지원합니다. 제목의 숫자는 전체 건수, 고정 바의 숫자는 현재 표시 중인 한 건을 제외한 건수입니다. 공개 채팅과 그룹채팅에 적용되며, DM에는 고정 메시지 기능이 없습니다.
 
 - 고정 메시지는 일반 기록과 별도로 저장됩니다.
 - 상단의 축약 바에서 열 수 있습니다.

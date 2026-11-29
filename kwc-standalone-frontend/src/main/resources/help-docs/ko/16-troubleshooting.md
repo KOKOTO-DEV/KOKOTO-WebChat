@@ -115,6 +115,10 @@
 - 모바일 키보드 문제는 최하단 여부와 창 수동 리사이즈 여부를 기록하세요.
 - 브라우저 한정 문제는 깨끗한 프로필로 재현해보세요.
 
+## 빌드 대기와 진단 로그
+
+Forge가 `listLibraries`에서 멈춘 것처럼 보이면 `.build-cache/build-logs/`의 실행별 로그를 확인하세요. 이 MCP 단계는 라이브러리를 해석·다운로드하므로 마지막 단계명만으로 특정 실패 원인을 확정할 수 없습니다. Windows Gradle 실행은 기본 무출력 1,200초·전체 7,200초 제한이며 상태 표시 문구는 제한 시간을 연장하지 않습니다. `KWC_BUILD_IDLE_TIMEOUT_SECONDS`, `KWC_BUILD_TIMEOUT_SECONDS`로 조정할 수 있습니다(0은 해당 제한 해제). 프로젝트·캐시·임시 폴더가 있는 드라이브의 여유 공간도 확인하세요. 기본 사전 검사 기준 3 GiB는 48종 전체 빌드에 충분한 공간을 보장하지 않습니다. `kwc-platform-forge\build-target.bat 1.20.2 --fast`로 문제 타깃을 먼저 재현하고, 배포 전에는 전체 clean 빌드를 수행하세요.
+
 ---
 
 ← [업데이트 및 마이그레이션](15-upgrades-migration.md) · [문서 홈](README.md) · [참조](17-reference.md) →

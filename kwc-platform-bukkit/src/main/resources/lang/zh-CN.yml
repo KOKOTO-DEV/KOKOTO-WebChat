@@ -322,6 +322,49 @@ web:
     optionCaptchaMathNormal: '普通'
     optionCaptchaMathHard: '困难'
     setting:
+      pinned-count-display: '置顶消息数量显示'
+      pinned-show-to-logged-out: '向未登录用户显示置顶消息'
+      direct-message-show-retention-indicator: '私信保留期限标记'
+      group-chat-show-retention-indicator: '群聊保留期限标记'
+      direct-message-confirm-delete: '删除私信时确认'
+      group-chat-confirm-leave: '退出群聊时确认'
+      group-chat-confirm-delete: '删除群消息时确认'
+      ui-image-preview-enabled: '图片预览'
+      ui-image-preview-max-per-message: '每条消息预览数量上限'
+      ui-image-preview-max-height: '图片预览最大高度(px)'
+      preview-youtube-embed-enabled: 'YouTube 嵌入预览'
+      preview-youtube-click-to-load: '点击后加载 YouTube'
+      preview-media-click-to-load: '点击后加载外部媒体'
+      preview-social-embeds-enabled: '社交媒体嵌入'
+      preview-social-embeds-click-to-load: '点击后加载社交嵌入'
+      preview-social-embeds-tiktok-enabled: 'TikTok 嵌入'
+      preview-social-embeds-x-enabled: 'X/Twitter 嵌入'
+      emoji-show-button: '显示表情按钮'
+      emoji-favorites-enabled: '表情收藏'
+      emoji-render-size-px: '消息中表情大小(px)'
+      emoji-picker-size-px: '表情选择器大小(px)'
+      upload-clipboard-upload-enabled: '粘贴剪贴板图片'
+      upload-clipboard-upload-send-mode: '剪贴板图片处理方式'
+      search-enabled: '聊天搜索'
+      search-result-limit: '搜索结果数量上限'
+      auth-online-registration: '允许纯网页账号注册'
+      auth-web-login-without-prefix: '不带 web: 前缀登录'
+      auth-registration-password-min-length: '注册密码最短长度'
+      auth-registration-password-max-length: '注册密码最长长度'
+      announcements-broadcast-to-web-chat: '将公告推送到网页聊天'
+      announcements-minecraft-join-enabled: '玩家进入'
+      announcements-minecraft-quit-enabled: '玩家离开'
+      announcements-first-join-enabled: '首次进入'
+      announcements-death-enabled: '玩家死亡'
+      announcements-advancement-enabled: '获得进度'
+      announcements-server-start-enabled: '服务器启动'
+      announcements-server-stop-enabled: '服务器停止'
+      announcements-world-change-enabled: '切换世界'
+      announcements-gamemode-change-enabled: '游戏模式变更'
+      announcements-level-change-enabled: '等级变化'
+      announcements-bed-enter-enabled: '上床'
+      announcements-web-login-enabled: '网页登录'
+      announcements-web-logout-enabled: '网页登出'
       guest-enabled: '访客访问'
       guest-allow-custom-name: '访客自定义名称'
       guest-cooldown-seconds: '访客发送间隔（秒）'
@@ -394,6 +437,15 @@ web:
     capabilityUserRestrictions: '设置用户聊天/上传限制'
     capabilityProfileAvatarDelete: '删除用户个人资料图片'
     onlinePermissionMissing: '该版主未被授予查看在线用户的权限。'
+    optionPinnedMessage: '消息栏'
+    optionPinnedTitle: '弹窗标题'
+    optionPinnedBoth: '两处都显示'
+    optionPinnedNone: '不显示'
+    optionClipboardInsert: '插入输入框'
+    optionClipboardSend: '立即发送'
+    settingsGroupChatDisplay: '聊天显示与确认'
+    settingsGroupMedia: '媒体、表情与搜索'
+    settingsGroupAnnouncements: '服务器公告'
     settingsGroupGuestCaptcha: '访客 / CAPTCHA'
     settingsGroupAuthSessions: '认证 / 会话'
     settingsGroupProfiles: '用户配置文件'
@@ -495,7 +547,21 @@ web:
     renameEmoji: 新表情名称
     androidPhotoPickerEmojiName: "Android 照片选择器未提供原始文件名。请输入要使用的表情名称；图片扩展名会自动保留。"
     renameEmojiPack: 新文件夹名称
+  registration:
+    passwordRange: "密码（{min}～{max} 个字符）"
+    invalidRange: "用户名须为 3～16 位字母、数字或下划线，密码长度须为 {min}～{max} 位。"
+    tab: "注册"
+    description: "创建不依赖 Minecraft 的聊天专用账号。"
+    username: "用户名（字母、数字、下划线，3～16位）"
+    password: "密码（至少12字符）"
+    confirm: "确认密码"
+    submit: "创建网页账号"
+    invalid: "用户名只能包含字母、数字和下划线（3～16位），密码需要12～128位。"
+    mismatch: "两次密码不一致。"
+    failed: "注册失败: {error}"
   login:
+    webPrefixRequired: "仅 Web 账号登录时，请在用户名之前加上 web:。"
+    webPrefixOptional: "Web 账号登录可省略 web:；如果存在同名的 Minecraft/本地账号，请加上 web:。"
     title: KOKOTO WebChat 登录
     tabLogin: 登录
     tabLink: 绑定
@@ -676,6 +742,7 @@ web:
     note: '此设置窗口可通过拖动标题移动。'
     noteDrag: 此设置窗口可通过拖动标题移动。
   presence:
+    profileImageDefault: "默认头像"
     profileTitle: '用户资料'
     game: '游戏'
     web: 'Web'
@@ -801,6 +868,8 @@ web:
     player_not_found: 找不到玩家
     remote_server_unavailable: 无法连接到目标服务器
     self_message: 不能给自己发送私信
+  retention:
+    timeExempt: '不按保留天数自动删除（消息数量上限仍可能生效）'
   dm:
     open: '打开私信'
     title: 消息

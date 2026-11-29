@@ -21,8 +21,8 @@ const runtimeFiles = [
   'kwc-platform-bukkit/src/main/resources/lang/zh-CN.yml',
   'kwc-platform-bukkit/src/main/resources/config.yml',
   'kwc-platform-bukkit/src/main/resources/config-baselines/config-5.3.0.yml',
-  'distribution/config-reference-5.3.0.yml',
-  'distribution/config-setting-semantics-5.3.0.tsv',
+  'distribution/config-reference-5.4.0.yml',
+  'distribution/config-setting-semantics-5.4.0.tsv',
   'inner.js',
   'kwc-standalone-frontend/src/main/resources/standalone/chat.js'
 ];

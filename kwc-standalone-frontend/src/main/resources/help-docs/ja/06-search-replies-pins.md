@@ -94,8 +94,11 @@ pinned:
   enabled: true
   max-pins: 20
   show-to-logged-out: true
+  count-display: MESSAGE
   preserve-uploads: true
 ```
+
+`pinned.count-display` は `MESSAGE`（既定：バーに残り件数）、`TITLE`（ダイアログのタイトル横に総件数）、`BOTH`、`NONE` を指定できます。公開チャットとグループチャットに適用されます。
 
 通常履歴とは別に保存され、top bar から開きます。参照 upload は cleanup から保護できます。公開チャットとグループチャットの **ピン留めしたユーザー** 表示は、通常のユーザー名と同じ表示名 / 実アカウント名モードに従います。構造化されたピン留めユーザー情報を持たない旧公開ピンは、保存済みラベルを fallback として使用します。
 

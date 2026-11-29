@@ -123,6 +123,10 @@ Reaction mutations are authorized by the message authority/origin. Custom emoji 
 - Missing emoji: check catalog/permissions/file limits/public URL.
 - Raw token in game: check game-side emoji integration.
 
+Replacing an emoji under the same name: administrator deletion removes the source file and its PNG sidecar. Image URLs include a content revision, so a different image receives a new URL even when its name and file size are unchanged. Open chat/reaction images update with the catalog. After installing this fix, reload the page. Files replaced directly outside the admin UI still require a server reload/restart to refresh the catalog.
+
+Large emoji folders use a fixed scroll-height canvas so updating visible rows does not shift the mobile scroll position.
+
 ---
 
 ← [Profiles, Presence & Blocking](07-profiles-presence-blocking.md) · [Documentation home](README.md) · [File Uploads & Media](09-file-uploads.md) →

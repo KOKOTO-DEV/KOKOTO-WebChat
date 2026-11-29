@@ -26,8 +26,15 @@
     state.chatViewRestoreInProgress = true;
     makeRoot();
     installAutomaticModalDragging();
-    restoreCachedEmojiCatalog();
-    await loadEmojis();
+    if (restoreCachedEmojiCatalog()) {
+      updateEmojiButton();
+      updateDirectMessageComposeControls();
+      updateGroupChatComposeControls();
+    }
+    // Emoji catalogs can contain thousands of entries. Never gate authentication,
+    // history, or SSE startup on this independent, retryable request. Cached emoji
+    // tokens render immediately and loaded entries refresh existing chat surfaces.
+    loadEmojis({retryOnFailure: true, reason: "startup"}).catch(() => {});
     installTimeDisplayDelegation();
     updateFrameSize();
     updateGuestVisibility();

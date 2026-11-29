@@ -23,6 +23,8 @@
 각 방의 방 설정에는 **멤버 입장/퇴장 알림 표시** 옵션이 있습니다. 켜면 실제 멤버십 변화가 `member_join` / `member_leave` 이벤트로 저장되어 그룹 기록과 온라인 멤버의 게임 알림에 표시됩니다. 직접 참가하거나 초대를 수락하면 입장 이벤트가, 직접 나가기·강퇴·차단으로 멤버십이 제거되면 퇴장 이벤트가 생성됩니다. **그룹채팅 창을 닫거나 다른 방으로 이동하거나 방을 숨기는 것은 퇴장이 아니며 퇴장 이벤트를 만들지 않습니다.** 멤버십 이벤트는 안내용이며 Reply 대상으로 선택할 수 없습니다.
 
 
+그룹방 목록과 방 제목에 작은 보관 기간 배지가 표시됩니다. `30`은 기간 기준 30일, `∞`는 기한 없음, `30 −`는 **기간 기준 자동 삭제 예외**입니다. 마우스를 올리거나 모바일에서 누르면 자세한 설명을 볼 수 있습니다. 메시지 개수 제한은 별도로 적용될 수 있습니다. `group-chat.show-retention-indicator: false`는 표시만 숨기고 보관 정책은 변경하지 않습니다.
+
 ```yaml
 group-chat:
   enabled: true
@@ -30,6 +32,7 @@ group-chat:
   allow-public-rooms: true
   allow-room-passwords: true
   retention-days: 30
+  show-retention-indicator: true
   max-messages-per-room: 1000
   max-message-length: 500
   max-rooms-per-user: 20

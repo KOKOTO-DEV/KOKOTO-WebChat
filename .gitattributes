@@ -1,2 +1,10 @@
-inner.js linguist-generated=true
+* text=auto
 *.bat text eol=crlf
+*.sh text eol=lf
+gradlew text eol=lf
+*.png binary
+*.gif binary
+*.webp binary
+inner.js linguist-generated=true
+kwc-*/src/main/resources/**/chat.js linguist-generated=true
+kwc-standalone-frontend/src/main/resources/help-docs/** linguist-generated=true

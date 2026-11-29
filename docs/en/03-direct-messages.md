@@ -21,11 +21,14 @@ On the Web, selecting Reply on a DM stores a real relationship to the original m
 
 DM is disabled by default.
 
+A small retention badge appears beside each DM and in the open conversation header. `30` means a 30-day age limit, `∞` means no age limit, and `30 −` means this conversation is exempt from **time-based** cleanup. Hover or tap for details; a message-count cap may still apply. The administrator can disable the display with `direct-message.show-retention-indicator: false`; this affects only the UI, not deletion policy.
+
 ```yaml
 direct-message:
   enabled: true
   storage: "auto"
   retention-days: 0
+  show-retention-indicator: true
   max-messages-per-thread: 0
   max-message-length: 500
   allow-web-send: true
@@ -98,6 +101,11 @@ A DM thread is account/UUID based, not display-name based. Read positions, reply
 
 - Missing thread: check target identity, blocking, retention and Relay reachability.
 - Mobile composing follows newest messages only when the user is still at the bottom.
+
+
+## Administrator-controlled display settings
+
+DM/group retention badges, message deletion and group-leave confirmations, image previews and emoji sizes are controlled in **Admin → Settings** for the whole server. These controls are not individual account preferences; previously saved account overrides are ignored. Personal theme, font and notification preferences remain available.
 
 ---
 

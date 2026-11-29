@@ -40,8 +40,8 @@ $downloaded = $false
 foreach ($source in $sources) {
     try {
         Write-Host "$label Downloading $($source.Zip)"
-        Invoke-WebRequest -UseBasicParsing -Uri $source.Zip -OutFile $zip
-        Invoke-WebRequest -UseBasicParsing -Uri $source.Sha -OutFile $shaFile
+        Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri $source.Zip -OutFile $zip
+        Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Uri $source.Sha -OutFile $shaFile
         $downloaded = $true
         break
     } catch {

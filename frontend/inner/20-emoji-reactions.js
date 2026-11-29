@@ -261,7 +261,7 @@
     // an image is still being fetched/decoded, which is exactly the token -> icon
     // delay seen with registered emojis. The fixed box + aria-label preserves
     // layout/accessibility without leaking the transport token onto the screen.
-    return `<img class="kwc-custom-emoji" src="${esc(item.url)}" alt="" role="img" title="${esc(title)}" aria-label="${esc(title)}" data-emoji-title="${esc(title)}" loading="eager" decoding="async" draggable="false" width="${size}" height="${size}" style="width:${size}px;height:${size}px;">`;
+    return `<img class="kwc-custom-emoji" data-kwc-emoji-id="${esc(item.id)}" src="${esc(item.url)}" alt="" role="img" title="${esc(title)}" aria-label="${esc(title)}" data-emoji-title="${esc(title)}" loading="eager" decoding="async" draggable="false" width="${size}" height="${size}" style="width:${size}px;height:${size}px;">`;
   }
 
   function customEmojiRetryUrl(rawUrl, attempt) {
@@ -285,12 +285,22 @@
     root.querySelectorAll("img.kwc-custom-emoji").forEach(img => {
       if (!img || img.dataset.kwcEmojiRecoveryInstalled === "1") return;
       img.dataset.kwcEmojiRecoveryInstalled = "1";
-      const originalSrc = String(img.getAttribute("src") || "").trim();
+      let originalSrc = String(img.getAttribute("src") || "").trim();
       if (!originalSrc) return;
       let attempts = 0;
       let retryTimer = null;
       let retryScheduled = false;
       const retryDelays = [120, 420, 1200, 3000];
+      img.dataset.kwcEmojiSource = originalSrc;
+      img._kwcEmojiSetSource = next => {
+        if (retryTimer) clearTimeout(retryTimer);
+        retryTimer = null;
+        retryScheduled = false;
+        attempts = 0;
+        originalSrc = next;
+        img.dataset.kwcEmojiSource = next;
+        img.setAttribute("src", next);
+      };
 
       const retry = () => {
         if (retryScheduled || attempts >= retryDelays.length || !img.isConnected) return;
@@ -303,12 +313,13 @@
           if (!img.isConnected || attempts >= retryDelays.length) return;
           attempts = nextAttempt;
           const retrySrc = customEmojiRetryUrl(originalSrc, attempts);
+          const sourceAtRetry = originalSrc;
           // Clearing first forces a new element-level request. Every retry gets a
           // cache-buster, preventing a transient refresh-time failure from being
           // reused by the browser or an intermediate map/reverse-proxy cache.
           img.removeAttribute("src");
           requestAnimationFrame(() => {
-            if (img.isConnected) img.setAttribute("src", retrySrc);
+            if (img.isConnected && originalSrc === sourceAtRetry) img.setAttribute("src", retrySrc);
           });
         }, delay);
       };
@@ -602,6 +613,12 @@
     if (!scroll) return null;
     const maxTop = Math.max(0, Number(scroll.scrollHeight || 0) - Number(scroll.clientHeight || 0));
     const current = Number(scroll.scrollTop || 0);
+    if (scroll._kwcEmojiVirtual && scroll._kwcEmojiVirtual.step > 0) {
+      const step = scroll._kwcEmojiVirtual.step;
+      const next = direction > 0 ? (Math.floor((current + 2) / step) + 1) * step
+        : (Math.ceil((current - 2) / step) - 1) * step;
+      return Math.max(0, Math.min(maxTop, Math.round(next)));
+    }
     const rows = emojiPanelRowScrollTargets(panel).filter(v => v <= maxTop + 2);
     if (!rows.length) {
       const row = emojiGridRowStepPx(panel);
@@ -877,7 +894,7 @@
       const item = customEmojiByToken(token);
       if (item && item.url) {
         const label = customEmojiTooltipText(item);
-        return `<img class="kwc-reaction-emoji" src="${esc(item.url)}" alt="" role="img" aria-label="${esc(label)}" loading="eager" decoding="async" draggable="false">`;
+        return `<img class="kwc-reaction-emoji" data-kwc-emoji-id="${esc(item.id)}" src="${esc(item.url)}" alt="" role="img" aria-label="${esc(label)}" loading="eager" decoding="async" draggable="false">`;
       }
     }
     return esc(raw);

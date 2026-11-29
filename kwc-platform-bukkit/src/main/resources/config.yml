@@ -2,17 +2,17 @@
 # Core
 # =============================================================================
 
-# KOKOTO WebChat 5.3.3 configuration
+# KOKOTO WebChat 5.4.0 configuration
 # KWC config-comment-language: en-US
 
 
 # Config schema version. KWC migrates older versions while preserving configured values where possible.
 # A <version>_auto_migration marker keeps same-version template updates active until the file is finalized.
 # Changing ui.language may rebuild comments/layout in that language without changing parsed setting values.
-config-version: "5.3.0"
+config-version: "5.4.0"
 
 # Current KOKOTO WebChat release. Informational only; KWC keeps this synchronized automatically.
-release-version: "5.3.3"
+release-version: "5.4.0"
 
 # Master switch. false keeps /kchat reload available without starting web/chat services.
 # New generated configs default to false so settings can be reviewed before exposure.
@@ -362,6 +362,7 @@ chat:
 # Use normal ASCII spaces only for indentation.
 # In Minecraft output, real CR/LF input still follows the existing single-line flattening rules.
 # Only newline/blank-line breaks created by these configured tokens are preserved as game line breaks.
+# Message control aliases (:newline:, :blankline:, :tab:) are independent of emoji.message-token-limit.
 message-tokens:
   enabled: true
   # 0 = unlimited. Limits only successful message-token replacements, not emoji tokens.
@@ -515,6 +516,8 @@ pinned:
   # Show pinned messages to visitors who are not logged in.
   # false = pinned messages are only returned/displayed after web login.
   show-to-logged-out: true
+  # Count display: MESSAGE = existing "and N more" on bar; TITLE = total next to modal title; BOTH = both; NONE = neither.
+  count-display: MESSAGE
   # Keep uploaded files / external cached media referenced by pinned messages
   # even when normal upload/cache retention cleanup runs.
   preserve-uploads: true
@@ -537,6 +540,8 @@ direct-message:
   # 0 = no time limit. A positive value is shown next to the DM window title and
   # physically removes old DM messages after that many days.
   retention-days: 0
+  # Show a small retention badge on each DM conversation. False hides all DM retention badges.
+  show-retention-indicator: true
 
   # 0 = unlimited by count. When set, only the newest N messages are kept per 1:1 thread.
   max-messages-per-thread: 0
@@ -603,6 +608,8 @@ group-chat:
   # 0 = no time limit. A positive value is shown next to the group chat title and
   # physically removes old group messages after that many days.
   retention-days: 30
+  # Show a small retention badge on each group room. False hides all group retention badges.
+  show-retention-indicator: true
   # 0 = unlimited by count. When set, only the newest N messages are kept per room.
   max-messages-per-room: 1000
   # 0 = unlimited. Recommended: 300-1000.
@@ -762,6 +769,15 @@ auth:
   link-code-max-per-minute: 10
   # Allow linked users to sign in with their configured web password.
   password-login: true
+  # KWC 5.4.0: Allow independent web-only signups (default off; enable only behind HTTPS).
+  online-registration: false
+  # Allow web-only users to omit "web:" on login when their name does not conflict
+  # with a Minecraft/local account. Explicit web:<name> always works.
+  web-login-without-prefix: false
+  # New web-only registrations; min 8..128, max min..256; default 12..128.
+  # Existing accounts continue to log in regardless of subsequent policy changes.
+  registration-password-min-length: 12
+  registration-password-max-length: 128
   # USER/MODERATOR session lifetime in days. <= 0 means no expiry time.
   remember-session-days: 30
   # Promote linked users to ADMIN when the platform permission below is granted.
@@ -982,7 +998,8 @@ ui:
   # Fallback language used when a translation key is missing. Supported values: en-US, ko-KR, ja-JP, zh-CN.
   language-fallback: "en-US"
   # Time zone used for chat timestamps. Supported values: local, UTC, or an IANA time zone such as Asia/Seoul.
-  # local = browser/device time zone. Invalid values fall back to local in the web UI.
+  # local = browser/device time zone for web UI; Minecraft event messages use the server JVM time zone.
+  # Event end times in game use this IANA zone or UTC when explicitly configured.
   time-zone: "local"
   # Default theme. Supported values: system, dark, light, high-contrast.
   # When sync-bluemap-theme is true, the embedded BlueMap addon can follow BlueMap's current theme.

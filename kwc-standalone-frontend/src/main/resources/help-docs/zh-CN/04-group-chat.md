@@ -20,6 +20,8 @@ Web 端的群聊 Reply 同样作为 metadata 保存。只有目标属于同一�
 
 每个房间的设置中都有 **显示成员加入/退出通知** 选项。启用后，实际成员关系变化会保存为 `member_join` / `member_leave` 事件，并显示在群聊历史以及在线成员的游戏通知中。主动加入或接受邀请会生成加入事件；主动离开、被踢出或被封禁导致成员关系移除时会生成退出事件。**关闭群聊窗口、切换房间或隐藏房间都不等于退出，不会生成退出事件。** 成员事件仅用于提示，不能作为 Reply 目标。
 
+群聊房间列表和标题会显示小型保留期徽章。`30` 表示 30 天，`∞` 表示无时间限制，`30 −` 表示**不按天数自动删除**。悬停或点击可查看说明；消息数量上限仍可能生效。设置 `group-chat.show-retention-indicator: false` 仅隐藏徽章。
+
 ```yaml
 group-chat:
   enabled: true
@@ -27,6 +29,7 @@ group-chat:
   allow-public-rooms: true
   allow-room-passwords: true
   retention-days: 30
+  show-retention-indicator: true
   max-messages-per-room: 1000
   max-message-length: 500
   max-rooms-per-user: 20

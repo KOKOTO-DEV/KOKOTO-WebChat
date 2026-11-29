@@ -35,6 +35,9 @@ public final class BuiltinLanguageRevision {
         if (isKnownReactionLegacyVariant(lang, key, current)) return true;
         if (isKnownArchiveLegacyVariant(lang, key, current)) return true;
         if (isKnownCommandLegacyVariant(lang, key, current)) return true;
+        // 5.4.0 CP4a-CP4g shipped several built-in registration notices.
+        // Upgrade only unchanged built-in wording; operator translations stay intact.
+        if ("registration.description".equals(key)) return isKnownRegistrationLegacyVariant(lang, current);
         if (!"preferences.note".equals(key)) return false;
         return switch (lang) {
             case "ko-KR" -> current.contains("이 설정은 이 브라우저에만 저장됩니다.");
@@ -43,6 +46,19 @@ public final class BuiltinLanguageRevision {
             case "zh-CN" -> current.contains("此设置仅保存在此浏览器中。");
             default -> current.contains("These settings are stored only in this browser.")
                     || current.contains("This setting is stored only in this browser.");
+        };
+    }
+
+    private static boolean isKnownRegistrationLegacyVariant(String lang, String current) {
+        return switch (lang) {
+            case "ko-KR" -> current.equals("마인크래프트 계정 없이 채팅 전용 계정을 만듭니다. 비밀번호 복구 기능은 아직 없습니다.")
+                    || current.equals("마인크래프트 계정 없이 채팅 전용 계정을 만듭니다. 비밀번호를 잊어버린 경우 서버 관리자에게 재설정을 요청하세요.");
+            case "ja-JP" -> current.equals("Minecraftアカウントなしでチャット専用アカウントを作成します。パスワードの復旧機能はまだありません。")
+                    || current.equals("Minecraftアカウントなしでチャット専用アカウントを作成します。パスワードを忘れた場合は、サーバー管理者に再設定を依頼してください。");
+            case "zh-CN" -> current.equals("创建不依赖 Minecraft 的聊天专用账号。暂不支持密码找回。")
+                    || current.equals("创建不依赖 Minecraft 的聊天专用账号。如忘记密码，请联系服务器管理员重置密码。");
+            default -> current.equals("Create a web-only account without Minecraft. Password recovery is not yet available.")
+                    || current.equals("Create a web-only chat account without Minecraft. If you forget your password, ask the server administrator to reset it.");
         };
     }
 
@@ -109,6 +125,7 @@ public final class BuiltinLanguageRevision {
     private static Map<String, Map<String,String>> previousValues() {
         LinkedHashMap<String, Map<String,String>> all = new LinkedHashMap<>();
         all.put("en-US", values(
+                "registration.description", "Create a web-only account without Minecraft. Password recovery is not yet available.",
                 "alert.confirmDelete", "Hide this message?",
                 "button.clearHistory", "Clear web history",
                 "preferences.showTypingIndicator", "Show typing indicators",
@@ -132,6 +149,7 @@ public final class BuiltinLanguageRevision {
                 "link.statusWaiting", "Waiting for /kchat auth {code} in game..."
         ));
         all.put("ko-KR", values(
+                "registration.description", "마인크래프트 계정 없이 채팅 전용 계정을 만듭니다. 비밀번호 복구 기능은 아직 없습니다.",
                 "game.deletedNotice", "This event has been deleted and can no longer be opened.",
                 "game.deleted", "Deleted event",
                 "game.type.firstcome", "First come",
@@ -179,6 +197,7 @@ public final class BuiltinLanguageRevision {
                 "admin.reactionResetConfirm", "리엑션 아이콘 목록을 기본값으로 초기화할까요?"
         ));
         all.put("ja-JP", values(
+                "registration.description", "Minecraftアカウントなしでチャット専用アカウントを作成します。パスワードの復旧機能はまだありません。",
                 "game.deletedNotice", "This event has been deleted and can no longer be opened.",
                 "game.deleted", "Deleted event",
                 "game.type.firstcome", "First come",
@@ -226,6 +245,7 @@ public final class BuiltinLanguageRevision {
                 "admin.reactionResetConfirm", "リアクションアイコン一覧を初期値に戻しますか？"
         ));
         all.put("zh-CN", values(
+                "registration.description", "创建不依赖 Minecraft 的聊天专用账号。暂不支持密码找回。",
                 "game.deletedNotice", "This event has been deleted and can no longer be opened.",
                 "game.deleted", "Deleted event",
                 "game.type.firstcome", "First come",

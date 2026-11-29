@@ -117,6 +117,10 @@
 - 移动端键盘问题请记录是否在最底部以及窗口是否手动调整过大小。
 - 仅浏览器问题请使用干净配置复测。
 
+## 构建等待与诊断日志
+
+如果 Forge 看似停在 `listLibraries`，请查看 `.build-cache/build-logs/` 中每次执行的日志。此 MCP 步骤会解析和下载依赖，仅凭最后一个步骤名称不能确定失败原因。Windows Gradle 默认限制为无输出 1,200 秒、总运行 7,200 秒，状态提示不会延长限制。可用 `KWC_BUILD_IDLE_TIMEOUT_SECONDS` 和 `KWC_BUILD_TIMEOUT_SECONDS` 调整（0 表示关闭相应限制）。请检查项目、缓存和临时目录所在磁盘的剩余空间。默认预检查下限 3 GiB 不代表足以完成全部 48 个构建。先用 `kwc-platform-forge\build-target.bat 1.20.2 --fast` 检查问题目标，发布前再执行所有目标的 clean 构建。
+
 ---
 
 ← [升级与迁移](15-upgrades-migration.md) · [文档首页](README.md) · [参考](17-reference.md) →

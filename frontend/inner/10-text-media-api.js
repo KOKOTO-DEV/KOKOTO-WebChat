@@ -1220,6 +1220,9 @@
     delete fetchOpts.timeoutMs;
     const returnHttpErrorResponse = fetchOpts.returnHttpErrorResponse === true;
     delete fetchOpts.returnHttpErrorResponse;
+    const includeEtag = fetchOpts.includeEtag === true;
+    delete fetchOpts.includeEtag;
+    delete fetchOpts.allowNotModified;
     const isFormData = typeof FormData !== "undefined" && fetchOpts.body instanceof FormData;
     const isUrlEncoded = typeof URLSearchParams !== "undefined" && fetchOpts.body instanceof URLSearchParams;
     fetchOpts.headers = Object.assign((isFormData || isUrlEncoded) ? {} : {"Content-Type": "application/json"}, fetchOpts.headers || {});
@@ -1238,6 +1241,12 @@
     }
 
     return fetch(apiBase + path, fetchOpts).then(async r => {
+      // /emojis revalidates the application-owned catalog via ETag. A 304 has
+      // no JSON body and is not an HTTP error for this single opt-in caller.
+      if (r.status === 304 && opts.allowNotModified === true) {
+        recoverOperationalIssue(operationalApiKey(path));
+        return {notModified: true, etag: r.headers.get("ETag") || ""};
+      }
       if (!r.ok) {
         let response = null;
         try { response = await r.clone().json(); } catch (_) {}
@@ -1256,6 +1265,12 @@
         throw err;
       }
       recoverOperationalIssue(operationalApiKey(path));
+      if (includeEtag) {
+        return r.json().then(value => {
+          if (value && typeof value === "object") value._kwcCatalogEtag = r.headers.get("ETag") || "";
+          return value;
+        });
+      }
       return r.json();
     }).catch(err => {
       if (!err || !err.status) {

@@ -59,4 +59,31 @@ if ($estimatedLongest -gt $SafeFullPathLimit) {
     exit 1
 }
 
+# Fail before dependency extraction fills a drive. Check source/cache/temp volumes
+# independently when the user has relocated caches. UNC paths are checked by the OS.
+$minimumGiB = 3.0
+if ($env:KWC_MIN_FREE_GB) {
+    $parsedMinimum = 0.0
+    if (-not [double]::TryParse($env:KWC_MIN_FREE_GB, [ref]$parsedMinimum) -or $parsedMinimum -lt 0) {
+        throw 'KWC_MIN_FREE_GB must be a non-negative number.'
+    }
+    $minimumGiB = $parsedMinimum
+}
+$cacheCandidate = if ($env:KWC_GRADLE_USER_HOME) { $env:KWC_GRADLE_USER_HOME } elseif ($env:GRADLE_USER_HOME) { $env:GRADLE_USER_HOME } else { $rawRoot }
+$locations = @($rawRoot, $cacheCandidate, $env:KWC_BUILD_TEMP, $env:KWC_MAVEN_REPO) | Where-Object { $_ }
+$checkedVolumes = @{}
+foreach ($location in $locations) {
+    $volume = [IO.Path]::GetPathRoot($location)
+    if ($volume -notmatch '^[A-Za-z]:\\$' -or $checkedVolumes.ContainsKey($volume)) { continue }
+    $checkedVolumes[$volume] = $true
+    $drive = New-Object IO.DriveInfo($volume)
+    if ($drive.IsReady) {
+        $freeGiB = $drive.AvailableFreeSpace / 1GB
+        Write-Host ('[KWC Build] Free space {0}: {1:N2} GiB' -f $volume,$freeGiB)
+        if ($freeGiB -lt $minimumGiB) {
+            throw ('Insufficient build space on {0}: {1:N2} GiB available; minimum {2:N1} GiB. Free space or relocate project/cache/temp. KWC_MIN_FREE_GB adjusts this preflight threshold.' -f $volume,$freeGiB,$minimumGiB)
+        }
+    }
+}
+
 exit 0

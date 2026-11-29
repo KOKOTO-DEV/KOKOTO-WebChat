@@ -123,6 +123,10 @@ The notification inbox is account-backed and separate from browser/OS delivery. 
 - No push: check HTTPS, browser permission, Service Worker and `web-push`.
 - Too many alerts: verify saved account preferences and whether a priority category is matching.
 
+## Server separation and visible-message acknowledgement
+
+Push registration is separated by the public API URL, including its origin and path. Use a distinct public API route for each deployment; sharing login credentials or VAPID keys does not identify a server. Set `web-push.notification-title` separately for each server. After upgrading, reload each server page and re-enable notifications if needed. Viewing the exact target message acknowledges its inbox entry without clicking the alert. A message below the mobile visual viewport, including one hidden by the keyboard, is not acknowledged. The inbox is separate from notifications already displayed by the operating system.
+
 ---
 
 ← [Group Chat](04-group-chat.md) · [Documentation home](README.md) · [Search, Replies & Pins](06-search-replies-pins.md) →

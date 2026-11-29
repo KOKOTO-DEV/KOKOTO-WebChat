@@ -178,6 +178,7 @@
     const record = privateChildWindowRecord(type, key);
     const live = privateLiveConversation(type);
     if (!record || !live || !record.body || !record.body.contains(live)) return;
+    if (type === "group") closeGroupPlayerSearch();
     record.context = capturePrivateConversationContext(type);
     const scrollBox = live.querySelector(type === "group" ? "#kwc-group-messages" : "#kwc-dm-messages");
     record.scrollTop = scrollBox ? Number(scrollBox.scrollTop || 0) : 0;

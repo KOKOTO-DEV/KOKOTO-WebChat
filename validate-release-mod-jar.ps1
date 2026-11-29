@@ -11,7 +11,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$ExpectedVersion = '5.3.3'
+$ExpectedVersion = '5.4.0'
 $ExpectedModId = 'kokoto_webchat'
 
 if (-not (Test-Path -LiteralPath $JarPath -PathType Leaf)) {

@@ -11,7 +11,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$ExpectedVersion = '5.3.3'
+$ExpectedVersion = '5.4.0'
 $JarPath = [System.IO.Path]::GetFullPath($JarPath)
 $ProjectRoot = [System.IO.Path]::GetFullPath($ProjectRoot)
 $targetBuild = Join-Path $ProjectRoot ("kwc-platform-neoforge\targets\{0}\build.gradle" -f $MinecraftVersion)

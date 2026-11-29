@@ -24,6 +24,7 @@
     if (state.emojiPanelOpen || (panel && !panel.classList.contains("kwc-hidden"))) markNonScrollLayoutChange();
     state.emojiPanelOpen = false;
     resetEmojiSearchState("public");
+    disposeEmojiVirtualGrid(panel);
     if (panel) panel.classList.add("kwc-hidden");
     updateEmojiResizeHandleVisibility();
   }
@@ -415,7 +416,7 @@
       ? `<button type="button" class="kwc-emoji-favorite-toggle${favorite ? " kwc-active" : ""}" data-emoji-favorite-id="${esc(item.id)}" title="${esc(favoriteLabel)}" aria-label="${esc(favoriteLabel)}">${favorite ? "★" : "☆"}</button>`
       : "";
     return `<div class="kwc-emoji-item-wrap">`
-      + `<button type="button" class="kwc-emoji-item" data-emoji-id="${esc(item.id)}" title="${esc(label)}"><img src="${esc(item.url)}" alt="${esc(label)}" loading="lazy" draggable="false" style="width:${size}px;height:${size}px;"><span>${esc(label)}</span></button>`
+      + `<button type="button" class="kwc-emoji-item" data-emoji-id="${esc(item.id)}" title="${esc(label)}"><img data-kwc-emoji-id="${esc(item.id)}" src="${esc(item.url)}" alt="${esc(label)}" loading="lazy" draggable="false" style="width:${size}px;height:${size}px;"><span>${esc(label)}</span></button>`
       + favoriteControl
       + `</div>`;
   }
@@ -457,6 +458,7 @@
     const oldTop = Number(scroll.scrollTop || 0);
     const shown = favoriteCustomEmojiItems(state.emojiItems);
     scroll.innerHTML = emojiPanelGridHtml(shown, ctx.selected, false, "");
+    installEmojiVirtualGrid(panel, shown);
     installEmojiItemHandlers(panel);
     requestAnimationFrame(() => {
       if (scroll.isConnected) scroll.scrollTop = Math.max(0, Math.min(oldTop, scroll.scrollHeight - scroll.clientHeight));
@@ -592,6 +594,7 @@
     const matches = emojiPanelShownItems(state.emojiItems, current.selected, true, current.query);
     scroll.innerHTML = emojiPanelGridHtml(matches, current.selected, true, current.query);
     scroll.scrollTop = 0;
+    installEmojiVirtualGrid(panel, matches);
     installEmojiItemHandlers(panel);
   }
 
@@ -671,7 +674,16 @@
 
   function emojiPanelGridHtml(shown, selectedPack, searchOpen, query) {
     const arr = Array.isArray(shown) ? shown : [];
-    if (arr.length) return `<div class="kwc-emoji-grid">${arr.map(emojiButtonHtml).join("")}</div>`;
+    if (arr.length) {
+      if (arr.length > 180) {
+        // A stable canvas owns scroll height; replacing visible rows must never
+        // move a mobile browser's scroll anchor or collapse the scroll range.
+        return `<div class="kwc-emoji-virtual-canvas">`
+          + `<div class="kwc-emoji-grid kwc-emoji-virtual-grid">${arr.slice(0, 96).map(emojiButtonHtml).join("")}</div>`
+          + `</div>`;
+      }
+      return `<div class="kwc-emoji-grid">${arr.map(emojiButtonHtml).join("")}</div>`;
+    }
     const searching = searchOpen && !!normalizeCustomEmojiSearchText(query);
     const text = searching
       ? t("emoji.searchEmpty", "No matching emojis.")
@@ -681,6 +693,89 @@
           ? t("emoji.emptyFavorites", "No favorite emojis.")
           : t("emoji.emptyPack", "No emojis here.");
     return `<div class="kwc-emoji-empty">${esc(text)}</div>`;
+  }
+
+  // Window the picker (including DM/group searches) once a pack becomes large.
+  // The full catalog remains in memory for tokens, search, favorites and recent.
+  // Only visible image elements/buttons exist in the DOM, so `loading=lazy`
+  // cannot accidentally request thousands of offscreen thumbnails.
+  function updateEmojiVirtualGrid(scroll, force = false) {
+    const v = scroll && scroll._kwcEmojiVirtual;
+    if (!v || !scroll.isConnected) return;
+    const grid = scroll.querySelector(".kwc-emoji-virtual-grid");
+    const canvas = scroll.querySelector(".kwc-emoji-virtual-canvas");
+    if (!grid || !canvas) return;
+    const style = getComputedStyle(grid);
+    const columns = Math.max(1, String(style.gridTemplateColumns || "").split(/\s+/).filter(v => /^\d/.test(v)).length);
+    const first = grid.querySelector(".kwc-emoji-item-wrap");
+    const itemHeight = first ? (first.offsetHeight || first.getBoundingClientRect().height) : 0;
+    const rowGap = Math.max(0, parseFloat(style.rowGap || style.gap || "7") || 0);
+    const step = itemHeight > 0 ? itemHeight + rowGap : Math.max(40, emojiPickerSizePx() + 32 + rowGap);
+    if (!(step > 0) || !(scroll.clientWidth > 0)) return;
+    const totalRows = Math.ceil(v.items.length / columns);
+    const totalHeight = Math.max(0, totalRows * step - rowGap);
+    canvas.style.height = Math.round(totalHeight) + "px";
+    // iOS elastic overscroll and a newly smaller search result must not create
+    // an empty/reversed window. Do not write scrollTop during touch scrolling.
+    const maxTop = Math.max(0, totalHeight - scroll.clientHeight);
+    const visibleTop = Math.max(0, Math.min(Number(scroll.scrollTop) || 0, maxTop));
+    const firstVisible = Math.floor(visibleTop / step);
+    const startRow = Math.max(0, firstVisible - 5);
+    const endRow = Math.min(totalRows, firstVisible + Math.ceil(Math.max(160, scroll.clientHeight) / step) + 6);
+    if (!force && v.startRow === startRow && v.endRow === endRow
+        && v.columns === columns && Math.abs(v.step - step) < 0.5) return;
+    v.startRow = startRow;
+    v.endRow = endRow;
+    v.columns = columns;
+    v.step = step;
+    // Fixed-height virtual rows avoid shifts as the window crosses a boundary.
+    const start = startRow * columns;
+    const end = Math.min(v.items.length, endRow * columns);
+    grid.style.setProperty("grid-auto-rows", Math.max(1, step - rowGap) + "px", "important");
+    grid.style.transform = `translateY(${Math.round(startRow * step)}px)`;
+    grid.innerHTML = v.items.slice(start, end).map(emojiButtonHtml).join("");
+    installEmojiItemHandlers(v.panel);
+  }
+
+  function installEmojiVirtualGrid(panel, shown) {
+    const scroll = panel && panel.querySelector(".kwc-emoji-scroll");
+    if (!scroll) return;
+    if (scroll._kwcEmojiVirtualObserver) scroll._kwcEmojiVirtualObserver.disconnect();
+    if (scroll._kwcEmojiVirtualScroll) scroll.removeEventListener("scroll", scroll._kwcEmojiVirtualScroll);
+    if (scroll._kwcEmojiVirtualFrame) cancelAnimationFrame(scroll._kwcEmojiVirtualFrame);
+    scroll._kwcEmojiVirtualFrame = 0;
+    scroll._kwcEmojiVirtual = null;
+    const windowed = Array.isArray(shown) && shown.length > 180;
+    scroll.classList.toggle("kwc-emoji-windowed", windowed);
+    if (!windowed) return;
+    scroll._kwcEmojiVirtual = {items: shown, panel, startRow: -1, endRow: -1, columns: 0, step: 0};
+    const onScroll = () => {
+      if (scroll._kwcEmojiVirtualFrame) return;
+      scroll._kwcEmojiVirtualFrame = requestAnimationFrame(() => {
+        scroll._kwcEmojiVirtualFrame = 0;
+        updateEmojiVirtualGrid(scroll);
+      });
+    };
+    scroll._kwcEmojiVirtualScroll = onScroll;
+    scroll.addEventListener("scroll", onScroll, {passive: true});
+    if (typeof ResizeObserver === "function") {
+      const observer = new ResizeObserver(() => updateEmojiVirtualGrid(scroll, true));
+      observer.observe(scroll);
+      scroll._kwcEmojiVirtualObserver = observer;
+    }
+    // Initialize full height before the first paint/gesture, with a second pass
+    // for panels that become measurable only after their initial layout.
+    updateEmojiVirtualGrid(scroll, true);
+    requestAnimationFrame(() => updateEmojiVirtualGrid(scroll, true));
+  }
+
+  function disposeEmojiVirtualGrid(panel) {
+    if (!panel) return;
+    panel.querySelectorAll(".kwc-emoji-scroll").forEach(scroll => {
+      if (scroll._kwcEmojiVirtualObserver) scroll._kwcEmojiVirtualObserver.disconnect();
+      if (scroll._kwcEmojiVirtualFrame) cancelAnimationFrame(scroll._kwcEmojiVirtualFrame);
+      if (scroll._kwcEmojiVirtualScroll) scroll.removeEventListener("scroll", scroll._kwcEmojiVirtualScroll);
+    });
   }
 
   function setRenderedEmojiPanelHeight(kind, panel) {
@@ -698,11 +793,13 @@
     if (!scroll) return;
     const shown = recentCustomEmojiItems(state.emojiItems);
     scroll.innerHTML = emojiPanelGridHtml(shown, ctx.selected, false, "");
+    installEmojiVirtualGrid(panel, shown);
     installEmojiItemHandlers(panel);
   }
 
   function renderCustomEmojiPanel(panel, kind = "public") {
     if (!panel) return;
+    disposeEmojiVirtualGrid(panel);
     const previousTabs = panel.querySelector(".kwc-emoji-tabs");
     const previousTabsScrollLeft = previousTabs ? Number(previousTabs.scrollLeft || 0) : 0;
     const packs = Array.isArray(state.emojiPacks) ? state.emojiPacks : [];
@@ -746,6 +843,7 @@
     setRenderedEmojiPanelHeight(kind, panel);
     installEmojiPanelWheelStep(panel);
     installEmojiSearchDismissHandlers();
+    installEmojiVirtualGrid(panel, shown);
     renderEmojiSearchOverlay(kind, false);
 
     panel.querySelectorAll("[data-emoji-pack]").forEach(btn => {
@@ -798,12 +896,14 @@
       state.emojiEnabled = cached.enabled !== false;
       state.emojiPacks = Array.isArray(cached.packs) ? cached.packs : [];
       state.emojiItems = cached.items.map(item => Object.assign({}, item, {url: apiResourceUrl(item && item.url)}));
+      state.emojiCatalogEtag = String(cached.etag || "");
+      state.emojiCatalogLoaded = true;
       rebuildCustomEmojiLookups(state.emojiItems);
       state.emojiRenderSizePx = Math.max(16, Math.min(1024, Number(cached.renderSizePx ?? state.emojiRenderSizePx ?? 32)));
       state.emojiPickerSizePx = Math.max(24, Math.min(1024, Number(cached.pickerSizePx ?? state.emojiPickerSizePx ?? 44)));
       state.emojiMessageTokenLimit = Math.max(0, Math.floor(Number(cached.messageTokenLimit ?? state.emojiMessageTokenLimit ?? 0)));
       state.emojiTokenFormat = normalizeEmojiTokenFormat(cached.tokenFormat ?? state.emojiTokenFormat);
-      applyEmojiPickerSize();
+      applyPresentationPreferences();
       return state.emojiItems.length > 0;
     } catch (_) {
       return false;
@@ -821,13 +921,46 @@
         renderSizePx: payload.renderSizePx,
         pickerSizePx: payload.pickerSizePx,
         messageTokenLimit: payload.messageTokenLimit,
-        tokenFormat: payload.tokenFormat
+        tokenFormat: payload.tokenFormat,
+        etag: String(payload._kwcCatalogEtag || "")
       };
       localStorage.setItem(emojiCatalogCacheKey(), JSON.stringify(compact));
     } catch (_) {}
   }
 
+  function scheduleEmojiCatalogCacheStore(payload) {
+    // JSON.stringify plus synchronous localStorage writes can take noticeable
+    // main-thread time for thousands of items. Never do that in the middle of
+    // the initial chat/history render. Save the newest complete catalog at idle.
+    state.emojiCatalogCachePending = payload;
+    if (state.emojiCatalogCacheScheduled) return;
+    state.emojiCatalogCacheScheduled = true;
+    const flush = () => {
+      state.emojiCatalogCacheScheduled = false;
+      const latest = state.emojiCatalogCachePending;
+      state.emojiCatalogCachePending = null;
+      if (latest) storeEmojiCatalogCache(latest);
+    };
+    if (typeof requestIdleCallback === "function") requestIdleCallback(flush, {timeout: 4000});
+    else setTimeout(flush, 1200);
+  }
+
+  function refreshMountedCustomEmojiImages() {
+    // Reconciled messages and inactive private-window snapshots may keep their DOM.
+    // Update only emoji images; do not recreate messages or restart media players.
+    document.querySelectorAll("img[data-kwc-emoji-id]").forEach(img => {
+      const item = customEmojiById(img.dataset.kwcEmojiId);
+      if (!item || !item.url || (img.dataset.kwcEmojiSource || img.getAttribute("src")) === item.url) return;
+      if (typeof img._kwcEmojiSetSource === "function") img._kwcEmojiSetSource(item.url);
+      else {
+        img.dataset.kwcEmojiSource = item.url;
+        img.setAttribute("src", item.url);
+      }
+    });
+  }
+
   function refreshCustomEmojiRenderedSurfaces() {
+    refreshMountedCustomEmojiImages();
     if (state.messages && state.messages.length) scheduleVirtualRender({preserveScroll: true, deferDuringScroll: false});
     renderPinnedBar();
     refreshOpenPinnedModal();
@@ -887,6 +1020,8 @@
       clearEmojiRetryTimer();
       state.emojiRetryAttempt = 0;
       state.emojiEnabled = false;
+      state.emojiCatalogEtag = "";
+      state.emojiCatalogLoaded = false;
       state.emojiPacks = [];
       state.emojiItems = [];
       state.emojiById = new Map();
@@ -896,10 +1031,39 @@
       updateGroupChatComposeControls();
       return;
     }
+    // Normal refreshes share one request. An administrator/SSE forced refresh
+    // waits for that request and then reads the catalog again, so awaiters
+    // never receive stale data from a request begun before an admin edit.
+    if (state.emojiLoadPromise) {
+      if (options.force === true) {
+        if (!state.emojiPendingForcePromise) {
+          state.emojiPendingForcePromise = state.emojiLoadPromise.catch(() => null)
+            .then(() => loadEmojis(options))
+            .finally(() => { state.emojiPendingForcePromise = null; });
+        }
+        return state.emojiPendingForcePromise;
+      }
+      return state.emojiLoadPromise;
+    }
+    const run = async () => {
     state.emojiLoading = true;
     try {
       const force = options && options.force === true;
-      const res = await api("/emojis" + (force ? ("?_=" + Date.now()) : ""), force ? {cache: "no-store"} : {});
+      const etag = state.emojiCatalogLoaded ? String(state.emojiCatalogEtag || "") : "";
+      const res = await api("/emojis" + (force ? ("?_=" + Date.now()) : ""), {
+        cache: "no-store", timeoutMs: 20000,
+        allowNotModified: true, includeEtag: true,
+        headers: etag ? {"If-None-Match": etag} : {}
+      });
+      if (res.notModified) {
+        // The cached catalog is authoritative. Avoid parsing/allocating a
+        // second full item list, and never clear already rendered tokens.
+        clearEmojiRetryTimer();
+        state.emojiRetryAttempt = 0;
+        return true;
+      }
+      state.emojiCatalogLoaded = true;
+      state.emojiCatalogEtag = String(res._kwcCatalogEtag || "");
       state.emojiEnabled = res.enabled !== false;
       state.emojiPacks = Array.isArray(res.packs) ? res.packs : [];
       state.emojiItems = (Array.isArray(res.items) ? res.items : []).map(item => Object.assign({}, item, {
@@ -912,13 +1076,13 @@
       // so the transport token is never painted while an image is loading.
       state.emojiRenderSizePx = Math.max(16, Math.min(1024, Number(res.renderSizePx ?? state.emojiRenderSizePx ?? 32)));
       state.emojiPickerSizePx = Math.max(24, Math.min(1024, Number(res.pickerSizePx ?? state.emojiPickerSizePx ?? 44)));
-      applyEmojiPickerSize();
+      applyPresentationPreferences();
       updateDirectMessageComposeControls();
       updateGroupChatComposeControls();
       // Zero is a valid server value meaning unlimited; do not use `||` here.
       state.emojiMessageTokenLimit = Math.max(0, Math.floor(Number(res.messageTokenLimit ?? state.emojiMessageTokenLimit ?? 0)));
       state.emojiTokenFormat = normalizeEmojiTokenFormat(res.tokenFormat ?? state.emojiTokenFormat);
-      storeEmojiCatalogCache(res);
+      scheduleEmojiCatalogCacheStore(res);
       clearEmojiRetryTimer();
       state.emojiRetryAttempt = 0;
       refreshCustomEmojiRenderedSurfaces();
@@ -941,6 +1105,11 @@
       updateGroupChatComposeControls();
       renderEmojiPanel();
     }
+    };
+    const request = run();
+    state.emojiLoadPromise = request;
+    try { return await request; }
+    finally { state.emojiLoadPromise = null; }
   }
 
   function canUpload() {

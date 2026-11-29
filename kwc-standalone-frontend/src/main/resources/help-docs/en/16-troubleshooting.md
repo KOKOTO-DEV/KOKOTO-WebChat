@@ -117,6 +117,10 @@ Troubleshooting follows the boundary where failure occurs: browser/presentation,
 - For mobile keyboard issues record bottom/not-bottom state and whether the chat window was manually resized.
 - For browser-only failures retry with a clean profile.
 
+## Build stalls and diagnostic logs
+
+If Forge appears stuck at `listLibraries`, inspect the per-invocation logs under `.build-cache/build-logs/`. This MCP step resolves/downloads libraries; its last line alone does not identify the failed dependency. Windows Gradle launches default to 1,200 seconds without output and 7,200 seconds total; heartbeat lines do not extend those limits. `KWC_BUILD_IDLE_TIMEOUT_SECONDS` and `KWC_BUILD_TIMEOUT_SECONDS` override them (0 disables that limit). Check free space on project/cache/temp drives; the default preflight minimum is 3 GiB, not a guarantee of sufficient space for all 48 builds. Retry one target with `kwc-platform-forge\build-target.bat 1.20.2 --fast` before the final clean matrix build.
+
 ---
 
 ← [Upgrades & Migration](15-upgrades-migration.md) · [Documentation home](README.md) · [Reference](17-reference.md) →

@@ -14,6 +14,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'build-process-windows.ps1')
 try { $Host.UI.RawUI.WindowTitle = $WindowTitle } catch { }
 $WorkerPath = [System.IO.Path]::GetFullPath($WorkerPath)
 $LogPath = [System.IO.Path]::GetFullPath($LogPath)
@@ -85,20 +86,10 @@ function Invoke-WorkerAttempt(
         $psi.EnvironmentVariables['GRADLE_USER_HOME'] = $gradleUserHome
     }
 
-    $process = New-Object System.Diagnostics.Process
-    $process.StartInfo = $psi
-    if (-not $process.Start()) { throw "Failed to start worker: $WorkerPath" }
-    try {
-        while (($line = $process.StandardOutput.ReadLine()) -ne $null) {
-            Write-Host $line
-            $writer.WriteLine($line)
-        }
-        $process.WaitForExit()
-        return [int]$process.ExitCode
-    }
-    finally {
-        $process.Dispose()
-    }
+    $idle = Get-KwcBuildLimit 'KWC_BUILD_IDLE_TIMEOUT_SECONDS' 1200
+    $total = Get-KwcBuildLimit 'KWC_WORKER_TIMEOUT_SECONDS' 21600
+    return Invoke-KwcBuildProcess -StartInfo $psi -Writer $writer -IdleTimeoutSeconds $idle -TotalTimeoutSeconds $total
+
 }
 
 $rc = 1
@@ -108,7 +99,7 @@ try {
     $writer.AutoFlush = $true
 
     $rc = Invoke-WorkerAttempt $writer $null ''
-    if ($rc -ne 0) {
+    if ($rc -ne 0 -and $rc -ne 124) {
         $writer.Flush()
         $firstAttemptLog = ''
         try { $firstAttemptLog = [System.IO.File]::ReadAllText($LogPath) } catch { }

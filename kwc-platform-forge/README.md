@@ -1,6 +1,6 @@
 # KOKOTO WebChat - Forge
 
-Server-side Forge platform for KOKOTO WebChat 5.3.3. Forge is built as **exact Minecraft-version JARs** rather than one broad-range binary because Forge/Minecraft APIs changed across the supported span.
+Server-side Forge platform for KOKOTO WebChat 5.4.0. Forge is built as **exact Minecraft-version JARs** rather than one broad-range binary because Forge/Minecraft APIs changed across the supported span.
 
 ## Targets
 
@@ -71,7 +71,7 @@ For repeat Windows builds, append `--fast` to `build-all.bat` or `build-target.b
 
 `./gradlew buildAllForge` remains available and delegates each target to the same JDK-selecting helper instead of running every ForgeGradle generation inside one JVM. Do not run old ForgeGradle targets with the system Java 25 directly: Gradle 7.6.4 cannot run on Java 25 and fails with `Unsupported class file major version 69`.
 
-The deployable Jar-in-Jar artifact is `KOKOTO-WebChat-5.3.3-Forge-<Minecraft>.jar`. ForgeGradle 6/7 targets also produce `KOKOTO-WebChat-5.3.3-Forge-<Minecraft>-slim.jar` as the plain input JAR used to create the final Jar-in-Jar artifact; do not deploy the `-slim.jar` file.
+The deployable Jar-in-Jar artifact is `KOKOTO-WebChat-5.4.0-Forge-<Minecraft>.jar`. ForgeGradle 6/7 targets also produce `KOKOTO-WebChat-5.4.0-Forge-<Minecraft>-slim.jar` as the plain input JAR used to create the final Jar-in-Jar artifact; do not deploy the `-slim.jar` file.
 
 ## Runtime
 

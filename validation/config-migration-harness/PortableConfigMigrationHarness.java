@@ -17,13 +17,13 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Representative file-I/O regression harness for the loader-neutral 5.3.0 config migration engine. */
+/** Representative file-I/O regression harness for the loader-neutral 5.4.0 config migration engine. */
 public final class PortableConfigMigrationHarness {
     private static int checks;
 
     private static final String CURRENT_EN = """
             # KWC config-comment-language: en-US
-            config-version: "5.3.0"
+            config-version: "5.4.0"
             ui:
               language: "en-US"
             feature:
@@ -58,7 +58,7 @@ public final class PortableConfigMigrationHarness {
     private static final String CURRENT_KO = """
             # KWC config-comment-language: ko-KR
             # 한국어 구성 주석 템플릿
-            config-version: "5.3.0"
+            config-version: "5.4.0"
             ui:
               language: "ko-KR"
             feature:
@@ -89,6 +89,9 @@ public final class PortableConfigMigrationHarness {
               enabled: false
               groups: []
             """;
+
+    // Historical 5.3.0 input for migration to current 5.4.0; not the current default.
+    private static final String BASE_530 = CURRENT_EN.replace("config-version: \"5.4.0\"", "config-version: \"5.3.0\"");
 
     private static final String BASE_520 = """
             # KWC config-comment-language: en-US
@@ -154,13 +157,14 @@ public final class PortableConfigMigrationHarness {
             fixedCurrentRenamesMessageDeleteConfirmations(temp.resolve("fixed-delete-confirm"));
             languageChangeRebuildsWithoutAutoMigration(temp.resolve("language"));
             autoMigrationRebuildsAndPreservesValues(temp.resolve("auto"));
+            version530MigratesTo540WithoutLosingOperatorValues(temp.resolve("from530"));
             version520MigratesTo530AndRenamesDeleteConfirmations(temp.resolve("from520"));
             version510MigratesTo530WithoutRelayReset(temp.resolve("from510"));
             version500MigratesDirectTo530AndResetsRelayV2(temp.resolve("from500to520"));
             oldVersionBacksUpAndResetsRelayV2(temp.resolve("old"));
             unversionedConfigMigratesAndBacksUp(temp.resolve("unversioned"));
             relayPeerPoliciesAreAugmentedCompatibly();
-            System.out.println("CONFIG MIGRATION HARNESS PASS: 11 scenarios, " + checks + " assertions");
+            System.out.println("CONFIG MIGRATION HARNESS PASS: 12 scenarios, " + checks + " assertions");
         } finally {
             deleteTree(temp);
         }
@@ -217,6 +221,7 @@ public final class PortableConfigMigrationHarness {
             String text;
             if ("config.yml".equals(name)) text = CURRENT_EN;
             else if ("config-templates/config-ko-KR.yml".equals(name)) text = CURRENT_KO;
+            else if (name.endsWith("config-5.3.0.yml")) text = BASE_530;
             else if (name.endsWith("config-5.2.0.yml")) text = BASE_520;
             else if (name.endsWith("config-5.1.0.yml")) text = BASE_510;
             else if (name.endsWith("config-5.0.0.yml")) text = BASE_500;
@@ -266,15 +271,15 @@ public final class PortableConfigMigrationHarness {
         String config = CURRENT_EN.replace("enabled: true", "enabled: false");
         Path path = dir.resolve("config.yml");
         Files.writeString(path, config, StandardCharsets.UTF_8);
-        Files.writeString(dir.resolve("config-migration-5.3.0.yml"), "stale", StandardCharsets.UTF_8);
-        PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.3.0", opener(), PortableConfigMigrationHarness::snapshot, null);
+        Files.writeString(dir.resolve("config-migration-5.4.0.yml"), "stale", StandardCharsets.UTF_8);
+        PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.4.0", opener(), PortableConfigMigrationHarness::snapshot, null);
         check(r.changed(), "fixed current version should synchronize missing release-version metadata");
         Map<String,Object> fixedValues = snapshot(Files.newInputStream(path));
-        check("5.3.3".equals(fixedValues.get("release-version")), "release-version metadata was not synchronized");
-        PortableConfigMigration.Result second = PortableConfigMigration.reconcile(dir, "5.3.0", opener(), PortableConfigMigrationHarness::snapshot, null);
+        check("5.4.0".equals(fixedValues.get("release-version")), "release-version metadata was not synchronized");
+        PortableConfigMigration.Result second = PortableConfigMigration.reconcile(dir, "5.4.0", opener(), PortableConfigMigrationHarness::snapshot, null);
         check(!second.changed(), "fixed current version should be stable after release-version synchronization");
         check(!r.automaticMigrationEnabled(), "fixed current version should keep automatic migration disabled");
-        check(!Files.exists(dir.resolve("config-migration-5.3.0.yml")), "fixed current version should remove stale report");
+        check(!Files.exists(dir.resolve("config-migration-5.4.0.yml")), "fixed current version should remove stale report");
         check(Boolean.FALSE.equals(snapshot(Files.newInputStream(path)).get("feature.enabled")), "fixed current value changed unexpectedly");
     }
 
@@ -285,7 +290,7 @@ public final class PortableConfigMigrationHarness {
                 .replace("enabled: true", "enabled: false");
         Path path = dir.resolve("config.yml");
         Files.writeString(path, config, StandardCharsets.UTF_8);
-        PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.3.0", opener(), PortableConfigMigrationHarness::snapshot, null);
+        PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.4.0", opener(), PortableConfigMigrationHarness::snapshot, null);
         Map<String,Object> values = snapshot(Files.newInputStream(path));
         check(r.changed(), "fixed current config should be rebuilt when a retired preview option remains");
         check(!r.automaticMigrationEnabled(), "retired-setting cleanup must not enable automatic migration");
@@ -299,7 +304,7 @@ public final class PortableConfigMigrationHarness {
                 .replace("confirm-delete: true", "confirm-hide: false");
         Path path = dir.resolve("config.yml");
         Files.writeString(path, config, StandardCharsets.UTF_8);
-        PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.3.0", opener(), PortableConfigMigrationHarness::snapshot, null);
+        PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.4.0", opener(), PortableConfigMigrationHarness::snapshot, null);
         Map<String,Object> values = snapshot(Files.newInputStream(path));
         check(r.changed(), "legacy message-hide confirmation keys should trigger a rebuild");
         check(Boolean.FALSE.equals(values.get("direct-message.confirm-delete")), "DM confirm-hide value was not migrated to confirm-delete");
@@ -315,13 +320,13 @@ public final class PortableConfigMigrationHarness {
                 .replace("enabled: true", "enabled: false");
         Path path = dir.resolve("config.yml");
         Files.writeString(path, config, StandardCharsets.UTF_8);
-        PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.3.0", opener(), PortableConfigMigrationHarness::snapshot, null);
+        PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.4.0", opener(), PortableConfigMigrationHarness::snapshot, null);
         String text = Files.readString(path, StandardCharsets.UTF_8);
         Map<String,Object> values = snapshot(Files.newInputStream(path));
         check(r.changed(), "comment-language change should rebuild physical config");
         check(!r.automaticMigrationEnabled(), "language-only rebuild must not enable automatic migration");
         check(text.contains("# KWC config-comment-language: ko-KR"), "Korean template marker missing after language rebuild");
-        check("5.3.0".equals(values.get("config-version")), "language rebuild changed fixed version marker");
+        check("5.4.0".equals(values.get("config-version")), "language rebuild changed fixed version marker");
         check(Boolean.FALSE.equals(values.get("feature.enabled")), "language rebuild failed to preserve operator value");
     }
 
@@ -329,7 +334,7 @@ public final class PortableConfigMigrationHarness {
         Files.createDirectories(dir);
         String config = """
                 # KWC config-comment-language: en-US
-                config-version: "5.3.0_auto_migration"
+                config-version: "5.4.0_auto_migration"
                 ui:
                   language: "en-US"
                 feature:
@@ -344,11 +349,11 @@ public final class PortableConfigMigrationHarness {
                 """;
         Path path = dir.resolve("config.yml");
         Files.writeString(path, config, StandardCharsets.UTF_8);
-        PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.3.0", opener(), PortableConfigMigrationHarness::snapshot, null);
+        PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.4.0", opener(), PortableConfigMigrationHarness::snapshot, null);
         Map<String,Object> values = snapshot(Files.newInputStream(path));
         check(r.automaticMigrationEnabled(), "auto marker should keep automatic migration enabled");
         check(r.insertedSettings() >= 2, "auto migration should detect representative missing settings");
-        check("5.3.0_auto_migration".equals(values.get("config-version")), "auto marker was not preserved");
+        check("5.4.0_auto_migration".equals(values.get("config-version")), "auto marker was not preserved");
         check(Boolean.FALSE.equals(values.get("feature.enabled")), "auto migration failed to preserve operator value");
         check(Long.valueOf(42).equals(values.get("new-section.inserted-setting")), "new default was not inserted in current template location");
         check(Boolean.FALSE.equals(values.get("chat.conversation-archive.enabled")), "auto migration failed to preserve conversation archive OFF");
@@ -359,7 +364,23 @@ public final class PortableConfigMigrationHarness {
         check(Boolean.TRUE.equals(values.get("chat.typing-indicator.dm.enabled")), "auto migration did not insert DM typing default ON");
         check(Boolean.TRUE.equals(values.get("chat.typing-indicator.group-chat.enabled")), "auto migration did not insert group typing default ON");
         check(Boolean.TRUE.equals(values.get("notifications.notify-reactions")), "auto migration did not insert the Reactions notification default");
-        check(Files.isRegularFile(dir.resolve("config-migration-5.3.0.yml")), "auto migration report missing");
+        check(Files.isRegularFile(dir.resolve("config-migration-5.4.0.yml")), "auto migration report missing");
+    }
+
+    private static void version530MigratesTo540WithoutLosingOperatorValues(Path dir) throws Exception {
+        Files.createDirectories(dir);
+        String config = BASE_530.replace("enabled: true", "enabled: false")
+                + "\nauth:\n  online-registration: true\n";
+        Path path = dir.resolve("config.yml");
+        Files.writeString(path, config, StandardCharsets.UTF_8);
+        PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.4.0", opener(), PortableConfigMigrationHarness::snapshot, null);
+        Map<String,Object> values = snapshot(Files.newInputStream(path));
+        check(r.changed() && r.automaticMigrationEnabled(), "5.3.0 must migrate into 5.4.0 auto mode");
+        check("5.4.0_auto_migration".equals(values.get("config-version")), "5.3.0 upgrade marker mismatch");
+        check(Boolean.FALSE.equals(values.get("feature.enabled")), "5.3.0 upgrade lost user preference");
+        check(Boolean.TRUE.equals(values.get("auth.online-registration")), "web signup preference lost during 5.3.0 upgrade");
+        check(Files.isRegularFile(dir.resolve("config-reference-5.4.0.yml")), "5.4.0 reference missing");
+        check(hasBackup(dir, "5.4.0"), "5.3.0 config backup missing");
     }
 
     private static void version520MigratesTo530AndRenamesDeleteConfirmations(Path dir) throws Exception {
@@ -369,16 +390,16 @@ public final class PortableConfigMigrationHarness {
                 .replace("feature:\n  enabled: true", "feature:\n  enabled: false");
         Path path = dir.resolve("config.yml");
         Files.writeString(path, config, StandardCharsets.UTF_8);
-        PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.3.0", opener(), PortableConfigMigrationHarness::snapshot, null);
+        PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.4.0", opener(), PortableConfigMigrationHarness::snapshot, null);
         Map<String,Object> values = snapshot(Files.newInputStream(path));
-        check(r.changed() && r.automaticMigrationEnabled(), "5.2.0 should migrate into 5.3.0 auto mode");
-        check("5.3.0_auto_migration".equals(values.get("config-version")), "5.2.0 -> 5.3.0 migration marker mismatch");
+        check(r.changed() && r.automaticMigrationEnabled(), "5.2.0 should migrate into 5.4.0 auto mode");
+        check("5.4.0_auto_migration".equals(values.get("config-version")), "5.2.0 -> 5.4.0 migration marker mismatch");
         check(Boolean.FALSE.equals(values.get("direct-message.confirm-delete")), "5.2.0 DM confirm-hide value was not preserved as confirm-delete");
         check(Boolean.FALSE.equals(values.get("group-chat.confirm-delete")), "5.2.0 group confirm-hide value was not preserved as confirm-delete");
-        check(!values.containsKey("direct-message.confirm-hide"), "retired DM confirm-hide survived 5.3.0 migration");
-        check(!values.containsKey("group-chat.confirm-hide"), "retired group confirm-hide survived 5.3.0 migration");
-        check(Boolean.TRUE.equals(values.get("server-relay.enabled")), "5.2.0 -> 5.3.0 should preserve Relay v2 enabled state");
-        check(hasBackup(dir, "5.3.0"), "5.2.0 fixed config backup missing before 5.3.0 migration");
+        check(!values.containsKey("direct-message.confirm-hide"), "retired DM confirm-hide survived 5.4.0 migration");
+        check(!values.containsKey("group-chat.confirm-hide"), "retired group confirm-hide survived 5.4.0 migration");
+        check(Boolean.TRUE.equals(values.get("server-relay.enabled")), "5.2.0 -> 5.4.0 should preserve Relay v2 enabled state");
+        check(hasBackup(dir, "5.4.0"), "5.2.0 fixed config backup missing before 5.4.0 migration");
     }
 
     private static void version510MigratesTo530WithoutRelayReset(Path dir) throws Exception {
@@ -399,22 +420,22 @@ public final class PortableConfigMigrationHarness {
                 """;
         Path path = dir.resolve("config.yml");
         Files.writeString(path, config, StandardCharsets.UTF_8);
-        PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.3.0", opener(), PortableConfigMigrationHarness::snapshot, null);
+        PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.4.0", opener(), PortableConfigMigrationHarness::snapshot, null);
         Map<String,Object> values = snapshot(Files.newInputStream(path));
-        check(r.changed() && r.automaticMigrationEnabled(), "5.1.0 should migrate into 5.3.0 auto mode");
-        check("5.3.0_auto_migration".equals(values.get("config-version")), "5.1.0 -> 5.3.0 migration marker mismatch");
-        check(Boolean.FALSE.equals(values.get("feature.enabled")), "5.1.0 -> 5.3.0 migration lost operator value");
-        check(Boolean.TRUE.equals(values.get("chat.conversation-archive.enabled")), "5.1.0 -> 5.3.0 migration did not insert conversation archive default");
-        check(Long.valueOf(100).equals(values.get("chat.conversation-archive.max-archives-per-user")), "5.1.0 -> 5.3.0 migration did not insert archive-count quota default");
-        check(Long.valueOf(1000).equals(values.get("chat.conversation-archive.max-messages-per-archive")), "5.1.0 -> 5.3.0 migration did not insert per-archive quota default");
-        check(Long.valueOf(10000).equals(values.get("chat.conversation-archive.max-messages-per-user")), "5.1.0 -> 5.3.0 migration did not insert per-account archive quota default");
-        check(Boolean.FALSE.equals(values.get("chat.typing-indicator.open-chat.enabled")), "5.1.0 -> 5.3.0 migration did not insert open-chat typing default OFF");
-        check(Boolean.TRUE.equals(values.get("chat.typing-indicator.dm.enabled")), "5.1.0 -> 5.3.0 migration did not insert DM typing default ON");
-        check(Boolean.TRUE.equals(values.get("chat.typing-indicator.group-chat.enabled")), "5.1.0 -> 5.3.0 migration did not insert group typing default ON");
-        check(Boolean.TRUE.equals(values.get("notifications.notify-reactions")), "5.1.0 -> 5.3.0 migration did not insert Reactions notification default");
-        check(Boolean.TRUE.equals(values.get("server-relay.enabled")), "5.1.0 -> 5.3.0 should preserve relay enabled state");
-        check(hasBackup(dir, "5.3.0"), "5.1.0 fixed config backup missing");
-        check(Files.isRegularFile(dir.resolve("config-migration-5.3.0.yml")), "5.1.0 -> 5.3.0 migration report missing");
+        check(r.changed() && r.automaticMigrationEnabled(), "5.1.0 should migrate into 5.4.0 auto mode");
+        check("5.4.0_auto_migration".equals(values.get("config-version")), "5.1.0 -> 5.4.0 migration marker mismatch");
+        check(Boolean.FALSE.equals(values.get("feature.enabled")), "5.1.0 -> 5.4.0 migration lost operator value");
+        check(Boolean.TRUE.equals(values.get("chat.conversation-archive.enabled")), "5.1.0 -> 5.4.0 migration did not insert conversation archive default");
+        check(Long.valueOf(100).equals(values.get("chat.conversation-archive.max-archives-per-user")), "5.1.0 -> 5.4.0 migration did not insert archive-count quota default");
+        check(Long.valueOf(1000).equals(values.get("chat.conversation-archive.max-messages-per-archive")), "5.1.0 -> 5.4.0 migration did not insert per-archive quota default");
+        check(Long.valueOf(10000).equals(values.get("chat.conversation-archive.max-messages-per-user")), "5.1.0 -> 5.4.0 migration did not insert per-account archive quota default");
+        check(Boolean.FALSE.equals(values.get("chat.typing-indicator.open-chat.enabled")), "5.1.0 -> 5.4.0 migration did not insert open-chat typing default OFF");
+        check(Boolean.TRUE.equals(values.get("chat.typing-indicator.dm.enabled")), "5.1.0 -> 5.4.0 migration did not insert DM typing default ON");
+        check(Boolean.TRUE.equals(values.get("chat.typing-indicator.group-chat.enabled")), "5.1.0 -> 5.4.0 migration did not insert group typing default ON");
+        check(Boolean.TRUE.equals(values.get("notifications.notify-reactions")), "5.1.0 -> 5.4.0 migration did not insert Reactions notification default");
+        check(Boolean.TRUE.equals(values.get("server-relay.enabled")), "5.1.0 -> 5.4.0 should preserve relay enabled state");
+        check(hasBackup(dir, "5.4.0"), "5.1.0 fixed config backup missing");
+        check(Files.isRegularFile(dir.resolve("config-migration-5.4.0.yml")), "5.1.0 -> 5.4.0 migration report missing");
     }
 
     private static void version500MigratesDirectTo530AndResetsRelayV2(Path dir) throws Exception {
@@ -433,14 +454,14 @@ public final class PortableConfigMigrationHarness {
                 """;
         Path path = dir.resolve("config.yml");
         Files.writeString(path, config, StandardCharsets.UTF_8);
-        PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.3.0", opener(), PortableConfigMigrationHarness::snapshot, null);
+        PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.4.0", opener(), PortableConfigMigrationHarness::snapshot, null);
         Map<String,Object> values = snapshot(Files.newInputStream(path));
-        check(r.changed() && r.automaticMigrationEnabled(), "5.0.0 should migrate directly into 5.3.0 auto mode");
-        check("5.3.0_auto_migration".equals(values.get("config-version")), "5.0.0 -> 5.3.0 migration marker mismatch");
-        check(Boolean.FALSE.equals(values.get("feature.enabled")), "5.0.0 -> 5.3.0 migration lost operator value");
-        check(Boolean.FALSE.equals(values.get("server-relay.enabled")), "5.0.0 -> 5.3.0 must still reset legacy relay disabled");
-        check(!values.containsKey("server-relay.shared-secret"), "5.0.0 -> 5.3.0 must not carry legacy relay secret");
-        check(hasBackup(dir, "5.3.0"), "5.0.0 -> 5.3.0 fixed config backup missing");
+        check(r.changed() && r.automaticMigrationEnabled(), "5.0.0 should migrate directly into 5.4.0 auto mode");
+        check("5.4.0_auto_migration".equals(values.get("config-version")), "5.0.0 -> 5.4.0 migration marker mismatch");
+        check(Boolean.FALSE.equals(values.get("feature.enabled")), "5.0.0 -> 5.4.0 migration lost operator value");
+        check(Boolean.FALSE.equals(values.get("server-relay.enabled")), "5.0.0 -> 5.4.0 must still reset legacy relay disabled");
+        check(!values.containsKey("server-relay.shared-secret"), "5.0.0 -> 5.4.0 must not carry legacy relay secret");
+        check(hasBackup(dir, "5.4.0"), "5.0.0 -> 5.4.0 fixed config backup missing");
     }
 
     private static void oldVersionBacksUpAndResetsRelayV2(Path dir) throws Exception {
@@ -482,13 +503,13 @@ public final class PortableConfigMigrationHarness {
                 """;
         Path path = dir.resolve("config.yml");
         Files.writeString(path, config, StandardCharsets.UTF_8);
-        PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.3.0", opener(), PortableConfigMigrationHarness::snapshot, null);
+        PortableConfigMigration.Result r = PortableConfigMigration.reconcile(dir, "5.4.0", opener(), PortableConfigMigrationHarness::snapshot, null);
         Map<String,Object> values = snapshot(Files.newInputStream(path));
         check(r.changed() && r.automaticMigrationEnabled(), "unversioned config should enter automatic migration");
-        check("5.3.0_auto_migration".equals(values.get("config-version")), "unversioned config did not receive migration marker");
+        check("5.4.0_auto_migration".equals(values.get("config-version")), "unversioned config did not receive migration marker");
         check(Boolean.FALSE.equals(values.get("feature.enabled")), "unversioned migration lost operator value");
-        check(hasBackup(dir, "5.3.0"), "unversioned config backup missing");
-        check(Files.isRegularFile(dir.resolve("config-reference-5.3.0.yml")), "unversioned migration reference missing");
+        check(hasBackup(dir, "5.4.0"), "unversioned config backup missing");
+        check(Files.isRegularFile(dir.resolve("config-reference-5.4.0.yml")), "unversioned migration reference missing");
     }
 
     private static boolean hasBackup(Path dir, String targetVersion) throws Exception {

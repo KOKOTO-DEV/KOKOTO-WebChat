@@ -273,6 +273,8 @@ public final class KwcForgeRuntime {
         String username = ForgeCompat.profileName(player);
         String display = displayPlayerName(player);
         storage.updateLastDisplayName(uuid, username, display);
+        platformAdapter.runMainThread(() -> GameAccountSync.refreshOne(storage, platformAdapter, configValues,
+                new PlatformPlayer(player.getUUID(), username, display, false)));
         if (updateChecker != null) updateChecker.onPlayerJoin(player.getUUID());
         publishAnnouncement("minecraft-join", Map.of("player", display, "name", display, "real_player", username,
                 "real_name", username, "uuid", uuid, "world", ForgeCompat.worldDimension(player)));
@@ -296,6 +298,8 @@ public final class KwcForgeRuntime {
         String username = ForgeCompat.profileName(player);
         String uuid = player.getUUID().toString();
         storage.updateLastDisplayName(uuid, username, display);
+        platformAdapter.runMainThread(() -> GameAccountSync.refreshOne(storage, platformAdapter, configValues,
+                new PlatformPlayer(player.getUUID(), username, display, false)));
         webServer.publishFromGame(display, username, uuid, message);
     }
 

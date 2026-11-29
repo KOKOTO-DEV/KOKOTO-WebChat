@@ -495,6 +495,7 @@
     state.role = "";
     state.typingDisplayEnabled = true;
     state.typingPreferenceLoaded = false;
+    if (typeof applyPresentationPreferences === "function") applyPresentationPreferences();
     state.presenceStatus = "online";
     state.loggedInCount = 0;
     state.presencePreferenceLoaded = false;

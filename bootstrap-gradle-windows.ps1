@@ -30,11 +30,20 @@ if (Test-Path -LiteralPath $gradleBat) {
 [void](New-Item -ItemType Directory -Force -Path $CacheRoot)
 $lock = $null
 $waitingShown = $false
+$lockClock = [Diagnostics.Stopwatch]::StartNew()
+$lockTimeout = 300
+if ($env:KWC_BOOTSTRAP_LOCK_TIMEOUT_SECONDS) {
+    $lockTimeout = [int]$env:KWC_BOOTSTRAP_LOCK_TIMEOUT_SECONDS
+    if ($lockTimeout -le 0) { throw "KWC_BOOTSTRAP_LOCK_TIMEOUT_SECONDS must be positive." }
+}
 try {
     while ($null -eq $lock) {
         try {
             $lock = New-Object System.IO.FileStream($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
         } catch [System.IO.IOException] {
+            if ($lockClock.Elapsed.TotalSeconds -ge $lockTimeout) {
+                throw "Gradle bootstrap lock timed out after ${lockTimeout}s: $lockPath. Check the other bootstrap process; no cache was deleted."
+            }
             if (-not $waitingShown) {
                 Write-Host "$label Waiting for another bootstrap process..."
                 $waitingShown = $true
@@ -74,7 +83,11 @@ try {
             $received = [int64]0
             $lastPercent = -5
             $lastReport = [DateTime]::UtcNow
+            $downloadClock = [Diagnostics.Stopwatch]::StartNew()
             while (($read = $input.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                if ($downloadClock.Elapsed.TotalSeconds -ge 600) {
+                    throw 'Gradle distribution download exceeded 600 seconds; retry with a working network connection.'
+                }
                 $output.Write($buffer, 0, $read)
                 $received += $read
                 $now = [DateTime]::UtcNow
@@ -89,6 +102,9 @@ try {
                     Write-Host ("$label Downloaded {0:N1} MiB" -f ($received / 1MB))
                     $lastReport = $now
                 }
+            }
+            if ($totalBytes -gt 0 -and $received -ne $totalBytes) {
+                throw "Incomplete Gradle archive: expected $totalBytes bytes, received $received."
             }
             $output.Flush()
             Write-Host ("$label Download complete ({0:N1} MiB)" -f ($received / 1MB))

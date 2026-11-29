@@ -102,6 +102,10 @@ VAPID key が空なら plugin が永続 key を生成します。iOS/iPadOS は 
 - Push が来ない場合は HTTPS、browser permission、Service Worker、`web-push` を確認します。
 - 通知が多い場合は account preference と priority category match を確認します。
 
+## サーバーの分離と表示時の既読処理
+
+Push の登録は公開 API URL のオリジンとパスごとに分離されます。サーバーごとに異なる公開 API URL と `web-push.notification-title` を設定してください。同じログイン情報や VAPID キーはサーバーの識別子にはなりません。更新後は各サーバーのページを再読み込みし、必要に応じて通知を再度有効にしてください。通知をクリックしなくても、対象のメッセージが実際に表示されると通知一覧で既読になります。モバイルのキーボードなどで実表示領域の外に隠れたメッセージは既読にしません。通知一覧と OS に表示済みの Push は別のものです。
+
 ---
 
 ← [グループチャット](04-group-chat.md) · [ドキュメントホーム](README.md) · [検索・返信・ピン](06-search-replies-pins.md) →

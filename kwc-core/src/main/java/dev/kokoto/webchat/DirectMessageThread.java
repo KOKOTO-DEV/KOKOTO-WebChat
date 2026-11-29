@@ -21,6 +21,7 @@ public class DirectMessageThread {
     public long lastMessageId;
     public long updatedAt;
     public int unread;
+    public boolean retentionExempt;
 
     public String toJson() {
         Map<String, Object> m = new LinkedHashMap<>();
@@ -50,6 +51,7 @@ public class DirectMessageThread {
         m.put("lastMessageId", lastMessageId);
         m.put("updatedAt", updatedAt);
         m.put("unread", unread);
+        m.put("retentionExempt", retentionExempt);
         return JsonUtil.obj(m);
     }
 }

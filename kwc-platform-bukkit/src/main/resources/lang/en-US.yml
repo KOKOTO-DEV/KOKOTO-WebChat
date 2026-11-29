@@ -322,6 +322,49 @@ web:
     optionCaptchaMathNormal: 'Normal'
     optionCaptchaMathHard: 'Hard'
     setting:
+      pinned-count-display: 'Pinned message count display'
+      pinned-show-to-logged-out: 'Show pinned messages to guests'
+      direct-message-show-retention-indicator: 'DM retention badge'
+      group-chat-show-retention-indicator: 'Group retention badge'
+      direct-message-confirm-delete: 'Confirm deleting a DM'
+      group-chat-confirm-leave: 'Confirm leaving a group'
+      group-chat-confirm-delete: 'Confirm deleting a group message'
+      ui-image-preview-enabled: 'Image previews'
+      ui-image-preview-max-per-message: 'Max previews per message'
+      ui-image-preview-max-height: 'Image preview height (px)'
+      preview-youtube-embed-enabled: 'YouTube embed previews'
+      preview-youtube-click-to-load: 'Load YouTube on click'
+      preview-media-click-to-load: 'Load external media on click'
+      preview-social-embeds-enabled: 'Social embeds'
+      preview-social-embeds-click-to-load: 'Load social embeds on click'
+      preview-social-embeds-tiktok-enabled: 'TikTok embeds'
+      preview-social-embeds-x-enabled: 'X/Twitter embeds'
+      emoji-show-button: 'Show emoji button'
+      emoji-favorites-enabled: 'Emoji favorites'
+      emoji-render-size-px: 'Emoji size in messages (px)'
+      emoji-picker-size-px: 'Emoji picker size (px)'
+      upload-clipboard-upload-enabled: 'Paste images from clipboard'
+      upload-clipboard-upload-send-mode: 'Clipboard image action'
+      search-enabled: 'Chat search'
+      search-result-limit: 'Search result limit'
+      auth-online-registration: 'Allow web-only signup'
+      auth-web-login-without-prefix: 'Login without web: prefix'
+      auth-registration-password-min-length: 'Signup password minimum length'
+      auth-registration-password-max-length: 'Signup password maximum length'
+      announcements-broadcast-to-web-chat: 'Broadcast announcements to web chat'
+      announcements-minecraft-join-enabled: 'Player joins'
+      announcements-minecraft-quit-enabled: 'Player leaves'
+      announcements-first-join-enabled: 'First join'
+      announcements-death-enabled: 'Player death'
+      announcements-advancement-enabled: 'Advancement'
+      announcements-server-start-enabled: 'Server start'
+      announcements-server-stop-enabled: 'Server stop'
+      announcements-world-change-enabled: 'World change'
+      announcements-gamemode-change-enabled: 'Game mode change'
+      announcements-level-change-enabled: 'Level change'
+      announcements-bed-enter-enabled: 'Bed enter'
+      announcements-web-login-enabled: 'Web login'
+      announcements-web-logout-enabled: 'Web logout'
       guest-enabled: 'Guest access'
       guest-allow-custom-name: 'Custom guest names'
       guest-cooldown-seconds: 'Guest cooldown (seconds)'
@@ -394,6 +437,15 @@ web:
     capabilityUserRestrictions: 'Set user chat/upload bans'
     capabilityProfileAvatarDelete: 'Delete user profile images'
     onlinePermissionMissing: 'Online-user viewing is not delegated to this moderator.'
+    optionPinnedMessage: 'Message bar'
+    optionPinnedTitle: 'Dialog title'
+    optionPinnedBoth: 'Both'
+    optionPinnedNone: 'Hidden'
+    optionClipboardInsert: 'Insert into composer'
+    optionClipboardSend: 'Send immediately'
+    settingsGroupChatDisplay: 'Chat display and confirmations'
+    settingsGroupMedia: 'Media, emoji and search'
+    settingsGroupAnnouncements: 'Server announcements'
     settingsGroupGuestCaptcha: 'Guest & CAPTCHA'
     settingsGroupAuthSessions: 'Authentication & sessions'
     settingsGroupProfiles: 'User profiles'
@@ -495,7 +547,21 @@ web:
     renameEmoji: New emoji name
     androidPhotoPickerEmojiName: "Android's photo picker did not provide the original filename. Enter the emoji name; the image extension is kept automatically."
     renameEmojiPack: New folder name
+  registration:
+    passwordRange: "Password ({min}–{max} characters)"
+    invalidRange: "Username must be 3–16 letters, digits or underscore; password must be {min}–{max} characters."
+    tab: "Sign up"
+    description: "Create a web-only chat account without Minecraft."
+    username: "Username (3–16 letters, digits, underscore)"
+    password: "Password (at least 12 characters)"
+    confirm: "Confirm password"
+    submit: "Create web account"
+    invalid: "Username must be 3–16 letters, digits or underscore; password must be 12–128 characters."
+    mismatch: "Passwords do not match."
+    failed: "Sign up failed: {error}"
   login:
+    webPrefixRequired: "For web-only accounts, log in using web: before your username."
+    webPrefixOptional: "Web-only accounts can log in without web: unless a Minecraft/local account shares the name. Use web: to select the web account."
     title: KOKOTO WebChat Login
     tabLogin: Login
     tabLink: Link
@@ -676,6 +742,7 @@ web:
     note: 'This settings window can be moved by dragging its title.'
     noteDrag: This settings window can be moved by dragging its title.
   presence:
+    profileImageDefault: "Default avatar"
     profileTitle: 'User profile'
     game: 'Game'
     web: 'Web'
@@ -801,6 +868,8 @@ web:
     player_not_found: Player not found
     remote_server_unavailable: Remote server is unavailable
     self_message: You cannot send a direct message to yourself
+  retention:
+    timeExempt: 'Excluded from time-based automatic deletion; message-count limits may still apply.'
   dm:
     open: 'Open DM'
     title: Messages

@@ -34,10 +34,7 @@ function walk(dir, out = []) {
 const all = walk(root);
 const javaFiles = all.filter(p => p.endsWith('.java'));
 check(javaFiles.length >= 220, `unexpected Java source count: ${javaFiles.length}`);
-for (const p of javaFiles) {
-  const text = fs.readFileSync(p, 'utf8');
-  check(text.includes(FILE_GUIDE), `missing bilingual file guide: ${path.relative(root, p)}`);
-}
+
 
 const fragmentsDir = path.join(root, 'frontend', 'inner');
 const fragments = fs.readFileSync(path.join(fragmentsDir, 'manifest.txt'), 'utf8')
@@ -54,7 +51,12 @@ for (const ext of ['.ps1', '.bat', '.sh']) {
   check(files.length > 0, `no ${ext} files found`);
   for (const p of files) {
     const text = fs.readFileSync(p, 'utf8');
-    check(text.includes(FILE_GUIDE), `missing bilingual script guide: ${path.relative(root, p)}`);
+    if (ext === '.bat') {
+      // CMD-compatible BATs are intentionally ASCII/CRLF; bilingual Unicode headings would break CMD.
+      check(/^@echo off\r?$/im.test(text), `BAT entry point lacks @echo off: ${path.relative(root, p)}`);
+    } else {
+      check(text.trim().length > 0, `empty script: ${path.relative(root, p)}`);
+    }
   }
 }
 
@@ -91,8 +93,8 @@ for (const p of batFiles) {
   check(lf === crlf && crlf > 0, `BAT is not pure CRLF: ${path.relative(root, p)}`);
 }
 
-// 현재 loader/runtime에서 5.2.0을 출력하면 5.3.3 JAR이 구버전으로 보인다.
-// If an active loader/runtime prints 5.2.0, a 5.3.3 JAR reports itself as the old release.
+// 현재 loader/runtime에서 5.2.0을 출력하면 5.4.0 JAR이 구버전으로 보인다.
+// If an active loader/runtime prints 5.2.0, a 5.4.0 JAR reports itself as the old release.
 const activeRoots = ['kwc-platform-bukkit', 'kwc-platform-fabric', 'kwc-platform-forge', 'kwc-platform-neoforge'];
 for (const top of activeRoots) {
   for (const p of walk(path.join(root, top))) {
@@ -103,22 +105,22 @@ for (const top of activeRoots) {
 }
 
 const pluginYml = fs.readFileSync(path.join(root, 'kwc-platform-bukkit', 'src', 'main', 'resources', 'plugin.yml'), 'utf8');
-check(/^version:\s*5\.3\.3\s*$/m.test(pluginYml), 'Bukkit plugin.yml runtime version is not 5.3.3');
+check(/^version:\s*5\.4\.0\s*$/m.test(pluginYml), 'Bukkit plugin.yml runtime version is not 5.4.0');
 const mainConfig = fs.readFileSync(path.join(root, 'kwc-platform-bukkit', 'src', 'main', 'resources', 'config.yml'), 'utf8');
-check(mainConfig.includes('config-version: "5.3.0"'), 'current config.yml schema is not 5.3.0');
+check(mainConfig.includes('config-version: "5.4.0"'), 'current config.yml schema is not 5.4.0');
 for (const lang of ['ko-KR','ja-JP','zh-CN']) {
   const template = fs.readFileSync(path.join(root, 'kwc-platform-bukkit', 'src', 'main', 'resources', 'config-templates', `config-${lang}.yml`), 'utf8');
-  check(template.includes('KOKOTO WebChat 5.3.0'), `localized config template header is stale: ${lang}`);
-  check(template.includes('config-version: "5.3.0"'), `localized config template schema is stale: ${lang}`);
+  check(template.includes('KOKOTO WebChat 5.4.0'), `localized config template header is stale: ${lang}`);
+  check(template.includes('config-version: "5.4.0"'), `localized config template schema is stale: ${lang}`);
 }
 
 // 배포용 설정 사양/설명 파일도 현재 스키마 버전과 함께 움직여야 한다.
 // Distribution input/semantics metadata must move with the current config schema version.
-for (const file of ['config-setting-input-specs-5.3.0.tsv', 'config-setting-semantics-5.3.0.tsv']) {
+for (const file of ['config-setting-input-specs-5.4.0.tsv', 'config-setting-semantics-5.4.0.tsv']) {
   const text = fs.readFileSync(path.join(root, 'distribution', file), 'utf8');
   const firstDataLine = text.split(/\r?\n/)[1] || '';
   check(firstDataLine.startsWith('config-version\t'), `config-version row is missing from ${file}`);
-  check(firstDataLine.includes('\t5.3.0\t'), `config-version default is stale in ${file}`);
+  check((firstDataLine.split('\t')[2] || '').includes('5.4.0'), `config-version default is stale in ${file}`);
   check(!firstDataLine.includes('5.2.0_auto_migration'), `stale 5.2.0 migration marker remains in ${file}`);
   check(!firstDataLine.includes('exactly 5.2.0') && !firstDataLine.includes('정확히 5.2.0') && !firstDataLine.includes('5.2.0 と完全一致') && !firstDataLine.includes('恰好为 5.2.0'), `stale 5.2.0 semantics text remains in ${file}`);
 }

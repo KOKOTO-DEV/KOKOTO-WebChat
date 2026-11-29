@@ -24,6 +24,7 @@ public class GroupRoom {
     public long lastMessageId;
     public long updatedAt;
     public int unread;
+    public boolean retentionExempt;
     public int memberCount;
     public int onlineMemberCount;
     public boolean membershipEventsEnabled = true;
@@ -45,6 +46,7 @@ public class GroupRoom {
         m.put("lastMessageId", lastMessageId);
         m.put("updatedAt", updatedAt);
         m.put("unread", unread);
+        m.put("retentionExempt", retentionExempt);
         m.put("memberCount", memberCount);
         m.put("onlineMemberCount", onlineMemberCount);
         m.put("membershipEventsEnabled", membershipEventsEnabled);

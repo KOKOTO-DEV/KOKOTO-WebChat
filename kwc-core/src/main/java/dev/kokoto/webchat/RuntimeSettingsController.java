@@ -27,9 +27,35 @@ public final class RuntimeSettingsController {
     }
 
     public static final List<String> SUPPORTED_PATHS = List.of(
+            // Browser-facing chat appearance controls; pinned count is ADMIN-only.
+            "pinned.count-display", "pinned.show-to-logged-out",
+            "direct-message.show-retention-indicator", "group-chat.show-retention-indicator",
+            "direct-message.confirm-delete", "group-chat.confirm-leave", "group-chat.confirm-delete",
+            "ui.image-preview-enabled", "ui.image-preview-max-per-message", "ui.image-preview-max-height",
+            "preview.youtube-embed-enabled", "preview.youtube-click-to-load", "preview.media-click-to-load",
+            "preview.social-embeds.enabled", "preview.social-embeds.click-to-load",
+            "preview.social-embeds.tiktok.enabled", "preview.social-embeds.x.enabled",
+            "emoji.show-button", "emoji.favorites.enabled", "emoji.render-size-px", "emoji.picker-size-px",
+            "upload.clipboard-upload-enabled", "upload.clipboard-upload-send-mode",
+            "search.enabled", "search.result-limit",
+            "announcements.broadcast-to-web-chat",
+            "announcements.minecraft-join.enabled",
+            "announcements.minecraft-quit.enabled",
+            "announcements.first-join.enabled",
+            "announcements.death.enabled",
+            "announcements.advancement.enabled",
+            "announcements.server-start.enabled",
+            "announcements.server-stop.enabled",
+            "announcements.world-change.enabled",
+            "announcements.gamemode-change.enabled",
+            "announcements.level-change.enabled",
+            "announcements.bed-enter.enabled",
+            "announcements.web-login.enabled",
+            "announcements.web-logout.enabled",
+            "auth.registration-password-min-length", "auth.registration-password-max-length",
             "guest.enabled", "guest.allow-custom-name", "guest.cooldown-seconds", "guest.max-messages-per-minute",
             "captcha.mode", "captcha.math-complexity", "captcha.require-on-each-message", "captcha.pass-valid-minutes",
-            "auth.password-login", "auth.remember-session-days",
+            "auth.password-login", "auth.online-registration", "auth.web-login-without-prefix", "auth.remember-session-days",
             "admin.admin-session-expire-hours",
             "chat.typing-indicator.user-display-control", "chat.typing-indicator.open-chat.enabled",
             "chat.typing-indicator.dm.enabled", "chat.typing-indicator.group-chat.enabled",
@@ -60,6 +86,9 @@ public final class RuntimeSettingsController {
         try { parsed = parse(key, rawValue); }
         catch (IllegalArgumentException ex) { return Result.error(key, ex.getMessage()); }
 
+        if (("auth.registration-password-min-length".equals(key) && (Integer)parsed > c.registrationPasswordMaxLength)
+                || ("auth.registration-password-max-length".equals(key) && (Integer)parsed < c.registrationPasswordMinLength))
+            return Result.error(key, "password_length_range_invalid");
         Path configFile = host.dataDirectory().resolve("config.yml");
         Object persisted;
         try {
@@ -104,6 +133,9 @@ public final class RuntimeSettingsController {
             catch (IllegalArgumentException ex) { return BatchResult.error(key + ":" + ex.getMessage()); }
         }
 
+        int minimum = (Integer)parsedValues.getOrDefault("auth.registration-password-min-length", host.configValues().registrationPasswordMinLength);
+        int maximum = (Integer)parsedValues.getOrDefault("auth.registration-password-max-length", host.configValues().registrationPasswordMaxLength);
+        if (minimum > maximum) return BatchResult.error("password_length_range_invalid");
         Path configFile = host.dataDirectory().resolve("config.yml");
         LinkedHashMap<String,Object> persistedValues = new LinkedHashMap<>();
         try {
@@ -390,6 +422,47 @@ public final class RuntimeSettingsController {
     public static Object value(ConfigValues c, String path) {
         if (c == null) return null;
         return switch (path) {
+            case "pinned.count-display" -> c.pinnedCountDisplay;
+            case "pinned.show-to-logged-out" -> c.pinnedShowToLoggedOut;
+            case "direct-message.show-retention-indicator" -> c.directMessageShowRetentionBadge;
+            case "group-chat.show-retention-indicator" -> c.groupChatShowRetentionBadge;
+            case "direct-message.confirm-delete" -> c.directMessageConfirmDelete;
+            case "group-chat.confirm-leave" -> c.groupChatConfirmLeave;
+            case "group-chat.confirm-delete" -> c.groupChatConfirmDelete;
+            case "ui.image-preview-enabled" -> c.imagePreviewEnabled;
+            case "ui.image-preview-max-per-message" -> c.imagePreviewMaxPerMessage;
+            case "ui.image-preview-max-height" -> c.imagePreviewMaxHeight;
+            case "preview.youtube-embed-enabled" -> c.youtubeEmbedEnabled;
+            case "preview.youtube-click-to-load" -> c.youtubeClickToLoad;
+            case "preview.media-click-to-load" -> c.mediaClickToLoad;
+            case "preview.social-embeds.enabled" -> c.socialEmbedsEnabled;
+            case "preview.social-embeds.click-to-load" -> c.socialEmbedsClickToLoad;
+            case "preview.social-embeds.tiktok.enabled" -> c.tiktokEmbedEnabled;
+            case "preview.social-embeds.x.enabled" -> c.xEmbedEnabled;
+            case "emoji.show-button" -> c.emojiShowButton;
+            case "emoji.favorites.enabled" -> c.emojiFavoritesEnabled;
+            case "emoji.render-size-px" -> c.emojiRenderSizePx;
+            case "emoji.picker-size-px" -> c.emojiPickerSizePx;
+            case "upload.clipboard-upload-enabled" -> c.uploadClipboardEnabled;
+            case "upload.clipboard-upload-send-mode" -> c.uploadClipboardSendMode;
+            case "search.enabled" -> c.searchEnabled;
+            case "search.result-limit" -> c.searchResultLimit;
+            case "auth.registration-password-min-length" -> c.registrationPasswordMinLength;
+            case "auth.registration-password-max-length" -> c.registrationPasswordMaxLength;
+            case "announcements.broadcast-to-web-chat" -> c.announcementsBroadcastToWebChat;
+            case "announcements.minecraft-join.enabled" -> c.announcements != null && c.announcements.get("minecraft-join") != null && c.announcements.get("minecraft-join").enabled;
+            case "announcements.minecraft-quit.enabled" -> c.announcements != null && c.announcements.get("minecraft-quit") != null && c.announcements.get("minecraft-quit").enabled;
+            case "announcements.first-join.enabled" -> c.announcements != null && c.announcements.get("first-join") != null && c.announcements.get("first-join").enabled;
+            case "announcements.death.enabled" -> c.announcements != null && c.announcements.get("death") != null && c.announcements.get("death").enabled;
+            case "announcements.advancement.enabled" -> c.announcements != null && c.announcements.get("advancement") != null && c.announcements.get("advancement").enabled;
+            case "announcements.server-start.enabled" -> c.announcements != null && c.announcements.get("server-start") != null && c.announcements.get("server-start").enabled;
+            case "announcements.server-stop.enabled" -> c.announcements != null && c.announcements.get("server-stop") != null && c.announcements.get("server-stop").enabled;
+            case "announcements.world-change.enabled" -> c.announcements != null && c.announcements.get("world-change") != null && c.announcements.get("world-change").enabled;
+            case "announcements.gamemode-change.enabled" -> c.announcements != null && c.announcements.get("gamemode-change") != null && c.announcements.get("gamemode-change").enabled;
+            case "announcements.level-change.enabled" -> c.announcements != null && c.announcements.get("level-change") != null && c.announcements.get("level-change").enabled;
+            case "announcements.bed-enter.enabled" -> c.announcements != null && c.announcements.get("bed-enter") != null && c.announcements.get("bed-enter").enabled;
+            case "announcements.web-login.enabled" -> c.announcements != null && c.announcements.get("web-login") != null && c.announcements.get("web-login").enabled;
+            case "announcements.web-logout.enabled" -> c.announcements != null && c.announcements.get("web-logout") != null && c.announcements.get("web-logout").enabled;
             case "guest.enabled" -> c.guestEnabled;
             case "guest.allow-custom-name" -> c.guestAllowCustomName;
             case "guest.cooldown-seconds" -> c.guestCooldownSeconds;
@@ -399,6 +472,8 @@ public final class RuntimeSettingsController {
             case "captcha.require-on-each-message" -> c.captchaRequireOnEachMessage;
             case "captcha.pass-valid-minutes" -> c.captchaPassValidMinutes;
             case "auth.password-login" -> c.passwordLogin;
+            case "auth.online-registration" -> c.onlineRegistrationEnabled;
+            case "auth.web-login-without-prefix" -> c.webLoginWithoutPrefix;
             case "auth.remember-session-days" -> c.rememberSessionDays;
             case "admin.admin-session-expire-hours" -> c.adminSessionExpireHours;
             case "chat.typing-indicator.user-display-control" -> c.typingUserDisplayControl;
@@ -451,7 +526,9 @@ public final class RuntimeSettingsController {
     private static Object parse(String path, String raw) {
         String v = String.valueOf(raw == null ? "" : raw).trim();
         return switch (path) {
-            case "guest.enabled", "guest.allow-custom-name", "captcha.require-on-each-message", "auth.password-login",
+            case "announcements.broadcast-to-web-chat", "announcements.minecraft-join.enabled", "announcements.minecraft-quit.enabled", "announcements.first-join.enabled", "announcements.death.enabled", "announcements.advancement.enabled", "announcements.server-start.enabled", "announcements.server-stop.enabled", "announcements.world-change.enabled", "announcements.gamemode-change.enabled", "announcements.level-change.enabled", "announcements.bed-enter.enabled", "announcements.web-login.enabled", "announcements.web-logout.enabled",
+                 "pinned.show-to-logged-out", "direct-message.show-retention-indicator", "group-chat.show-retention-indicator", "direct-message.confirm-delete", "group-chat.confirm-leave", "group-chat.confirm-delete", "ui.image-preview-enabled", "preview.youtube-embed-enabled", "preview.youtube-click-to-load", "preview.media-click-to-load", "preview.social-embeds.enabled", "preview.social-embeds.click-to-load", "preview.social-embeds.tiktok.enabled", "preview.social-embeds.x.enabled", "emoji.show-button", "emoji.favorites.enabled", "upload.clipboard-upload-enabled", "search.enabled",
+                 "guest.enabled", "guest.allow-custom-name", "captcha.require-on-each-message", "auth.password-login", "auth.online-registration", "auth.web-login-without-prefix",
                  "chat.typing-indicator.user-display-control", "chat.typing-indicator.open-chat.enabled",
                  "chat.typing-indicator.dm.enabled", "chat.typing-indicator.group-chat.enabled",
                  "ui.user-profiles.enabled", "ui.user-profiles.allow-import-export",
@@ -464,6 +541,14 @@ public final class RuntimeSettingsController {
                  "content-filter.block.show-matched-word", "content-filter.anti-evasion.unicode-normalization",
                  "content-filter.anti-evasion.compact-match", "content-filter.anti-evasion.interleave-match",
                  "content-filter.anti-evasion.interleave-unlimited-gap", "content-filter.anti-evasion.collapse-repeats" -> parseBoolean(v);
+
+            case "ui.image-preview-max-per-message" -> parseInt(v, 0, 200);
+            case "ui.image-preview-max-height" -> parseInt(v, 0, 4096);
+            case "emoji.render-size-px" -> parseInt(v, 16, 1024);
+            case "emoji.picker-size-px" -> parseInt(v, 24, 1024);
+            case "search.result-limit" -> parseInt(v, 1, 100000);
+            case "auth.registration-password-min-length" -> parseInt(v, 8, 128);
+            case "auth.registration-password-max-length" -> parseInt(v, 8, 256);
             case "guest.cooldown-seconds", "guest.max-messages-per-minute", "captcha.pass-valid-minutes",
                  "auth.remember-session-days", "upload.cooldown-seconds", "upload.max-uploads-per-minute",
                  "upload.max-file-size-mb", "upload.max-total-size-mb", "upload.max-files-per-message",
@@ -471,6 +556,17 @@ public final class RuntimeSettingsController {
             case "admin.admin-session-expire-hours" -> parseInt(v, 0, 1_000_000);
             case "ui.user-profiles.max-profiles" -> parseInt(v, 0, 20);
             case "content-filter.anti-evasion.repeat-limit" -> parseInt(v, 1, 64);
+
+            case "pinned.count-display" -> {
+                String x = v.toUpperCase(Locale.ROOT);
+                if (!Set.of("MESSAGE", "TITLE", "BOTH", "NONE").contains(x)) throw new IllegalArgumentException("invalid_value");
+                yield x;
+            }
+            case "upload.clipboard-upload-send-mode" -> {
+                String x = v.toLowerCase(Locale.ROOT);
+                if (!Set.of("insert", "send").contains(x)) throw new IllegalArgumentException("invalid_value");
+                yield x;
+            }
             case "captcha.mode" -> {
                 String x = v.toLowerCase(Locale.ROOT);
                 if (!Set.of("off", "math", "text", "mixed").contains(x)) throw new IllegalArgumentException("invalid_value");
@@ -509,6 +605,99 @@ public final class RuntimeSettingsController {
 
     private static void apply(ConfigValues c, String path, Object value) {
         switch (path) {
+            case "pinned.count-display" -> c.pinnedCountDisplay = (String)value;
+            case "pinned.show-to-logged-out" -> c.pinnedShowToLoggedOut = (Boolean)value;
+            case "direct-message.show-retention-indicator" -> c.directMessageShowRetentionBadge = (Boolean)value;
+            case "group-chat.show-retention-indicator" -> c.groupChatShowRetentionBadge = (Boolean)value;
+            case "direct-message.confirm-delete" -> c.directMessageConfirmDelete = (Boolean)value;
+            case "group-chat.confirm-leave" -> c.groupChatConfirmLeave = (Boolean)value;
+            case "group-chat.confirm-delete" -> c.groupChatConfirmDelete = (Boolean)value;
+            case "ui.image-preview-enabled" -> c.imagePreviewEnabled = (Boolean)value;
+            case "ui.image-preview-max-per-message" -> c.imagePreviewMaxPerMessage = (Integer)value;
+            case "ui.image-preview-max-height" -> c.imagePreviewMaxHeight = (Integer)value;
+            case "preview.youtube-embed-enabled" -> c.youtubeEmbedEnabled = (Boolean)value;
+            case "preview.youtube-click-to-load" -> c.youtubeClickToLoad = (Boolean)value;
+            case "preview.media-click-to-load" -> c.mediaClickToLoad = (Boolean)value;
+            case "preview.social-embeds.enabled" -> c.socialEmbedsEnabled = (Boolean)value;
+            case "preview.social-embeds.click-to-load" -> c.socialEmbedsClickToLoad = (Boolean)value;
+            case "preview.social-embeds.tiktok.enabled" -> c.tiktokEmbedEnabled = (Boolean)value;
+            case "preview.social-embeds.x.enabled" -> c.xEmbedEnabled = (Boolean)value;
+            case "emoji.show-button" -> c.emojiShowButton = (Boolean)value;
+            case "emoji.favorites.enabled" -> c.emojiFavoritesEnabled = (Boolean)value;
+            case "emoji.render-size-px" -> c.emojiRenderSizePx = (Integer)value;
+            case "emoji.picker-size-px" -> c.emojiPickerSizePx = (Integer)value;
+            case "upload.clipboard-upload-enabled" -> c.uploadClipboardEnabled = (Boolean)value;
+            case "upload.clipboard-upload-send-mode" -> c.uploadClipboardSendMode = (String)value;
+            case "search.enabled" -> c.searchEnabled = (Boolean)value;
+            case "search.result-limit" -> c.searchResultLimit = (Integer)value;
+            case "auth.registration-password-min-length" -> c.registrationPasswordMinLength = (Integer)value;
+            case "auth.registration-password-max-length" -> c.registrationPasswordMaxLength = (Integer)value;
+            case "announcements.broadcast-to-web-chat" -> c.announcementsBroadcastToWebChat = (Boolean)value;
+            case "announcements.minecraft-join.enabled" -> {
+                if (c.announcements == null) c.announcements = new LinkedHashMap<>();
+                ConfigValues.AnnouncementConfig prev = c.announcements.get("minecraft-join");
+                c.announcements.put("minecraft-join", new ConfigValues.AnnouncementConfig((Boolean)value, prev == null ? "" : prev.message));
+            }
+            case "announcements.minecraft-quit.enabled" -> {
+                if (c.announcements == null) c.announcements = new LinkedHashMap<>();
+                ConfigValues.AnnouncementConfig prev = c.announcements.get("minecraft-quit");
+                c.announcements.put("minecraft-quit", new ConfigValues.AnnouncementConfig((Boolean)value, prev == null ? "" : prev.message));
+            }
+            case "announcements.first-join.enabled" -> {
+                if (c.announcements == null) c.announcements = new LinkedHashMap<>();
+                ConfigValues.AnnouncementConfig prev = c.announcements.get("first-join");
+                c.announcements.put("first-join", new ConfigValues.AnnouncementConfig((Boolean)value, prev == null ? "" : prev.message));
+            }
+            case "announcements.death.enabled" -> {
+                if (c.announcements == null) c.announcements = new LinkedHashMap<>();
+                ConfigValues.AnnouncementConfig prev = c.announcements.get("death");
+                c.announcements.put("death", new ConfigValues.AnnouncementConfig((Boolean)value, prev == null ? "" : prev.message));
+            }
+            case "announcements.advancement.enabled" -> {
+                if (c.announcements == null) c.announcements = new LinkedHashMap<>();
+                ConfigValues.AnnouncementConfig prev = c.announcements.get("advancement");
+                c.announcements.put("advancement", new ConfigValues.AnnouncementConfig((Boolean)value, prev == null ? "" : prev.message));
+            }
+            case "announcements.server-start.enabled" -> {
+                if (c.announcements == null) c.announcements = new LinkedHashMap<>();
+                ConfigValues.AnnouncementConfig prev = c.announcements.get("server-start");
+                c.announcements.put("server-start", new ConfigValues.AnnouncementConfig((Boolean)value, prev == null ? "" : prev.message));
+            }
+            case "announcements.server-stop.enabled" -> {
+                if (c.announcements == null) c.announcements = new LinkedHashMap<>();
+                ConfigValues.AnnouncementConfig prev = c.announcements.get("server-stop");
+                c.announcements.put("server-stop", new ConfigValues.AnnouncementConfig((Boolean)value, prev == null ? "" : prev.message));
+            }
+            case "announcements.world-change.enabled" -> {
+                if (c.announcements == null) c.announcements = new LinkedHashMap<>();
+                ConfigValues.AnnouncementConfig prev = c.announcements.get("world-change");
+                c.announcements.put("world-change", new ConfigValues.AnnouncementConfig((Boolean)value, prev == null ? "" : prev.message));
+            }
+            case "announcements.gamemode-change.enabled" -> {
+                if (c.announcements == null) c.announcements = new LinkedHashMap<>();
+                ConfigValues.AnnouncementConfig prev = c.announcements.get("gamemode-change");
+                c.announcements.put("gamemode-change", new ConfigValues.AnnouncementConfig((Boolean)value, prev == null ? "" : prev.message));
+            }
+            case "announcements.level-change.enabled" -> {
+                if (c.announcements == null) c.announcements = new LinkedHashMap<>();
+                ConfigValues.AnnouncementConfig prev = c.announcements.get("level-change");
+                c.announcements.put("level-change", new ConfigValues.AnnouncementConfig((Boolean)value, prev == null ? "" : prev.message));
+            }
+            case "announcements.bed-enter.enabled" -> {
+                if (c.announcements == null) c.announcements = new LinkedHashMap<>();
+                ConfigValues.AnnouncementConfig prev = c.announcements.get("bed-enter");
+                c.announcements.put("bed-enter", new ConfigValues.AnnouncementConfig((Boolean)value, prev == null ? "" : prev.message));
+            }
+            case "announcements.web-login.enabled" -> {
+                if (c.announcements == null) c.announcements = new LinkedHashMap<>();
+                ConfigValues.AnnouncementConfig prev = c.announcements.get("web-login");
+                c.announcements.put("web-login", new ConfigValues.AnnouncementConfig((Boolean)value, prev == null ? "" : prev.message));
+            }
+            case "announcements.web-logout.enabled" -> {
+                if (c.announcements == null) c.announcements = new LinkedHashMap<>();
+                ConfigValues.AnnouncementConfig prev = c.announcements.get("web-logout");
+                c.announcements.put("web-logout", new ConfigValues.AnnouncementConfig((Boolean)value, prev == null ? "" : prev.message));
+            }
             case "guest.enabled" -> c.guestEnabled = (Boolean)value;
             case "guest.allow-custom-name" -> c.guestAllowCustomName = (Boolean)value;
             case "guest.cooldown-seconds" -> c.guestCooldownSeconds = (Integer)value;
@@ -518,6 +707,8 @@ public final class RuntimeSettingsController {
             case "captcha.require-on-each-message" -> c.captchaRequireOnEachMessage = (Boolean)value;
             case "captcha.pass-valid-minutes" -> c.captchaPassValidMinutes = (Integer)value;
             case "auth.password-login" -> c.passwordLogin = (Boolean)value;
+            case "auth.online-registration" -> c.onlineRegistrationEnabled = (Boolean)value;
+            case "auth.web-login-without-prefix" -> c.webLoginWithoutPrefix = (Boolean)value;
             case "auth.remember-session-days" -> c.rememberSessionDays = (Integer)value;
             case "admin.admin-session-expire-hours" -> c.adminSessionExpireHours = (Integer)value;
             case "chat.typing-indicator.user-display-control" -> c.typingUserDisplayControl = (Boolean)value;

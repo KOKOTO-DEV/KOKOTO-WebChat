@@ -2,17 +2,17 @@
 # 核心设置
 # =============================================================================
 
-# KOKOTO WebChat 5.3.0
+# KOKOTO WebChat 5.4.0
 # KWC config-comment-language: zh-CN
 
 
 # 配置版本。旧版本迁移时会尽量保留现有设置值。
 # <version>_auto_migration 状态会继续应用同版本模板补全。
 # 修改 ui.language 时可保留设置值，只重新生成注释/布局语言。
-config-version: "5.3.0"
+config-version: "5.4.0"
 
 # 当前 KOKOTO WebChat 发行版本。仅用于显示，KWC 会自动同步为当前版本。
-release-version: "5.3.3"
+release-version: "5.4.0"
 
 # 总开关。false 时仍可使用 /kchat reload，但不会启动 Web/聊天服务。
 # 新配置默认生成为 false，便于检查后再启用。
@@ -292,6 +292,7 @@ chat:
     # 已绑定 Web 发送者名称的 Minecraft 悬停文本。
     # 支持 placeholder：{display}、{real}、{uuid}、{source}。
     text: "&f{real}"
+# Message control aliases (:newline:, :blankline:, :tab:) are independent of emoji.message-token-limit.
 message-tokens:
   # 启用服务器端消息 token 展开，包括 newline、blank-line、tab 和 custom 替换。
   enabled: true
@@ -429,6 +430,8 @@ pinned:
   max-pins: 20
   # 允许未登录/访客查看置顶消息区域；管理置顶仍需正常权限校验。
   show-to-logged-out: true
+  # 数量显示: MESSAGE=消息栏的“另有N条”，TITLE=弹窗标题旁的总数，BOTH=两处，NONE=隐藏。
+  count-display: MESSAGE
   # 把置顶消息引用的文件视为保留引用，避免被普通未引用上传清理删除。
   preserve-uploads: true
 direct-message:
@@ -442,6 +445,8 @@ direct-message:
   # 已存储 DM 消息的按时间保留天数。
   # 0 表示不按时间过期。
   retention-days: 0
+  # 在私信会话列表和标题中显示保留期徽章；false 表示隐藏。
+  show-retention-indicator: true
   # 每个 DM thread 按数量保留的最大消息数。
   # 0 表示不限制数量。
   max-messages-per-thread: 0
@@ -491,6 +496,8 @@ group-chat:
   # 已存储群组房间消息的按时间保留天数。
   # 0 表示不按时间过期。
   retention-days: 30
+  # 在群聊房间列表和标题中显示保留期徽章；false 表示隐藏。
+  show-retention-indicator: true
   # 每个群组房间按数量保留的最大消息数。
   # 0 表示不限制数量。
   max-messages-per-room: 1000
@@ -652,6 +659,15 @@ auth:
   link-code-max-per-minute: 10
   # 允许已绑定账号在 link-code 设置后使用 KWC 密码登录 Web 聊天。
   password-login: true
+  # KWC 5.4.0: Allow independent web-only signups (default off; enable only behind HTTPS).
+  online-registration: false
+  # Allow web-only users to omit "web:" on login when their name does not conflict
+  # with a Minecraft/local account. Explicit web:<name> always works.
+  web-login-without-prefix: false
+  # 新注册 Web 账号密码最小长度（8～128），默认为12。
+  registration-password-min-length: 12
+  # 新注册 Web 账号密码最大长度（最小值～256），默认为128。
+  registration-password-max-length: 128
   # 普通 USER/MODERATOR Web 会话的过期天数。
   # <=0 时不设置 expiry timestamp。
   remember-session-days: 30
@@ -852,6 +868,7 @@ ui:
   # Web 聊天时间戳使用的时区。
   # local 使用浏览器/设备时区；可用 UTC、Asia/Seoul 等有效 Java/IANA zone id；无效值回退到
   # local。
+  # 游戏内活动结束时间也使用此时区；local 则使用 Minecraft 服务器时区。
   time-zone: "local"
   # 默认 Web 主题。
   # 支持：system、dark、light、high-contrast。

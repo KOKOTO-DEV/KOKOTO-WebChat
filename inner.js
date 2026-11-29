@@ -166,6 +166,8 @@
     directMessageAllowWebSend: true,
     directMessageMaxMessageLength: 500,
     directMessageRetentionDays: 0,
+    presentationServerDefaults: {},
+    directMessageShowRetentionBadge: true,
     directMessageWebUnreadBadge: true,
     directMessageConfirmDelete: true,
     dmUnread: 0,
@@ -221,6 +223,7 @@
     groupChatAllowRoomPasswords: true,
     groupChatMaxMessageLength: 500,
     groupChatRetentionDays: 30,
+    groupChatShowRetentionBadge: true,
     groupChatConfirmLeave: true,
     groupChatConfirmDelete: true,
     groupPinsEnabled: true,
@@ -1762,6 +1765,9 @@
     delete fetchOpts.timeoutMs;
     const returnHttpErrorResponse = fetchOpts.returnHttpErrorResponse === true;
     delete fetchOpts.returnHttpErrorResponse;
+    const includeEtag = fetchOpts.includeEtag === true;
+    delete fetchOpts.includeEtag;
+    delete fetchOpts.allowNotModified;
     const isFormData = typeof FormData !== "undefined" && fetchOpts.body instanceof FormData;
     const isUrlEncoded = typeof URLSearchParams !== "undefined" && fetchOpts.body instanceof URLSearchParams;
     fetchOpts.headers = Object.assign((isFormData || isUrlEncoded) ? {} : {"Content-Type": "application/json"}, fetchOpts.headers || {});
@@ -1780,6 +1786,12 @@
     }
 
     return fetch(apiBase + path, fetchOpts).then(async r => {
+      // /emojis revalidates the application-owned catalog via ETag. A 304 has
+      // no JSON body and is not an HTTP error for this single opt-in caller.
+      if (r.status === 304 && opts.allowNotModified === true) {
+        recoverOperationalIssue(operationalApiKey(path));
+        return {notModified: true, etag: r.headers.get("ETag") || ""};
+      }
       if (!r.ok) {
         let response = null;
         try { response = await r.clone().json(); } catch (_) {}
@@ -1798,6 +1810,12 @@
         throw err;
       }
       recoverOperationalIssue(operationalApiKey(path));
+      if (includeEtag) {
+        return r.json().then(value => {
+          if (value && typeof value === "object") value._kwcCatalogEtag = r.headers.get("ETag") || "";
+          return value;
+        });
+      }
       return r.json();
     }).catch(err => {
       if (!err || !err.status) {
@@ -2144,7 +2162,7 @@
     // an image is still being fetched/decoded, which is exactly the token -> icon
     // delay seen with registered emojis. The fixed box + aria-label preserves
     // layout/accessibility without leaking the transport token onto the screen.
-    return `<img class="kwc-custom-emoji" src="${esc(item.url)}" alt="" role="img" title="${esc(title)}" aria-label="${esc(title)}" data-emoji-title="${esc(title)}" loading="eager" decoding="async" draggable="false" width="${size}" height="${size}" style="width:${size}px;height:${size}px;">`;
+    return `<img class="kwc-custom-emoji" data-kwc-emoji-id="${esc(item.id)}" src="${esc(item.url)}" alt="" role="img" title="${esc(title)}" aria-label="${esc(title)}" data-emoji-title="${esc(title)}" loading="eager" decoding="async" draggable="false" width="${size}" height="${size}" style="width:${size}px;height:${size}px;">`;
   }
 
   function customEmojiRetryUrl(rawUrl, attempt) {
@@ -2168,12 +2186,22 @@
     root.querySelectorAll("img.kwc-custom-emoji").forEach(img => {
       if (!img || img.dataset.kwcEmojiRecoveryInstalled === "1") return;
       img.dataset.kwcEmojiRecoveryInstalled = "1";
-      const originalSrc = String(img.getAttribute("src") || "").trim();
+      let originalSrc = String(img.getAttribute("src") || "").trim();
       if (!originalSrc) return;
       let attempts = 0;
       let retryTimer = null;
       let retryScheduled = false;
       const retryDelays = [120, 420, 1200, 3000];
+      img.dataset.kwcEmojiSource = originalSrc;
+      img._kwcEmojiSetSource = next => {
+        if (retryTimer) clearTimeout(retryTimer);
+        retryTimer = null;
+        retryScheduled = false;
+        attempts = 0;
+        originalSrc = next;
+        img.dataset.kwcEmojiSource = next;
+        img.setAttribute("src", next);
+      };
 
       const retry = () => {
         if (retryScheduled || attempts >= retryDelays.length || !img.isConnected) return;
@@ -2186,12 +2214,13 @@
           if (!img.isConnected || attempts >= retryDelays.length) return;
           attempts = nextAttempt;
           const retrySrc = customEmojiRetryUrl(originalSrc, attempts);
+          const sourceAtRetry = originalSrc;
           // Clearing first forces a new element-level request. Every retry gets a
           // cache-buster, preventing a transient refresh-time failure from being
           // reused by the browser or an intermediate map/reverse-proxy cache.
           img.removeAttribute("src");
           requestAnimationFrame(() => {
-            if (img.isConnected) img.setAttribute("src", retrySrc);
+            if (img.isConnected && originalSrc === sourceAtRetry) img.setAttribute("src", retrySrc);
           });
         }, delay);
       };
@@ -2485,6 +2514,12 @@
     if (!scroll) return null;
     const maxTop = Math.max(0, Number(scroll.scrollHeight || 0) - Number(scroll.clientHeight || 0));
     const current = Number(scroll.scrollTop || 0);
+    if (scroll._kwcEmojiVirtual && scroll._kwcEmojiVirtual.step > 0) {
+      const step = scroll._kwcEmojiVirtual.step;
+      const next = direction > 0 ? (Math.floor((current + 2) / step) + 1) * step
+        : (Math.ceil((current - 2) / step) - 1) * step;
+      return Math.max(0, Math.min(maxTop, Math.round(next)));
+    }
     const rows = emojiPanelRowScrollTargets(panel).filter(v => v <= maxTop + 2);
     if (!rows.length) {
       const row = emojiGridRowStepPx(panel);
@@ -2760,7 +2795,7 @@
       const item = customEmojiByToken(token);
       if (item && item.url) {
         const label = customEmojiTooltipText(item);
-        return `<img class="kwc-reaction-emoji" src="${esc(item.url)}" alt="" role="img" aria-label="${esc(label)}" loading="eager" decoding="async" draggable="false">`;
+        return `<img class="kwc-reaction-emoji" data-kwc-emoji-id="${esc(item.id)}" src="${esc(item.url)}" alt="" role="img" aria-label="${esc(label)}" loading="eager" decoding="async" draggable="false">`;
       }
     }
     return esc(raw);
@@ -4032,11 +4067,11 @@
         : null;
       if (!target) return null;
       const root = document.getElementById("kwc-root");
-      const dmModal = document.querySelector(".kwc-dm-modal-backdrop");
-      const pinnedModal = document.querySelector(".kwc-pinned-backdrop");
+      // DM lists, group rooms and detached conversations can coexist. Resolve
+      // the clicked timestamp's own container, not the first modal in the DOM.
+      const privateOrPinned = target.closest(".kwc-dm-modal-backdrop, .kwc-pinned-backdrop");
       return (!root || root.contains(target)
-        || (dmModal && dmModal.contains(target))
-        || (pinnedModal && pinnedModal.contains(target))) ? target : null;
+        || privateOrPinned) ? target : null;
     };
 
     document.addEventListener("click", event => {
@@ -6171,6 +6206,7 @@
     state.role = "";
     state.typingDisplayEnabled = true;
     state.typingPreferenceLoaded = false;
+    if (typeof applyPresentationPreferences === "function") applyPresentationPreferences();
     state.presenceStatus = "online";
     state.loggedInCount = 0;
     state.presencePreferenceLoaded = false;
@@ -9260,6 +9296,7 @@
       state.directMessageAllowWebSend = data.directMessageAllowWebSend !== false;
       state.directMessageMaxMessageLength = Math.max(0, Math.floor(Number(data.directMessageMaxMessageLength) || 0));
       state.directMessageRetentionDays = Math.max(0, Math.floor(Number(data.directMessageRetentionDays) || 0));
+      state.directMessageShowRetentionBadge = data.directMessageShowRetentionBadge !== false;
       state.directMessageWebUnreadBadge = data.directMessageWebUnreadBadge !== false;
       state.directMessageConfirmDelete = data.directMessageConfirmDelete !== false;
       state.selfMessageDeleteEnabled = data.selfMessageDeleteEnabled === true;
@@ -9271,6 +9308,7 @@
       state.groupChatAllowRoomPasswords = data.groupChatAllowRoomPasswords !== false;
       state.groupChatMaxMessageLength = Math.max(0, Math.floor(Number(data.groupChatMaxMessageLength) || 0));
       state.groupChatRetentionDays = Math.max(0, Math.floor(Number(data.groupChatRetentionDays) || 0));
+      state.groupChatShowRetentionBadge = data.groupChatShowRetentionBadge !== false;
       state.groupChatConfirmLeave = data.groupChatConfirmLeave !== false;
       state.groupChatConfirmDelete = data.groupChatConfirmDelete !== false;
       state.browserNotificationsEnabled = data.browserNotificationsEnabled !== false;
@@ -9327,7 +9365,19 @@
       }
       state.emojiRenderSizePx = Math.max(16, Math.min(1024, Number(data.emojiRenderSizePx) || 32));
       state.emojiPickerSizePx = Math.max(24, Math.min(1024, Number(data.emojiPickerSizePx) || 44));
-      applyEmojiPickerSize();
+      // Display and behavior always follow administrator configuration.
+      // Legacy account overrides are intentionally ignored.
+      state.presentationServerDefaults = {
+        dmRetentionBadge: data.directMessageShowRetentionBadge !== false,
+        groupRetentionBadge: data.groupChatShowRetentionBadge !== false,
+        dmConfirmDelete: data.directMessageConfirmDelete !== false,
+        groupConfirmLeave: data.groupChatConfirmLeave !== false,
+        groupConfirmDelete: data.groupChatConfirmDelete !== false,
+        imagePreviewEnabled: data.imagePreviewEnabled !== false,
+        emojiRenderSizePx: Math.max(16, Math.min(1024, Number(data.emojiRenderSizePx) || 32)),
+        emojiPickerSizePx: Math.max(24, Math.min(1024, Number(data.emojiPickerSizePx) || 44))
+      };
+      applyPresentationPreferences();
       updateDirectMessageComposeControls();
       state.emojiMessageTokenLimit = Math.max(0, Math.floor(Number(data.emojiMessageTokenLimit) || 0));
       state.emojiTokenFormat = normalizeEmojiTokenFormat(data.emojiTokenFormat);
@@ -10110,6 +10160,16 @@
       try { applyNotificationInboxState(JSON.parse(e.data || "{}")); } catch (_) {}
       publishStandalonePipStream("notification-inbox-state", e.data || "");
     });
+    es.addEventListener("runtime-settings", () => {
+      markStreamActivity();
+      loadConfig().then(() => {
+        renderPinnedBar();
+        renderGroupPinnedBar();
+        if (state.directMessageEnabled) loadDirectMessageThreads(true).catch(() => {});
+        if (state.groupChatEnabled) loadGroupChatRooms(true).catch(() => {});
+        scheduleVirtualRender({preserveScroll: true});
+      }).catch(() => {});
+    });
     es.addEventListener("typing-config", () => {
       markStreamActivity();
       loadConfig().catch(() => {});
@@ -10280,6 +10340,7 @@
     if (state.emojiPanelOpen || (panel && !panel.classList.contains("kwc-hidden"))) markNonScrollLayoutChange();
     state.emojiPanelOpen = false;
     resetEmojiSearchState("public");
+    disposeEmojiVirtualGrid(panel);
     if (panel) panel.classList.add("kwc-hidden");
     updateEmojiResizeHandleVisibility();
   }
@@ -10671,7 +10732,7 @@
       ? `<button type="button" class="kwc-emoji-favorite-toggle${favorite ? " kwc-active" : ""}" data-emoji-favorite-id="${esc(item.id)}" title="${esc(favoriteLabel)}" aria-label="${esc(favoriteLabel)}">${favorite ? "★" : "☆"}</button>`
       : "";
     return `<div class="kwc-emoji-item-wrap">`
-      + `<button type="button" class="kwc-emoji-item" data-emoji-id="${esc(item.id)}" title="${esc(label)}"><img src="${esc(item.url)}" alt="${esc(label)}" loading="lazy" draggable="false" style="width:${size}px;height:${size}px;"><span>${esc(label)}</span></button>`
+      + `<button type="button" class="kwc-emoji-item" data-emoji-id="${esc(item.id)}" title="${esc(label)}"><img data-kwc-emoji-id="${esc(item.id)}" src="${esc(item.url)}" alt="${esc(label)}" loading="lazy" draggable="false" style="width:${size}px;height:${size}px;"><span>${esc(label)}</span></button>`
       + favoriteControl
       + `</div>`;
   }
@@ -10713,6 +10774,7 @@
     const oldTop = Number(scroll.scrollTop || 0);
     const shown = favoriteCustomEmojiItems(state.emojiItems);
     scroll.innerHTML = emojiPanelGridHtml(shown, ctx.selected, false, "");
+    installEmojiVirtualGrid(panel, shown);
     installEmojiItemHandlers(panel);
     requestAnimationFrame(() => {
       if (scroll.isConnected) scroll.scrollTop = Math.max(0, Math.min(oldTop, scroll.scrollHeight - scroll.clientHeight));
@@ -10848,6 +10910,7 @@
     const matches = emojiPanelShownItems(state.emojiItems, current.selected, true, current.query);
     scroll.innerHTML = emojiPanelGridHtml(matches, current.selected, true, current.query);
     scroll.scrollTop = 0;
+    installEmojiVirtualGrid(panel, matches);
     installEmojiItemHandlers(panel);
   }
 
@@ -10927,7 +10990,16 @@
 
   function emojiPanelGridHtml(shown, selectedPack, searchOpen, query) {
     const arr = Array.isArray(shown) ? shown : [];
-    if (arr.length) return `<div class="kwc-emoji-grid">${arr.map(emojiButtonHtml).join("")}</div>`;
+    if (arr.length) {
+      if (arr.length > 180) {
+        // A stable canvas owns scroll height; replacing visible rows must never
+        // move a mobile browser's scroll anchor or collapse the scroll range.
+        return `<div class="kwc-emoji-virtual-canvas">`
+          + `<div class="kwc-emoji-grid kwc-emoji-virtual-grid">${arr.slice(0, 96).map(emojiButtonHtml).join("")}</div>`
+          + `</div>`;
+      }
+      return `<div class="kwc-emoji-grid">${arr.map(emojiButtonHtml).join("")}</div>`;
+    }
     const searching = searchOpen && !!normalizeCustomEmojiSearchText(query);
     const text = searching
       ? t("emoji.searchEmpty", "No matching emojis.")
@@ -10937,6 +11009,89 @@
           ? t("emoji.emptyFavorites", "No favorite emojis.")
           : t("emoji.emptyPack", "No emojis here.");
     return `<div class="kwc-emoji-empty">${esc(text)}</div>`;
+  }
+
+  // Window the picker (including DM/group searches) once a pack becomes large.
+  // The full catalog remains in memory for tokens, search, favorites and recent.
+  // Only visible image elements/buttons exist in the DOM, so `loading=lazy`
+  // cannot accidentally request thousands of offscreen thumbnails.
+  function updateEmojiVirtualGrid(scroll, force = false) {
+    const v = scroll && scroll._kwcEmojiVirtual;
+    if (!v || !scroll.isConnected) return;
+    const grid = scroll.querySelector(".kwc-emoji-virtual-grid");
+    const canvas = scroll.querySelector(".kwc-emoji-virtual-canvas");
+    if (!grid || !canvas) return;
+    const style = getComputedStyle(grid);
+    const columns = Math.max(1, String(style.gridTemplateColumns || "").split(/\s+/).filter(v => /^\d/.test(v)).length);
+    const first = grid.querySelector(".kwc-emoji-item-wrap");
+    const itemHeight = first ? (first.offsetHeight || first.getBoundingClientRect().height) : 0;
+    const rowGap = Math.max(0, parseFloat(style.rowGap || style.gap || "7") || 0);
+    const step = itemHeight > 0 ? itemHeight + rowGap : Math.max(40, emojiPickerSizePx() + 32 + rowGap);
+    if (!(step > 0) || !(scroll.clientWidth > 0)) return;
+    const totalRows = Math.ceil(v.items.length / columns);
+    const totalHeight = Math.max(0, totalRows * step - rowGap);
+    canvas.style.height = Math.round(totalHeight) + "px";
+    // iOS elastic overscroll and a newly smaller search result must not create
+    // an empty/reversed window. Do not write scrollTop during touch scrolling.
+    const maxTop = Math.max(0, totalHeight - scroll.clientHeight);
+    const visibleTop = Math.max(0, Math.min(Number(scroll.scrollTop) || 0, maxTop));
+    const firstVisible = Math.floor(visibleTop / step);
+    const startRow = Math.max(0, firstVisible - 5);
+    const endRow = Math.min(totalRows, firstVisible + Math.ceil(Math.max(160, scroll.clientHeight) / step) + 6);
+    if (!force && v.startRow === startRow && v.endRow === endRow
+        && v.columns === columns && Math.abs(v.step - step) < 0.5) return;
+    v.startRow = startRow;
+    v.endRow = endRow;
+    v.columns = columns;
+    v.step = step;
+    // Fixed-height virtual rows avoid shifts as the window crosses a boundary.
+    const start = startRow * columns;
+    const end = Math.min(v.items.length, endRow * columns);
+    grid.style.setProperty("grid-auto-rows", Math.max(1, step - rowGap) + "px", "important");
+    grid.style.transform = `translateY(${Math.round(startRow * step)}px)`;
+    grid.innerHTML = v.items.slice(start, end).map(emojiButtonHtml).join("");
+    installEmojiItemHandlers(v.panel);
+  }
+
+  function installEmojiVirtualGrid(panel, shown) {
+    const scroll = panel && panel.querySelector(".kwc-emoji-scroll");
+    if (!scroll) return;
+    if (scroll._kwcEmojiVirtualObserver) scroll._kwcEmojiVirtualObserver.disconnect();
+    if (scroll._kwcEmojiVirtualScroll) scroll.removeEventListener("scroll", scroll._kwcEmojiVirtualScroll);
+    if (scroll._kwcEmojiVirtualFrame) cancelAnimationFrame(scroll._kwcEmojiVirtualFrame);
+    scroll._kwcEmojiVirtualFrame = 0;
+    scroll._kwcEmojiVirtual = null;
+    const windowed = Array.isArray(shown) && shown.length > 180;
+    scroll.classList.toggle("kwc-emoji-windowed", windowed);
+    if (!windowed) return;
+    scroll._kwcEmojiVirtual = {items: shown, panel, startRow: -1, endRow: -1, columns: 0, step: 0};
+    const onScroll = () => {
+      if (scroll._kwcEmojiVirtualFrame) return;
+      scroll._kwcEmojiVirtualFrame = requestAnimationFrame(() => {
+        scroll._kwcEmojiVirtualFrame = 0;
+        updateEmojiVirtualGrid(scroll);
+      });
+    };
+    scroll._kwcEmojiVirtualScroll = onScroll;
+    scroll.addEventListener("scroll", onScroll, {passive: true});
+    if (typeof ResizeObserver === "function") {
+      const observer = new ResizeObserver(() => updateEmojiVirtualGrid(scroll, true));
+      observer.observe(scroll);
+      scroll._kwcEmojiVirtualObserver = observer;
+    }
+    // Initialize full height before the first paint/gesture, with a second pass
+    // for panels that become measurable only after their initial layout.
+    updateEmojiVirtualGrid(scroll, true);
+    requestAnimationFrame(() => updateEmojiVirtualGrid(scroll, true));
+  }
+
+  function disposeEmojiVirtualGrid(panel) {
+    if (!panel) return;
+    panel.querySelectorAll(".kwc-emoji-scroll").forEach(scroll => {
+      if (scroll._kwcEmojiVirtualObserver) scroll._kwcEmojiVirtualObserver.disconnect();
+      if (scroll._kwcEmojiVirtualFrame) cancelAnimationFrame(scroll._kwcEmojiVirtualFrame);
+      if (scroll._kwcEmojiVirtualScroll) scroll.removeEventListener("scroll", scroll._kwcEmojiVirtualScroll);
+    });
   }
 
   function setRenderedEmojiPanelHeight(kind, panel) {
@@ -10954,11 +11109,13 @@
     if (!scroll) return;
     const shown = recentCustomEmojiItems(state.emojiItems);
     scroll.innerHTML = emojiPanelGridHtml(shown, ctx.selected, false, "");
+    installEmojiVirtualGrid(panel, shown);
     installEmojiItemHandlers(panel);
   }
 
   function renderCustomEmojiPanel(panel, kind = "public") {
     if (!panel) return;
+    disposeEmojiVirtualGrid(panel);
     const previousTabs = panel.querySelector(".kwc-emoji-tabs");
     const previousTabsScrollLeft = previousTabs ? Number(previousTabs.scrollLeft || 0) : 0;
     const packs = Array.isArray(state.emojiPacks) ? state.emojiPacks : [];
@@ -11002,6 +11159,7 @@
     setRenderedEmojiPanelHeight(kind, panel);
     installEmojiPanelWheelStep(panel);
     installEmojiSearchDismissHandlers();
+    installEmojiVirtualGrid(panel, shown);
     renderEmojiSearchOverlay(kind, false);
 
     panel.querySelectorAll("[data-emoji-pack]").forEach(btn => {
@@ -11054,12 +11212,14 @@
       state.emojiEnabled = cached.enabled !== false;
       state.emojiPacks = Array.isArray(cached.packs) ? cached.packs : [];
       state.emojiItems = cached.items.map(item => Object.assign({}, item, {url: apiResourceUrl(item && item.url)}));
+      state.emojiCatalogEtag = String(cached.etag || "");
+      state.emojiCatalogLoaded = true;
       rebuildCustomEmojiLookups(state.emojiItems);
       state.emojiRenderSizePx = Math.max(16, Math.min(1024, Number(cached.renderSizePx ?? state.emojiRenderSizePx ?? 32)));
       state.emojiPickerSizePx = Math.max(24, Math.min(1024, Number(cached.pickerSizePx ?? state.emojiPickerSizePx ?? 44)));
       state.emojiMessageTokenLimit = Math.max(0, Math.floor(Number(cached.messageTokenLimit ?? state.emojiMessageTokenLimit ?? 0)));
       state.emojiTokenFormat = normalizeEmojiTokenFormat(cached.tokenFormat ?? state.emojiTokenFormat);
-      applyEmojiPickerSize();
+      applyPresentationPreferences();
       return state.emojiItems.length > 0;
     } catch (_) {
       return false;
@@ -11077,13 +11237,46 @@
         renderSizePx: payload.renderSizePx,
         pickerSizePx: payload.pickerSizePx,
         messageTokenLimit: payload.messageTokenLimit,
-        tokenFormat: payload.tokenFormat
+        tokenFormat: payload.tokenFormat,
+        etag: String(payload._kwcCatalogEtag || "")
       };
       localStorage.setItem(emojiCatalogCacheKey(), JSON.stringify(compact));
     } catch (_) {}
   }
 
+  function scheduleEmojiCatalogCacheStore(payload) {
+    // JSON.stringify plus synchronous localStorage writes can take noticeable
+    // main-thread time for thousands of items. Never do that in the middle of
+    // the initial chat/history render. Save the newest complete catalog at idle.
+    state.emojiCatalogCachePending = payload;
+    if (state.emojiCatalogCacheScheduled) return;
+    state.emojiCatalogCacheScheduled = true;
+    const flush = () => {
+      state.emojiCatalogCacheScheduled = false;
+      const latest = state.emojiCatalogCachePending;
+      state.emojiCatalogCachePending = null;
+      if (latest) storeEmojiCatalogCache(latest);
+    };
+    if (typeof requestIdleCallback === "function") requestIdleCallback(flush, {timeout: 4000});
+    else setTimeout(flush, 1200);
+  }
+
+  function refreshMountedCustomEmojiImages() {
+    // Reconciled messages and inactive private-window snapshots may keep their DOM.
+    // Update only emoji images; do not recreate messages or restart media players.
+    document.querySelectorAll("img[data-kwc-emoji-id]").forEach(img => {
+      const item = customEmojiById(img.dataset.kwcEmojiId);
+      if (!item || !item.url || (img.dataset.kwcEmojiSource || img.getAttribute("src")) === item.url) return;
+      if (typeof img._kwcEmojiSetSource === "function") img._kwcEmojiSetSource(item.url);
+      else {
+        img.dataset.kwcEmojiSource = item.url;
+        img.setAttribute("src", item.url);
+      }
+    });
+  }
+
   function refreshCustomEmojiRenderedSurfaces() {
+    refreshMountedCustomEmojiImages();
     if (state.messages && state.messages.length) scheduleVirtualRender({preserveScroll: true, deferDuringScroll: false});
     renderPinnedBar();
     refreshOpenPinnedModal();
@@ -11143,6 +11336,8 @@
       clearEmojiRetryTimer();
       state.emojiRetryAttempt = 0;
       state.emojiEnabled = false;
+      state.emojiCatalogEtag = "";
+      state.emojiCatalogLoaded = false;
       state.emojiPacks = [];
       state.emojiItems = [];
       state.emojiById = new Map();
@@ -11152,10 +11347,39 @@
       updateGroupChatComposeControls();
       return;
     }
+    // Normal refreshes share one request. An administrator/SSE forced refresh
+    // waits for that request and then reads the catalog again, so awaiters
+    // never receive stale data from a request begun before an admin edit.
+    if (state.emojiLoadPromise) {
+      if (options.force === true) {
+        if (!state.emojiPendingForcePromise) {
+          state.emojiPendingForcePromise = state.emojiLoadPromise.catch(() => null)
+            .then(() => loadEmojis(options))
+            .finally(() => { state.emojiPendingForcePromise = null; });
+        }
+        return state.emojiPendingForcePromise;
+      }
+      return state.emojiLoadPromise;
+    }
+    const run = async () => {
     state.emojiLoading = true;
     try {
       const force = options && options.force === true;
-      const res = await api("/emojis" + (force ? ("?_=" + Date.now()) : ""), force ? {cache: "no-store"} : {});
+      const etag = state.emojiCatalogLoaded ? String(state.emojiCatalogEtag || "") : "";
+      const res = await api("/emojis" + (force ? ("?_=" + Date.now()) : ""), {
+        cache: "no-store", timeoutMs: 20000,
+        allowNotModified: true, includeEtag: true,
+        headers: etag ? {"If-None-Match": etag} : {}
+      });
+      if (res.notModified) {
+        // The cached catalog is authoritative. Avoid parsing/allocating a
+        // second full item list, and never clear already rendered tokens.
+        clearEmojiRetryTimer();
+        state.emojiRetryAttempt = 0;
+        return true;
+      }
+      state.emojiCatalogLoaded = true;
+      state.emojiCatalogEtag = String(res._kwcCatalogEtag || "");
       state.emojiEnabled = res.enabled !== false;
       state.emojiPacks = Array.isArray(res.packs) ? res.packs : [];
       state.emojiItems = (Array.isArray(res.items) ? res.items : []).map(item => Object.assign({}, item, {
@@ -11168,13 +11392,13 @@
       // so the transport token is never painted while an image is loading.
       state.emojiRenderSizePx = Math.max(16, Math.min(1024, Number(res.renderSizePx ?? state.emojiRenderSizePx ?? 32)));
       state.emojiPickerSizePx = Math.max(24, Math.min(1024, Number(res.pickerSizePx ?? state.emojiPickerSizePx ?? 44)));
-      applyEmojiPickerSize();
+      applyPresentationPreferences();
       updateDirectMessageComposeControls();
       updateGroupChatComposeControls();
       // Zero is a valid server value meaning unlimited; do not use `||` here.
       state.emojiMessageTokenLimit = Math.max(0, Math.floor(Number(res.messageTokenLimit ?? state.emojiMessageTokenLimit ?? 0)));
       state.emojiTokenFormat = normalizeEmojiTokenFormat(res.tokenFormat ?? state.emojiTokenFormat);
-      storeEmojiCatalogCache(res);
+      scheduleEmojiCatalogCacheStore(res);
       clearEmojiRetryTimer();
       state.emojiRetryAttempt = 0;
       refreshCustomEmojiRenderedSurfaces();
@@ -11197,6 +11421,11 @@
       updateGroupChatComposeControls();
       renderEmojiPanel();
     }
+    };
+    const request = run();
+    state.emojiLoadPromise = request;
+    try { return await request; }
+    finally { state.emojiLoadPromise = null; }
   }
 
   function canUpload() {
@@ -12270,6 +12499,30 @@
     return t("pinned.untitled", "Pinned message");
   }
 
+  function pinnedCountDisplayMode() {
+    const mode = String((state.config && state.config.pinnedCountDisplay) || "MESSAGE").trim().toUpperCase();
+    return mode === "TITLE" || mode === "BOTH" || mode === "NONE" ? mode : "MESSAGE";
+  }
+
+  function showPinnedCountInMessage() {
+    const mode = pinnedCountDisplayMode();
+    return mode === "MESSAGE" || mode === "BOTH";
+  }
+
+  function showPinnedCountInTitle() {
+    const mode = pinnedCountDisplayMode();
+    return mode === "TITLE" || mode === "BOTH";
+  }
+
+  function pinnedModalTitleHtml(count) {
+    return esc(t("pinned.title", "Pinned messages")) + (showPinnedCountInTitle() ? ` <span class="kwc-pinned-title-count">(${Math.max(0, count)})</span>` : "");
+  }
+
+  function updatePinnedModalTitle(modalId, count) {
+    const header = document.querySelector(`#${modalId} .kwc-modal-head h3`);
+    if (header) header.innerHTML = pinnedModalTitleHtml(count);
+  }
+
   function renderGroupPinnedBar() {
     const bar = document.getElementById("kwc-group-pinned-bar");
     const open = document.getElementById("kwc-group-pinned-open");
@@ -12281,6 +12534,9 @@
     if (!visible) { label.textContent = ""; label.title = ""; return; }
     if (pins.length === 1) {
       label.innerHTML = renderCustomEmojiTokens(fmt("pinned.single", "{title}", {title: groupPinnedTitle(pins[0])}), false, true);
+      label.title = groupPinnedTitle(pins[0]);
+    } else if (!showPinnedCountInMessage()) {
+      label.innerHTML = renderCustomEmojiTokens(groupPinnedTitle(pins[0]), false, true);
       label.title = groupPinnedTitle(pins[0]);
     } else {
       label.textContent = "";
@@ -12311,6 +12567,7 @@
       if (roomId === String(state.groupActiveRoomId || "")) { state.groupPins = []; state.groupPinsCanPin = false; }
     }
     renderGroupPinnedBar();
+    refreshOpenGroupPinnedModal();
   }
 
   // room-local manager 권한으로 메시지를 고정하고 서버 응답 후 pin 목록을 다시 읽는다. max-pins와 실제 권한 판정은 서버가 최종 결정한다.
@@ -12369,6 +12626,7 @@
   function refreshOpenGroupPinnedModal() {
     const list = document.getElementById("kwc-group-pinned-list");
     if (!list) return;
+    updatePinnedModalTitle("kwc-group-pinned-modal", state.groupPins.length);
     list.innerHTML = "";
     if (!state.groupPins.length) { list.innerHTML = `<p>${esc(t("pinned.empty", "No pinned messages."))}</p>`; return; }
     state.groupPins.forEach((pin, index) => list.appendChild(renderGroupPinnedItem(pin, index, state.groupPins.length)));
@@ -12379,7 +12637,7 @@
     const old = document.getElementById("kwc-group-pinned-modal"); if (old) old.remove();
     const wrap = document.createElement("div");
     wrap.className = "kwc-modal-backdrop kwc-pinned-backdrop"; applyDetachedModalTheme(wrap); wrap.id = "kwc-group-pinned-modal";
-    wrap.innerHTML = `<div class="kwc-modal kwc-pinned-modal"><div class="kwc-modal-head"><h3>${esc(t("pinned.title", "Pinned messages"))}</h3><button class="kwc-button" id="kwc-group-pinned-close">${esc(t("button.close", "Close"))}</button></div><div class="kwc-pinned-list" id="kwc-group-pinned-list"></div></div>`;
+    wrap.innerHTML = `<div class="kwc-modal kwc-pinned-modal"><div class="kwc-modal-head"><h3>${pinnedModalTitleHtml(state.groupPins.length)}</h3><button class="kwc-button" id="kwc-group-pinned-close">${esc(t("button.close", "Close"))}</button></div><div class="kwc-pinned-list" id="kwc-group-pinned-list"></div></div>`;
     mountPrivateWindowOwnedOverlay("group", wrap); refreshOpenGroupPinnedModal();
     wrap.querySelector("#kwc-group-pinned-close").onclick = () => wrap.remove();
     wrap.addEventListener("click", e => {
@@ -12421,6 +12679,7 @@
   function refreshOpenPinnedModal() {
     const list = document.getElementById("kwc-pinned-list");
     if (!list) return;
+    updatePinnedModalTitle("kwc-pinned-modal", state.pins.length);
     list.innerHTML = "";
     if (!state.pins.length) {
       list.innerHTML = `<p>${esc(t("pinned.empty", "No pinned messages."))}</p>`;
@@ -12514,10 +12773,10 @@
     // Default chat width is around 372px, so do not collapse to a plain count there.
     // Only use compact count when the bar is truly too narrow to show a useful title.
     const compact = rootWidth < 260;
-    if (compact) {
+    if (compact && showPinnedCountInMessage()) {
       label.textContent = fmt("pinned.compact", "{count}", {count});
       label.title = count === 1 ? pinnedTooltip(state.pins[0]) : fmt("pinned.multiple", "{title} and {rest} more", {title: pinnedTooltip(state.pins[0]), rest: count - 1});
-    } else if (count === 1) {
+    } else if (count === 1 || !showPinnedCountInMessage()) {
       label.innerHTML = renderCustomEmojiTokens(fmt("pinned.single", "{title}", {title: pinnedTitle(state.pins[0])}), false, true);
       label.title = pinnedTooltip(state.pins[0]);
     } else {
@@ -12604,6 +12863,7 @@
       state.pinsCanPin = !!res.canPin;
       state.pins = canViewPinnedMessages() && Array.isArray(res.pins) ? res.pins : [];
       renderPinnedBar();
+      refreshOpenPinnedModal();
       syncRenderedMessageActions();
       if (state.messages && state.messages.length) scheduleVirtualRender({preserveScroll: true});
     } catch (_) {}
@@ -12654,7 +12914,7 @@
     wrap.innerHTML = `
       <div class="kwc-modal kwc-pinned-modal">
         <div class="kwc-modal-head">
-          <h3>${t("pinned.title", "Pinned messages")}</h3>
+          <h3>${pinnedModalTitleHtml(state.pins.length)}</h3>
           <button class="kwc-button" id="kwc-pinned-close">${t("button.close", "Close")}</button>
         </div>
         <div class="kwc-pinned-list" id="kwc-pinned-list"></div>
@@ -13018,6 +13278,59 @@
       ? discordAlertChannels.map(value => ({value, label:value}))
       : [{value: configuredAlertChannel, label: configuredAlertChannel || t("admin.discordAlertNoChannels", "No DiscordSRV channels available")}];
 
+    const displayRows = [
+      adminSettingInput("pinned.count-display", v["pinned.count-display"], "text", [
+        {value:"MESSAGE",label:t("admin.optionPinnedMessage","Message bar")},
+        {value:"TITLE",label:t("admin.optionPinnedTitle","Dialog title")},
+        {value:"BOTH",label:t("admin.optionPinnedBoth","Both")},
+        {value:"NONE",label:t("admin.optionPinnedNone","Hidden")}
+      ]),
+      adminSettingInput("pinned.show-to-logged-out", v["pinned.show-to-logged-out"], "boolean"),
+      adminSettingInput("direct-message.show-retention-indicator", v["direct-message.show-retention-indicator"], "boolean"),
+      adminSettingInput("group-chat.show-retention-indicator", v["group-chat.show-retention-indicator"], "boolean"),
+      adminSettingInput("direct-message.confirm-delete", v["direct-message.confirm-delete"], "boolean"),
+      adminSettingInput("group-chat.confirm-leave", v["group-chat.confirm-leave"], "boolean"),
+      adminSettingInput("group-chat.confirm-delete", v["group-chat.confirm-delete"], "boolean")
+    ];
+    const mediaRows = [
+      adminSettingInput("ui.image-preview-enabled", v["ui.image-preview-enabled"], "boolean"),
+      adminSettingInput("ui.image-preview-max-per-message", v["ui.image-preview-max-per-message"], "number"),
+      adminSettingInput("ui.image-preview-max-height", v["ui.image-preview-max-height"], "number"),
+      adminSettingInput("preview.youtube-embed-enabled", v["preview.youtube-embed-enabled"], "boolean"),
+      adminSettingInput("preview.youtube-click-to-load", v["preview.youtube-click-to-load"], "boolean"),
+      adminSettingInput("preview.media-click-to-load", v["preview.media-click-to-load"], "boolean"),
+      adminSettingInput("preview.social-embeds.enabled", v["preview.social-embeds.enabled"], "boolean"),
+      adminSettingInput("preview.social-embeds.click-to-load", v["preview.social-embeds.click-to-load"], "boolean"),
+      adminSettingInput("preview.social-embeds.tiktok.enabled", v["preview.social-embeds.tiktok.enabled"], "boolean"),
+      adminSettingInput("preview.social-embeds.x.enabled", v["preview.social-embeds.x.enabled"], "boolean"),
+      adminSettingInput("emoji.show-button", v["emoji.show-button"], "boolean"),
+      adminSettingInput("emoji.favorites.enabled", v["emoji.favorites.enabled"], "boolean"),
+      adminSettingInput("emoji.render-size-px", v["emoji.render-size-px"], "number"),
+      adminSettingInput("emoji.picker-size-px", v["emoji.picker-size-px"], "number"),
+      adminSettingInput("upload.clipboard-upload-enabled", v["upload.clipboard-upload-enabled"], "boolean"),
+      adminSettingInput("upload.clipboard-upload-send-mode", v["upload.clipboard-upload-send-mode"], "text", [
+        {value:"insert",label:t("admin.optionClipboardInsert","Insert into composer")},
+        {value:"send",label:t("admin.optionClipboardSend","Send immediately")}
+      ]),
+      adminSettingInput("search.enabled", v["search.enabled"], "boolean"),
+      adminSettingInput("search.result-limit", v["search.result-limit"], "number")
+    ];
+    const announcementRows = [
+      adminSettingInput("announcements.broadcast-to-web-chat", v["announcements.broadcast-to-web-chat"], "boolean"),
+      adminSettingInput("announcements.minecraft-join.enabled", v["announcements.minecraft-join.enabled"], "boolean"),
+      adminSettingInput("announcements.minecraft-quit.enabled", v["announcements.minecraft-quit.enabled"], "boolean"),
+      adminSettingInput("announcements.first-join.enabled", v["announcements.first-join.enabled"], "boolean"),
+      adminSettingInput("announcements.death.enabled", v["announcements.death.enabled"], "boolean"),
+      adminSettingInput("announcements.advancement.enabled", v["announcements.advancement.enabled"], "boolean"),
+      adminSettingInput("announcements.server-start.enabled", v["announcements.server-start.enabled"], "boolean"),
+      adminSettingInput("announcements.server-stop.enabled", v["announcements.server-stop.enabled"], "boolean"),
+      adminSettingInput("announcements.world-change.enabled", v["announcements.world-change.enabled"], "boolean"),
+      adminSettingInput("announcements.gamemode-change.enabled", v["announcements.gamemode-change.enabled"], "boolean"),
+      adminSettingInput("announcements.level-change.enabled", v["announcements.level-change.enabled"], "boolean"),
+      adminSettingInput("announcements.bed-enter.enabled", v["announcements.bed-enter.enabled"], "boolean"),
+      adminSettingInput("announcements.web-login.enabled", v["announcements.web-login.enabled"], "boolean"),
+      adminSettingInput("announcements.web-logout.enabled", v["announcements.web-logout.enabled"], "boolean"),
+    ];
     const guestCaptchaRows = [
       adminSettingInput("guest.enabled", v["guest.enabled"], "boolean"),
       adminSettingInput("guest.allow-custom-name", v["guest.allow-custom-name"], "boolean"),
@@ -13029,6 +13342,10 @@
       adminSettingInput("captcha.pass-valid-minutes", v["captcha.pass-valid-minutes"], "number")
     ];
     const authSessionRows = [
+      adminSettingInput("auth.online-registration", v["auth.online-registration"], "boolean"),
+      adminSettingInput("auth.web-login-without-prefix", v["auth.web-login-without-prefix"], "boolean"),
+      adminSettingInput("auth.registration-password-min-length", v["auth.registration-password-min-length"], "number"),
+      adminSettingInput("auth.registration-password-max-length", v["auth.registration-password-max-length"], "number"),
       adminSettingInput("auth.password-login", v["auth.password-login"], "boolean"),
       adminSettingInput("auth.remember-session-days", v["auth.remember-session-days"], "number"),
       adminSettingInput("admin.admin-session-expire-hours", v["admin.admin-session-expire-hours"], "number")
@@ -13084,6 +13401,9 @@
       <h4>${t("admin.settings", "Settings")}</h4>
       <p><small>${t("admin.settingsHint", "These settings are applied immediately and written to config.yml. Session lifetime changes also recalculate currently valid sessions from their creation time.")}</small></p>
       <div class="kwc-admin-section-stack kwc-settings-stack">
+        ${adminSettingGroup("admin.settingsGroupChatDisplay", "Chat display / message behavior", displayRows)}
+        ${adminSettingGroup("admin.settingsGroupMedia", "Media, emoji and search", mediaRows)}
+        ${adminSettingGroup("admin.settingsGroupAnnouncements", "Server announcements", announcementRows)}
         ${adminSettingGroup("admin.settingsGroupGuestCaptcha", "Guest & CAPTCHA", guestCaptchaRows)}
         ${adminSettingGroup("admin.settingsGroupAuthSessions", "Authentication & sessions", authSessionRows)}
         ${adminSettingGroup("admin.settingsGroupProfiles", "User profiles", profileRows)}
@@ -15381,6 +15701,7 @@
   }
 
   function clearAccountNotificationUiState() {
+    disconnectNotificationTargetViewportObservers();
     state.notificationInboxUnread = 0;
     state.notificationInboxItems = [];
     state.notificationInboxReadAt = 0;
@@ -15484,12 +15805,96 @@
     return consumeNotificationInboxItemIds(notificationInboxMatchingIds(target));
   }
 
+  // A scroll event alone is not a reliable "viewed" signal: public chat
+  // virtualizes/replaces rows after scrolling has gone idle, and private chat
+  // windows can be reparented. Observe ONLY current inbox message targets;
+  // IntersectionObserver fires again when the actual row enters the message
+  // viewport, even if no further scroll event occurs after DOM reconciliation.
+  const notificationTargetViewportObservers = {
+    public: {root:null, observer:null, nodes:new Set()},
+    dm: {root:null, observer:null, nodes:new Set()},
+    group: {root:null, observer:null, nodes:new Set()}
+  };
+
+  function disconnectNotificationTargetViewportObservers() {
+    Object.values(notificationTargetViewportObservers).forEach(entry => {
+      if (entry.observer) entry.observer.disconnect();
+      entry.root = null;
+      entry.observer = null;
+      entry.nodes.clear();
+    });
+  }
+
+  function watchNotificationTargetViewport(type, root, candidates) {
+    const record = notificationTargetViewportObservers[type];
+    if (!record) return;
+    if (record.root !== root) {
+      if (record.observer) record.observer.disconnect();
+      record.root = root;
+      record.observer = null;
+      record.nodes.clear();
+    }
+    if (!root || typeof IntersectionObserver !== "function") return;
+    if (!record.observer) {
+      record.observer = new IntersectionObserver(entries => {
+        // Do not acknowledge in the observer callback. The normal sweep also
+        // checks host attention, exact room/message id and overlap; a background
+        // tab, covered modal, or scrolled-past row is never acknowledged.
+        if (!entries.some(entry => entry.isIntersecting)) return;
+        if (type === "public") scheduleVisiblePublicNotificationRead();
+        else scheduleVisiblePrivateNotificationRead(type);
+      }, {root, threshold:[0, 0.25, 0.5]});
+    }
+    const next = new Set((Array.isArray(candidates) ? candidates : []).filter(el => el && el.isConnected));
+    record.nodes.forEach(node => {
+      if (!next.has(node)) {
+        record.observer.unobserve(node);
+        record.nodes.delete(node);
+      }
+    });
+    next.forEach(node => {
+      if (!record.nodes.has(node)) {
+        record.nodes.add(node);
+        record.observer.observe(node);
+      }
+    });
+  }
+
   function scheduleVisibleNotificationReadSweep() {
     // These schedulers independently verify active/focused host state, the exact
     // conversation, and actual message/viewport overlap before consuming rows.
     scheduleVisiblePublicNotificationRead();
     scheduleVisiblePrivateNotificationRead("dm");
     scheduleVisiblePrivateNotificationRead("group");
+  }
+
+  function notificationMessageViewportOverlap(rect, boxRect) {
+    const viewport = window.visualViewport;
+    const top = viewport ? Number(viewport.offsetTop) || 0 : 0;
+    const height = viewport ? Number(viewport.height) : Number(window.innerHeight);
+    const bottom = height > 0 ? top + height : Infinity;
+    return Math.min(rect.bottom, boxRect.bottom, bottom) - Math.max(rect.top, boxRect.top, top);
+  }
+
+  function notificationMessageActuallyExposed(el, boxRect) {
+    if (typeof document.elementFromPoint !== "function") return true;
+    const rect = el.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const leftEdge = viewport ? Number(viewport.offsetLeft) || 0 : 0;
+    const topEdge = viewport ? Number(viewport.offsetTop) || 0 : 0;
+    const width = viewport ? Number(viewport.width) : Number(window.innerWidth);
+    const height = viewport ? Number(viewport.height) : Number(window.innerHeight);
+    const left = Math.max(rect.left, boxRect.left, leftEdge);
+    const right = Math.min(rect.right, boxRect.right, width > 0 ? leftEdge + width : Infinity);
+    const top = Math.max(rect.top, boxRect.top, topEdge);
+    const bottom = Math.min(rect.bottom, boxRect.bottom, height > 0 ? topEdge + height : Infinity);
+    if (!(right > left && bottom > top)) return false;
+    const x = (left + right) / 2;
+    // A selected room behind another modal is not a viewed message.
+    return [0.2, 0.5, 0.8].some(ratio => {
+      const hit = document.elementFromPoint(x, top + (bottom - top) * ratio);
+      return hit === el || !!(hit && el.contains(hit));
+    });
   }
 
   var visiblePublicNotificationReadTimer = null;
@@ -15505,6 +15910,7 @@
       if (!box || box.clientHeight <= 0) return;
       const boxRect = box.getBoundingClientRect();
       const ids = [];
+      const watchedTargets = [];
       readNotificationInbox().forEach(item => {
         const messageId = String(item && item.messageId || "").trim();
         if (!messageId) return;
@@ -15513,11 +15919,13 @@
         if (!notificationInboxRemoveReadItemsEnabled() && !notificationInboxItemUnread(item)) return;
         const el = box.querySelector(`.kwc-msg[data-id="${cssEscapeValue(messageId)}"]`);
         if (!el) return;
+        watchedTargets.push(el);
         const rect = el.getBoundingClientRect();
-        const overlap = Math.min(rect.bottom, boxRect.bottom) - Math.max(rect.top, boxRect.top);
+        const overlap = notificationMessageViewportOverlap(rect, boxRect);
         const threshold = Math.min(24, Math.max(1, rect.height * 0.5));
-        if (overlap >= threshold && item.id) ids.push(String(item.id));
+        if (overlap >= threshold && notificationMessageActuallyExposed(el, boxRect) && item.id) ids.push(String(item.id));
       });
+      watchNotificationTargetViewport("public", box, watchedTargets);
       if (ids.length) consumeNotificationInboxItemIds(ids).catch(() => {});
     }, 120);
   }
@@ -15538,6 +15946,7 @@
       if (!box || box.clientHeight <= 0) return;
       const boxRect = box.getBoundingClientRect();
       const ids = [];
+      const watchedTargets = [];
       readNotificationInbox().forEach(item => {
         if (!item) return;
         const itemConversation = String(type === "group" ? item.groupRoomId : item.dmThreadId || "").trim();
@@ -15556,11 +15965,13 @@
         const attr = type === "group" ? "data-group-message-id" : "data-dm-message-id";
         const el = box.querySelector(`[${attr}="${cssEscapeValue(messageId)}"]`);
         if (!el) return;
+        watchedTargets.push(el);
         const rect = el.getBoundingClientRect();
-        const overlap = Math.min(rect.bottom, boxRect.bottom) - Math.max(rect.top, boxRect.top);
+        const overlap = notificationMessageViewportOverlap(rect, boxRect);
         const threshold = Math.min(24, Math.max(1, rect.height * 0.5));
-        if (overlap >= threshold && item.id) ids.push(String(item.id));
+        if (overlap >= threshold && notificationMessageActuallyExposed(el, boxRect) && item.id) ids.push(String(item.id));
       });
+      watchNotificationTargetViewport(type, box, watchedTargets);
       if (ids.length) consumeNotificationInboxItemIds(Array.from(new Set(ids))).catch(() => {});
     }, 120);
   }
@@ -16920,26 +17331,9 @@
   }
 
   function webPushScopeUrl() {
-    // Keep the service worker scope wide enough to see/focus the page where the
-    // user enabled push. In addon mode the chat app itself runs in an about:blank
-    // iframe, so using window.location would incorrectly fall back to /api/push/.
-    // Prefer the parent BlueMap URL that was captured at mount time.
-    try {
-      const pageHref = currentPageOpenUrl() || (window.location.href === "about:blank" ? window.location.origin + "/" : window.location.href);
-      const api = new URL(apiBase + "/push/", pageHref);
-      const current = new URL(pageHref, window.location.href === "about:blank" ? window.location.origin + "/" : window.location.href);
-      if (api.origin !== current.origin) return apiBase + "/push/";
-      const a = api.pathname.split("/").filter(Boolean);
-      const b = current.pathname.split("/").filter(Boolean);
-      const out = [];
-      for (let i = 0; i < Math.min(a.length, b.length); i++) {
-        if (a[i] !== b[i]) break;
-        out.push(a[i]);
-      }
-      return current.origin + "/" + (out.length ? out.join("/") + "/" : "");
-    } catch (_) {
-      try { return new URL("/", currentPageOpenUrl() || window.location.href).href; } catch (__) { return apiBase + "/push/"; }
-    }
+    // One registration per API deployment, even when main/test share an origin,
+    // account credentials and VAPID keys. Never reuse their common page root.
+    return new URL(apiBase.replace(/\/+$/, "") + "/push/", currentPageOpenUrl() || window.location.href).href;
   }
 
   function cleanNavigationBaseUrl(value) {
@@ -17098,7 +17492,7 @@
     }
     if (!("serviceWorker" in navigator)) return "";
     const reg = await navigator.serviceWorker.getRegistration(webPushScopeUrl()).catch(() => null);
-    if (!reg || !reg.pushManager) return "";
+    if (!reg || !reg.pushManager || new URL(reg.scope).href !== new URL(webPushScopeUrl()).href) return "";
     const sub = await reg.pushManager.getSubscription();
     if (!sub) return "";
     const endpoint = sub.endpoint || "";
@@ -17899,6 +18293,22 @@
       const name = String(item.name || "").trim();
       return `<option value="${esc(name)}" ${name === selected ? "selected" : ""}>${esc(name)}</option>`;
     }).join("");
+  }
+
+  // Display and behavior are administrator-controlled for every account.
+  // Ignore legacy per-account presentation values saved by previous releases.
+  function applyPresentationPreferences() {
+    const defaults = state.presentationServerDefaults || {};
+    if (!Object.keys(defaults).length) return;
+    state.directMessageShowRetentionBadge = defaults.dmRetentionBadge !== false;
+    state.groupChatShowRetentionBadge = defaults.groupRetentionBadge !== false;
+    state.directMessageConfirmDelete = defaults.dmConfirmDelete !== false;
+    state.groupChatConfirmLeave = defaults.groupConfirmLeave !== false;
+    state.groupChatConfirmDelete = defaults.groupConfirmDelete !== false;
+    if (state.config) state.config.imagePreviewEnabled = defaults.imagePreviewEnabled !== false;
+    state.emojiRenderSizePx = defaults.emojiRenderSizePx;
+    state.emojiPickerSizePx = defaults.emojiPickerSizePx;
+    applyEmojiPickerSize();
   }
 
   const USER_PREF_SECTION_STATE_KEY = "kwc.userPrefsSectionsOpen";
@@ -18867,22 +19277,42 @@
     const wrap = document.createElement("div");
     wrap.className = "kwc-modal-backdrop kwc-user-prefs-backdrop";
     applyDetachedModalTheme(wrap);
+    const registerPasswordMin = Math.max(8, Math.min(128, Number(state.config?.registrationPasswordMinLength) || 12));
+    const registerPasswordMax = Math.max(registerPasswordMin, Math.min(256, Number(state.config?.registrationPasswordMaxLength) || 128));
+    const passwordRangeLabel = t("registration.passwordRange", "Password ({min}–{max} characters)")
+      .replace("{min}", String(registerPasswordMin)).replace("{max}", String(registerPasswordMax));
     wrap.innerHTML = `
       <div class="kwc-modal">
         <h3>${t("login.title", "KOKOTO WebChat Login")}</h3>
         <div class="kwc-tabs">
           <button class="kwc-button kwc-tab" id="kwc-tab-login">${t("login.tabLogin", "Login")}</button>
           <button class="kwc-button kwc-tab" id="kwc-tab-link">${t("login.tabLink", "Link")}</button>
+          ${state.config?.onlineRegistrationEnabled ? `<button class="kwc-button kwc-tab" id="kwc-tab-register">${t("registration.tab", "Sign up")}</button>` : ""}
         </div>
 
         <div id="kwc-login-pane">
           <p>${t("login.description", "Log in with an already linked account.")}</p>
-          <input class="kwc-input" id="kwc-login-id" placeholder="${t("placeholder.username", "username")}">
+          <p>${state.config?.webLoginWithoutPrefix
+            ? t("login.webPrefixOptional", "Web-only accounts may log in without web: unless another account has the same name. Use web: to select the web account.")
+            : t("login.webPrefixRequired", "For web-only accounts, put web: before your username.")}</p>
+          <input class="kwc-input" id="kwc-login-id" placeholder="${t("placeholder.username", "username")} / web:username">
           <br><br>
           <input class="kwc-input" id="kwc-login-pw" type="password" placeholder="${t("placeholder.password", "password")}">
           <br><br>
           <button class="kwc-button" id="kwc-login-submit">${t("button.login", "Login")}</button>
           <button class="kwc-button" id="kwc-close">${t("button.close", "Close")}</button>
+        </div>
+
+        <div id="kwc-register-pane" class="kwc-hidden">
+          <p>${t("registration.description", "Create a web-only chat account without Minecraft.")}</p>
+          <input class="kwc-input" id="kwc-register-id" maxlength="16" autocomplete="username" placeholder="${t("registration.username", "Username (3–16 letters, digits, underscore)")}">
+          <br><br>
+          <input class="kwc-input" id="kwc-register-pw" type="password" minlength="${registerPasswordMin}" maxlength="${registerPasswordMax}" autocomplete="new-password" placeholder="${passwordRangeLabel}">
+          <br><br>
+          <input class="kwc-input" id="kwc-register-confirm" type="password" minlength="${registerPasswordMin}" maxlength="${registerPasswordMax}" autocomplete="new-password" placeholder="${t("registration.confirm", "Confirm password")}">
+          <br><br>
+          <button class="kwc-button" id="kwc-register-submit">${t("registration.submit", "Create web account")}</button>
+          <button class="kwc-button" id="kwc-close3">${t("button.close", "Close")}</button>
         </div>
 
         <div id="kwc-link-pane" class="kwc-hidden">
@@ -18899,14 +19329,53 @@
 
     const loginPane = wrap.querySelector("#kwc-login-pane");
     const linkPane = wrap.querySelector("#kwc-link-pane");
+    const registerPane = wrap.querySelector("#kwc-register-pane");
 
     wrap.querySelector("#kwc-tab-login").onclick = () => {
       loginPane.classList.remove("kwc-hidden");
       linkPane.classList.add("kwc-hidden");
+      registerPane.classList.add("kwc-hidden");
     };
     wrap.querySelector("#kwc-tab-link").onclick = () => {
       loginPane.classList.add("kwc-hidden");
+      registerPane.classList.add("kwc-hidden");
       linkPane.classList.remove("kwc-hidden");
+    };
+    const registerTab = wrap.querySelector("#kwc-tab-register");
+    if (registerTab) registerTab.onclick = () => {
+      loginPane.classList.add("kwc-hidden");
+      linkPane.classList.add("kwc-hidden");
+      registerPane.classList.remove("kwc-hidden");
+    };
+    const registerButton = wrap.querySelector("#kwc-register-submit");
+    if (registerButton) registerButton.onclick = async () => {
+      if (registerButton.disabled) return;
+      const username = wrap.querySelector("#kwc-register-id").value.trim();
+      const password = wrap.querySelector("#kwc-register-pw").value;
+      const confirm = wrap.querySelector("#kwc-register-confirm").value;
+      if (!/^[A-Za-z0-9_]{3,16}$/.test(username) || password.length < registerPasswordMin || password.length > registerPasswordMax) {
+        alert(t("registration.invalidRange", "Username must be 3–16 letters, digits or underscore; password must be {min}–{max} characters.")
+          .replace("{min}", String(registerPasswordMin)).replace("{max}", String(registerPasswordMax)));
+        return;
+      }
+      if (password !== confirm) {
+        alert(t("registration.mismatch", "Passwords do not match."));
+        return;
+      }
+      registerButton.disabled = true;
+      try {
+        const res = await api("/auth/register", {method:"POST", body:JSON.stringify({username,password})});
+        if (!res.ok) {
+          alertResponse("registration.failed", "Sign up failed: {error}", res);
+          return;
+        }
+        setLogin(res);
+        wrap.remove();
+        state.loginModalOpen = false;
+        updateFrameSize();
+      } finally {
+        if (document.body.contains(wrap)) registerButton.disabled = false;
+      }
     };
     const closeLoginModal = () => {
       wrap.remove();
@@ -18915,6 +19384,7 @@
     };
     wrap.querySelector("#kwc-close").onclick = closeLoginModal;
     wrap.querySelector("#kwc-close2").onclick = closeLoginModal;
+    wrap.querySelector("#kwc-close3").onclick = closeLoginModal;
 
     const submitLogin = async () => {
       const submit = wrap.querySelector("#kwc-login-submit");
@@ -19012,6 +19482,57 @@
     return stripWrappingParentheses(text);
   }
 
+
+
+  // The displayed days are the configured message-age limit, not a per-room expiration date.
+  // A shield icon indicates exemption from AGE-based cleanup only; message-count caps may still prune.
+  function kwcRoomRetentionBadge(kind, room) {
+    const show = kind === "dm" ? state.directMessageShowRetentionBadge : state.groupChatShowRetentionBadge;
+    if (!show) return "";
+    const days = Math.max(0, Math.floor(Number(kind === "dm" ? state.directMessageRetentionDays : state.groupChatRetentionDays) || 0));
+    const exempt = !!(room && room.retentionExempt === true);
+    const description = kind === "dm"
+      ? (days > 0 ? fmt("dm.retentionLimited", "Retention: {days} days", {days: String(days)}) : t("dm.retentionUnlimited", "Retention: no time limit"))
+      : (days > 0 ? fmt("group.retentionLimited", "Retention: {days} days", {days: String(days)}) : t("group.retentionUnlimited", "Retention: no time limit"));
+    const hint = description + (exempt ? " · " + t("retention.timeExempt", "Excluded from time-based automatic deletion; message-count limits may still apply.") : "");
+    return `<span class="kwc-retention-indicator${exempt ? " kwc-retention-exempt" : ""}" data-kwc-retention-hint="${esc(hint)}" title="${esc(hint)}" aria-label="${esc(hint)}" tabindex="0"><span aria-hidden="true">${kwcFaIcon("calendar-days")}</span><span aria-hidden="true">${days > 0 ? esc(String(days)) : "∞"}</span>${exempt ? `<span class="kwc-retention-exemption" aria-hidden="true">${kwcFaIcon("shield-halved")}</span>` : ""}</span>`;
+  }
+
+  function wireKwcRetentionBadges(root) {
+    if (!root) return;
+    root.querySelectorAll(".kwc-retention-indicator").forEach(badge => {
+      if (badge.dataset.kwcRetentionBound) return;
+      badge.dataset.kwcRetentionBound = "1";
+      const show = event => {
+        event.preventDefault();
+        event.stopPropagation();
+        document.querySelectorAll(".kwc-retention-popup").forEach(p => p.remove());
+        const hint = badge.getAttribute("data-kwc-retention-hint") || "";
+        if (!hint) return;
+        const popup = document.createElement("div");
+        popup.className = "kwc-retention-popup";
+        popup.setAttribute("role", "status");
+        popup.textContent = hint;
+        document.body.appendChild(popup);
+        const box = badge.getBoundingClientRect();
+        const width = popup.getBoundingClientRect().width;
+        const left = Math.max(8, Math.min(box.left, window.innerWidth - width - 8));
+        const height = popup.getBoundingClientRect().height;
+        const top = box.bottom + height + 12 > window.innerHeight ? Math.max(8, box.top - height - 8) : box.bottom + 8;
+        popup.style.left = left + "px";
+        popup.style.top = top + "px";
+      };
+      badge.addEventListener("click", show);
+      badge.addEventListener("keydown", event => {
+        if (event.key === "Enter" || event.key === " ") show(event);
+      });
+    });
+  }
+  document.addEventListener("pointerdown", event => {
+    if (event.target && event.target.closest && event.target.closest(".kwc-retention-indicator,.kwc-retention-popup")) return;
+    document.querySelectorAll(".kwc-retention-popup").forEach(p => p.remove());
+  });
+  window.addEventListener("resize", () => document.querySelectorAll(".kwc-retention-popup").forEach(p => p.remove()));
 
   function retentionRemainingText(baseAt, days, scopeKey, expiresAtValue) {
     const d = Math.max(0, Math.floor(Number(days) || 0));
@@ -19373,7 +19894,7 @@
     const dmButton = !selfProfile && state.directMessageEnabled && playerUuid ? `<button type="button" class="kwc-button" id="kwc-user-profile-dm">${esc(t("presence.sendDirectMessage", "Send DM"))}</button>` : "";
     const blockButton = !selfProfile && profileTargetUuid ? `<button type="button" class="kwc-button kwc-user-profile-block" id="kwc-user-profile-block">${esc(res.blockedByMe === true || isPersonallyBlockedUuid(profileTargetUuid) ? t("presence.unblockUser", "Unblock") : t("presence.blockUser", "Block"))}</button>` : "";
     const initial = String(res.displayName || res.username || "?").trim().slice(0, 1).toUpperCase() || "?";
-    const avatarModeOptions = selfProfile ? `<label class="kwc-user-profile-avatar-mode"><span>${esc(t("presence.profileImage", "Profile image"))}</span><select class="kwc-input" id="kwc-user-profile-avatar-mode"><option value="minecraft"${card.avatarMode !== "custom" ? " selected" : ""}>${esc(t("presence.profileImageMinecraft", "Minecraft Head"))}</option><option value="custom"${card.avatarMode === "custom" ? " selected" : ""}>${esc(t("presence.profileImageCustom", "Custom image"))}</option></select></label>` : "";
+    const avatarModeOptions = selfProfile ? `<label class="kwc-user-profile-avatar-mode"><span>${esc(t("presence.profileImage", "Profile image"))}</span><select class="kwc-input" id="kwc-user-profile-avatar-mode"><option value="minecraft"${card.avatarMode !== "custom" ? " selected" : ""}>${esc(res.webOnly ? t("presence.profileImageDefault", "Default avatar") : t("presence.profileImageMinecraft", "Minecraft Head"))}</option><option value="custom"${card.avatarMode === "custom" ? " selected" : ""}>${esc(t("presence.profileImageCustom", "Custom image"))}</option></select></label>` : "";
     const aboutHtml = selfProfile
       ? `<label class="kwc-user-profile-about-edit"><span>${esc(t("presence.about", "About / status message"))}</span><textarea class="kwc-input" id="kwc-user-profile-about" maxlength="280" rows="3" placeholder="${esc(t("presence.aboutPlaceholder", "Write a short introduction or status message."))}">${esc(String(card.about || ""))}</textarea></label>`
       : `<div class="kwc-user-profile-about"><span>${esc(t("presence.about", "About / status message"))}</span><p>${esc(String(card.about || "").trim() || t("presence.aboutEmpty", "No introduction or status message."))}</p></div>`;
@@ -19949,7 +20470,7 @@
       const badge = unread > 0 ? `<span class="kwc-dm-thread-badge">${esc(unread > 99 ? "99+" : String(unread))}</span>` : "";
       return `<button type="button" class="kwc-dm-thread${active}" data-dm-thread="${esc(thread.id)}">
         ${directMessageIdentityHtml(thread, "kwc-dm-thread-name")}${presenceCompactHtml(thread, thread.otherUuid || "")}${badge}
-        <span class="kwc-dm-thread-preview" title="${esc(plainLegacyText(thread.lastMessage || ""))}">${directMessageBodyHtml(thread.lastMessage || "")}</span>
+        <span class="kwc-dm-thread-preview" title="${esc(plainLegacyText(thread.lastMessage || ""))}">${kwcRoomRetentionBadge("dm", thread)}${directMessageBodyHtml(thread.lastMessage || "")}</span>
       </button>`;
     }).join("");
     const adminTitle = state.privateChatContentAccess
@@ -19970,6 +20491,7 @@
       return `<div class="kwc-dm-thread kwc-admin-meta-row${openClass}"${openAttrs} title="${esc(openTitle)}"><span class="kwc-dm-thread-name">${kwcFaIcon("shield-halved")} ${directMessageAdminIdentityHtml(item)}</span><span class="kwc-admin-meta-actions"><button type="button" class="kwc-button" data-dm-admin-lock-thread="${esc(item.id || "")}" data-next-locked="${item.locked ? "false" : "true"}" title="${esc(lockTitle)}" aria-label="${esc(lockTitle)}">${esc(lockLabel)}</button><button type="button" class="kwc-button" data-dm-admin-retention-thread="${esc(item.id || "")}" data-next-exempt="${item.retentionExempt ? "false" : "true"}" title="${esc(exemptTitle)}" aria-label="${esc(exemptTitle)}">${esc(exemptLabel)}</button><button type="button" class="kwc-button kwc-admin-meta-danger" data-dm-admin-delete-thread="${esc(item.id || "")}" title="${esc(deleteTitle)}" aria-label="${esc(deleteTitle)}">${esc(t("admin.deleteThread", "Delete"))}</button></span><span class="kwc-dm-thread-preview" title="${esc(meta.replace(/<[^>]*>/g, ""))}">${meta}</span></div>`;
     }).join("") : "";
     list.innerHTML = userHtml + adminHtml;
+    wireKwcRetentionBadges(list);
     list.querySelectorAll("[data-dm-thread]").forEach(btn => {
       btn.addEventListener("click", async event => {
         if (event && event.target && event.target.closest && event.target.closest(senderIdentitySelector())) return;
@@ -20048,12 +20570,13 @@
       title.innerHTML = `<span class="kwc-private-audit-badge">${kwcFaIcon("shield-halved")} ${esc(t("admin.dmAuditView", "DM audit"))}</span><span class="kwc-dm-audit-identity">${directMessageAdminIdentityHtml(state.dmAuditThread)}</span>`;
       title.dataset.dmPlainTitle = directMessagePlainLabel(value);
     } else if (target) {
-      title.innerHTML = directMessageHeaderIdentityHtml(target, "kwc-dm-title-name");
+      title.innerHTML = directMessageHeaderIdentityHtml(target, "kwc-dm-title-name") + (thread ? kwcRoomRetentionBadge("dm", thread) : "");
       title.dataset.dmPlainTitle = directMessageHeaderPlainLabel(target, value);
     } else {
       title.innerHTML = directMessageLabelHtml(value);
       title.dataset.dmPlainTitle = directMessagePlainLabel(value);
     }
+    wireKwcRetentionBadges(title);
     installSenderIdentityToggle(title);
     updateDirectMessageViewMode();
     syncPrivateConversationWindowTitle("dm");
@@ -20832,6 +21355,7 @@
     const record = privateChildWindowRecord(type, key);
     const live = privateLiveConversation(type);
     if (!record || !live || !record.body || !record.body.contains(live)) return;
+    if (type === "group") closeGroupPlayerSearch();
     record.context = capturePrivateConversationContext(type);
     const scrollBox = live.querySelector(type === "group" ? "#kwc-group-messages" : "#kwc-dm-messages");
     record.scrollTop = scrollBox ? Number(scrollBox.scrollTop || 0) : 0;
@@ -22041,6 +22565,7 @@
     state.dmEmojiPanelOpen = false;
     resetEmojiSearchState("dm");
     const panel = document.getElementById("kwc-dm-emoji-panel");
+    disposeEmojiVirtualGrid(panel);
     if (panel) {
       panel.classList.add("kwc-hidden");
       panel.hidden = true;
@@ -23585,7 +24110,7 @@
       const privacyIcon = room.visibility === "public" ? kwcFaIcon("globe") : kwcFaIcon("lock");
       const passwordIcon = room.passwordProtected ? ` ${kwcFaIcon("key")}` : "";
       const join = room.member ? "" : ` <span class="kwc-group-join-hint">${esc(t("group.join", "join"))}</span>`;
-      return `<button type="button" class="kwc-dm-thread kwc-group-room${active}" data-group-room="${esc(room.id)}"><span class="kwc-dm-thread-name"><span class="kwc-group-room-icon" aria-hidden="true">${privacyIcon}</span> ${esc(groupRoomLabel(room))}${passwordIcon}</span>${badge}<span class="kwc-dm-thread-preview">${esc(visibility)} · ${esc(room.memberCount || 0)} ${esc(t("group.membersShort", "members"))}${join}</span></button>`;
+      return `<button type="button" class="kwc-dm-thread kwc-group-room${active}" data-group-room="${esc(room.id)}"><span class="kwc-dm-thread-name"><span class="kwc-group-room-icon" aria-hidden="true">${privacyIcon}</span> ${esc(groupRoomLabel(room))}${passwordIcon}</span>${badge}<span class="kwc-dm-thread-preview">${esc(visibility)} · ${esc(room.memberCount || 0)} ${esc(t("group.membersShort", "members"))}${join}${kwcRoomRetentionBadge("group", room)}</span></button>`;
     }).join("");
     const hiddenHtml = hiddenRooms.length ? `<div class="kwc-admin-meta-title">${esc(t("group.hiddenRooms", "Hidden rooms"))}</div>` + hiddenRooms.map(room => {
       const privacyIcon = room.visibility === "public" ? kwcFaIcon("globe") : kwcFaIcon("lock");
@@ -23613,6 +24138,7 @@
       return `<div class="kwc-dm-thread kwc-admin-meta-row${openClass}"${openAttrs}><span class="kwc-dm-thread-name" title="${esc(openTitle)}">${kwcFaIcon("shield-halved")} ${privacyIcon} ${esc(room.name || t("group.untitled", "Untitled room"))}${passwordIcon}</span><span class="kwc-admin-meta-actions"><button type="button" class="kwc-button" data-group-admin-lock-room="${esc(room.id || "")}" data-next-locked="${room.locked ? "false" : "true"}" title="${esc(lockTitle)}" aria-label="${esc(lockTitle)}">${esc(lockLabel)}</button><button type="button" class="kwc-button" data-group-admin-retention-room="${esc(room.id || "")}" data-next-exempt="${room.retentionExempt ? "false" : "true"}" title="${esc(exemptTitle)}" aria-label="${esc(exemptTitle)}">${esc(exemptLabel)}</button><button type="button" class="kwc-button kwc-admin-meta-danger" data-group-admin-delete-room="${esc(room.id || "")}" title="${esc(deleteTitle)}" aria-label="${esc(deleteTitle)}">${esc(t("admin.deleteRoom", "Delete"))}</button></span><span class="kwc-dm-thread-preview" title="${esc(meta.replace(/<[^>]*>/g, ""))}">${meta}</span></div>`;
     }).join("") : "";
     list.innerHTML = roomHtml + hiddenHtml + adminHtml;
+    wireKwcRetentionBadges(list);
     list.querySelectorAll("[data-group-admin-open-room]").forEach(row => {
       const open = event => {
         if (event && event.target && event.target.closest && event.target.closest(".kwc-admin-meta-actions")) return;
@@ -23718,6 +24244,7 @@
 
     const previousRoomId = state.groupActiveRoomId;
     const previousRoom = state.groupActiveRoom;
+    if (String(previousRoomId || "") !== roomId) closeGroupPlayerSearch();
     if (previousRoomId && String(previousRoomId) !== roomId) saveConversationView("group", previousRoomId);
 
     state.groupActiveRoomId = roomId;
@@ -23894,7 +24421,7 @@
     const memberCount = Math.max(0, Number(room.memberCount || 0));
     const onlineCount = Math.max(0, Number(room.onlineMemberCount || 0));
     const countText = fmt("group.memberOnlineCount", "{online}/{total} online", {online: onlineCount, total: memberCount});
-    title.innerHTML = `<span class="kwc-group-title-main"><span class="kwc-group-visibility-badge">${esc(privacyLabel)}</span><span class="kwc-group-title-name">${esc(groupRoomLabel(room))}</span>${passwordBadge}<span class="kwc-group-member-counts" id="kwc-group-member-counts" role="button" tabindex="0" title="${esc(t("group.members", "Members"))}" aria-label="${esc(t("group.members", "Members"))}">${esc(countText)}</span></span><span class="kwc-group-actions">${backButton}<button class="kwc-button" id="kwc-group-settings">${esc(t("group.settings", "Settings"))}</button><button class="kwc-button" id="kwc-group-leave">${esc(t("group.leave", "Leave"))}</button></span>`;
+    title.innerHTML = `<span class="kwc-group-title-main"><span class="kwc-group-visibility-badge">${esc(privacyLabel)}</span><span class="kwc-group-title-name">${esc(groupRoomLabel(room))}</span>${passwordBadge}${kwcRoomRetentionBadge("group", room)}<span class="kwc-group-member-counts" id="kwc-group-member-counts" role="button" tabindex="0" title="${esc(t("group.members", "Members"))}" aria-label="${esc(t("group.members", "Members"))}">${esc(countText)}</span></span><span class="kwc-group-actions">${backButton}<button class="kwc-button" id="kwc-group-settings">${esc(t("group.settings", "Settings"))}</button><button class="kwc-button" id="kwc-group-leave">${esc(t("group.leave", "Leave"))}</button></span>`;
     const back = document.getElementById("kwc-group-back-to-list");
     if (back) back.onclick = event => { event.preventDefault(); event.stopPropagation(); returnGroupChatToList(); };
     const settings = document.getElementById("kwc-group-settings");
@@ -23911,6 +24438,7 @@
     }
     const leave = document.getElementById("kwc-group-leave");
     if (leave) leave.onclick = event => { event.preventDefault(); event.stopPropagation(); leaveGroupRoom(); };
+    wireKwcRetentionBadges(title);
     renderGroupPinnedBar();
     updateGroupChatComposeControls();
     installGroupHeaderLayout(title);
@@ -24279,8 +24807,38 @@
   }
 
   function nextArchiveRenderTurn(callback) {
-    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => callback());
-    else setTimeout(callback, 0);
+    // Use a fresh task instead of chaining requestAnimationFrame callbacks. Large saved
+    // conversations must leave an input-processing opportunity between render slices so
+    // Close/PDF controls remain responsive even on slower browsers/mobile devices.
+    setTimeout(callback, 0);
+  }
+
+  function archiveRenderNow() {
+    try { return typeof performance !== "undefined" && performance.now ? performance.now() : Date.now(); }
+    catch (_) { return Date.now(); }
+  }
+
+  function appendArchiveRenderSlice(archive, context, renderState, box, startIndex, options) {
+    const opts = options || {};
+    const maxMessages = Math.max(1, Number(opts.maxMessages || 12));
+    const budgetMs = Math.max(1, Number(opts.budgetMs || 8));
+    const imageLoading = opts.imageLoading || "lazy";
+    const started = archiveRenderNow();
+    let index = startIndex;
+    const holder = document.createElement("div");
+    while (index < context.messages.length && index - startIndex < maxMessages) {
+      holder.insertAdjacentHTML("beforeend", archiveMessageHtml(context.messages[index], archive, renderState, imageLoading));
+      index++;
+      if (index > startIndex && archiveRenderNow() - started >= budgetMs) break;
+    }
+    const added = Array.from(holder.children);
+    const fragment = document.createDocumentFragment();
+    while (holder.firstChild) fragment.appendChild(holder.firstChild);
+    box.appendChild(fragment);
+    // Hydrate only nodes created by this slice. Re-scanning the whole archive box on every
+    // batch reintroduced an O(n^2)-like cost as saved conversations grew.
+    for (const node of added) hydrateConversationArchiveMedia(node);
+    return index;
   }
 
   function renderConversationArchiveIncrementally(archive, wrap) {
@@ -24288,31 +24846,21 @@
     if (!box) return;
     const context = createArchiveRenderContext(archive);
     const total = context.messages.length;
-    const batchSize = 64;
+    const renderState = {dayKey:"", messageIndex:context.messageIndex};
     let index = 0;
-    let dayKey = "";
     const generation = String(Date.now()) + ":" + Math.random().toString(36).slice(2);
     wrap.dataset.kwcArchiveRenderGeneration = generation;
     box.innerHTML = `<div class="kwc-dm-empty kwc-archive-loading">${esc(t("admin.loading", "Loading..."))}</div>`;
 
-    const renderBatch = () => {
+    const renderSlice = () => {
       if (!wrap.isConnected || wrap.dataset.kwcArchiveRenderGeneration !== generation) return;
       if (index === 0) box.innerHTML = "";
-      const end = Math.min(total, index + batchSize);
-      const rendered = archiveMessagesHtml(archive, {context, start:index, end, dayKey, imageLoading:"lazy"});
-      dayKey = rendered.dayKey;
-      if (rendered.html) {
-        const holder = document.createElement("div");
-        holder.innerHTML = rendered.html;
-        while (holder.firstChild) box.appendChild(holder.firstChild);
-        hydrateConversationArchiveMedia(box);
-      }
-      index = end;
-      if (index < total) nextArchiveRenderTurn(renderBatch);
+      index = appendArchiveRenderSlice(archive, context, renderState, box, index, {maxMessages:12, budgetMs:8, imageLoading:"lazy"});
+      if (index < total) nextArchiveRenderTurn(renderSlice);
       else if (total === 0) box.innerHTML = `<div class="kwc-dm-empty">${esc(t("archive.empty", "No saved conversations."))}</div>`;
     };
 
-    nextArchiveRenderTurn(renderBatch);
+    nextArchiveRenderTurn(renderSlice);
   }
 
   async function openConversationArchive(id) {
@@ -24328,30 +24876,59 @@
     const archive = res.archive;
     if (!archive) return;
     const wrap = document.createElement("div");
-    wrap.className = "kwc-modal-backdrop kwc-dm-modal-backdrop kwc-archive-backdrop";
+    wrap.className = "kwc-modal-backdrop kwc-archive-backdrop";
     applyDetachedModalTheme(wrap);
     wrap.innerHTML = `<div class="kwc-modal kwc-archive-viewer"><div class="kwc-archive-view-head"><div><div class="kwc-archive-view-title">${esc(archive.title || t("archive.defaultTitle", "Saved conversation"))}</div><div class="kwc-archive-view-meta">${esc(archiveSourceLabel(archive.sourceType))} · ${esc(String(archive.messageCount || 0))} · ${esc(archiveMetadataTime(archive.firstMessageAt))} ~ ${esc(archiveMetadataTime(archive.lastMessageAt))}</div></div><div class="kwc-row"><button class="kwc-button" id="kwc-archive-pdf">${esc(t("archive.exportPdf", "Export PDF"))}</button><button class="kwc-button" id="kwc-archive-view-close">${esc(t("button.close", "Close"))}</button></div></div><div class="kwc-archive-messages"></div></div>`;
-    document.body.appendChild(wrap);
+    // Mobile private chats are mounted in the same visible .kwc-panel as public chat.
+    // Mount the archive there too so its visual z-order and hit testing agree,
+    // including while the software keyboard is open.
+    mountPrivateListSurface(wrap);
     const close = () => {
       wrap.dataset.kwcArchiveRenderGeneration = "closed";
       if (wrap.isConnected) wrap.remove();
     };
-    wrap.addEventListener("click", e => { if (e.target === wrap) close(); });
+    // Do not pass clicks through to an underlying mobile DM/group/main menu.
+    wrap.addEventListener("pointerdown", e => e.stopPropagation());
+    wrap.addEventListener("touchstart", e => e.stopPropagation(), {passive:true});
+    wrap.addEventListener("click", e => { e.stopPropagation(); if (e.target === wrap) close(); });
     wrap.querySelector("#kwc-archive-view-close").onclick = close;
-    wrap.querySelector("#kwc-archive-pdf").onclick = () => exportConversationArchivePdf(archive, wrap);
+    wrap.querySelector("#kwc-archive-pdf").onclick = () => { void exportConversationArchivePdf(archive, wrap); };
     renderConversationArchiveIncrementally(archive, wrap);
   }
 
-  function exportConversationArchivePdf(archive, sourceWrap) {
+  async function renderArchivePdfMessagesIncrementally(archive, printWindow) {
+    const context = createArchiveRenderContext(archive);
+    const renderState = {dayKey:"", messageIndex:context.messageIndex};
+    const box = printWindow && printWindow.document && printWindow.document.getElementById("kwc-archive-print-messages");
+    const progress = printWindow && printWindow.document && printWindow.document.getElementById("kwc-archive-print-progress");
+    if (!box) return false;
+    let index = 0;
+    while (index < context.messages.length) {
+      if (!printWindow || printWindow.closed) return false;
+      const started = archiveRenderNow();
+      let html = "";
+      let count = 0;
+      while (index < context.messages.length && count < 12) {
+        html += archiveMessageHtml(context.messages[index], archive, renderState, "eager");
+        index++;
+        count++;
+        if (archiveRenderNow() - started >= 8) break;
+      }
+      // Parse the PDF DOM in bounded slices inside the print window. This avoids one huge
+      // content.innerHTML/document.write parse on the chat page's main task.
+      box.insertAdjacentHTML("beforeend", html);
+      if (progress) progress.textContent = `Preparing PDF… ${index}/${context.messages.length}`;
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    if (progress && progress.isConnected) progress.remove();
+    return true;
+  }
+
+  async function exportConversationArchivePdf(archive, sourceWrap) {
     const printWindow = window.open("", "_blank");
     if (!printWindow) { alert(t("archive.popupBlocked", "The PDF export window was blocked by the browser.")); return; }
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-    const detailed = `${archiveSourceLabel(archive.sourceType)} · ${archiveMetadataTime(archive.firstMessageAt)} ~ ${archiveMetadataTime(archive.lastMessageAt)} · ${t("archive.savedAt", "Saved")} ${archiveMetadataTime(archive.createdAt)}${zone ? " · " + zone : ""}`;
-    const printContext = createArchiveRenderContext(archive);
-    const rendered = archiveMessagesHtml(archive, {context:printContext, imageLoading:"eager"});
-    const content = document.createElement("div");
-    content.className = "kwc-modal kwc-archive-viewer";
-    content.innerHTML = `<div class="kwc-archive-view-head"><div><div class="kwc-archive-view-title">${esc(archive.title || t("archive.defaultTitle", "Saved conversation"))}</div><div class="kwc-archive-view-meta">${esc(detailed)}</div></div></div><div class="kwc-archive-messages">${rendered.html}</div>`;
+    // Keep the conversation range, but omit archive-save/export timestamps in the PDF.
+    const detailed = `${archiveSourceLabel(archive.sourceType)} · ${archiveMetadataTime(archive.firstMessageAt)} ~ ${archiveMetadataTime(archive.lastMessageAt)}`;
     const baseHref = document.baseURI || window.location.href;
     const printCss = `
       @page { size: auto; margin: 14mm 13mm 16mm; }
@@ -24389,15 +24966,21 @@
       .kwc-group-membership-event { text-align: center; background: #f7f7f7 !important; color: #555 !important; font-size: 9pt; }
       .kwc-group-membership-event-time { margin-left: 2mm; }
       .kwc-hidden, .kwc-reaction-tooltip { display: none !important; }
+      .kwc-archive-print-progress { margin: 8mm 0; color: #777; font-size: 9pt; }
       .kwc-archive-print-footer { margin-top: 7mm; padding-top: 3mm; border-top: 1px solid #d7d7d7; color: #777; font-size: 8pt; text-align: right; }
       @media print {
         a { color: #0b57d0 !important; }
         .kwc-archive-view-head { break-after: avoid-page; }
+        .kwc-archive-print-progress { display: none !important; }
       }
     `;
-    printWindow.document.open();
-    printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><base href="${esc(baseHref)}"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(archive.title || "KOKOTO WebChat")}</title><style>${printCss}</style></head><body><main class="kwc-archive-print">${content.outerHTML}<footer class="kwc-archive-print-footer">KOKOTO WebChat · ${esc(archiveMetadataTime(Date.now()))}</footer></main></body></html>`);
-    printWindow.document.close();
+    try {
+      printWindow.document.open();
+      printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><base href="${esc(baseHref)}"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(archive.title || "KOKOTO WebChat")}</title><style>${printCss}</style></head><body><main class="kwc-archive-print"><div class="kwc-modal kwc-archive-viewer"><div class="kwc-archive-view-head"><div><div class="kwc-archive-view-title">${esc(archive.title || t("archive.defaultTitle", "Saved conversation"))}</div><div class="kwc-archive-view-meta">${esc(detailed)}</div></div></div><div id="kwc-archive-print-progress" class="kwc-archive-print-progress">Preparing PDF…</div><div id="kwc-archive-print-messages" class="kwc-archive-messages"></div></div><footer class="kwc-archive-print-footer">KOKOTO WebChat</footer></main></body></html>`);
+      printWindow.document.close();
+    } catch (_) { try { printWindow.close(); } catch (_) {} return; }
+    const rendered = await renderArchivePdfMessagesIncrementally(archive, printWindow);
+    if (!rendered || printWindow.closed) return;
     try { printWindow.opener = null; } catch (_) {}
     const printNow = async () => {
       try { if (printWindow.document.fonts && printWindow.document.fonts.ready) await printWindow.document.fonts.ready; } catch (_) {}
@@ -24418,8 +25001,7 @@
       await Promise.race([Promise.all(waits), new Promise(resolve => setTimeout(resolve, 5000))]);
       try { printWindow.focus(); printWindow.print(); } catch (_) {}
     };
-    if (printWindow.document.readyState === "complete") setTimeout(printNow, 150);
-    else printWindow.addEventListener("load", () => setTimeout(printNow, 150), {once:true});
+    setTimeout(printNow, 150);
   }
 
 // [KWC 유지보수 주석 / KWC maintenance notes]
@@ -24458,7 +25040,15 @@
     const archiveLibrary = wrap.querySelector("#kwc-conv-library");
     if (archiveLibrary) archiveLibrary.onclick = () => { close(); openConversationArchiveLibrary(); };
     const invite = wrap.querySelector("#kwc-conv-invite");
-    if (invite) invite.onclick = () => { close(); inviteToGroupRoom(); };
+    if (invite) invite.onclick = event => {
+      // The settings overlay may live under the group list window on mobile.
+      // Do not bubble this click to the list's click-away handler: it would
+      // immediately close the invitation picker just opened by this action.
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      inviteToGroupRoom();
+    };
     const settings = wrap.querySelector("#kwc-conv-room-settings");
     if (settings) settings.onclick = () => { close(); updateGroupRoomSettings(); };
     wrap.querySelector("#kwc-conv-hide").onclick = () => { close(); hideGroupRoomForMe(); };
@@ -24559,6 +25149,7 @@
     const childKey = privateActiveConversationWindowKey("group");
     if (privateMultiWindowSupported() && childKey) { closePrivateConversationWindow("group", childKey); return; }
     if (state.groupActiveRoomId && !state.groupAuditMode) saveConversationView("group", state.groupActiveRoomId);
+    closeGroupPlayerSearch();
     clearPrivateReply("group");
     state.groupActiveRoomId = "";
     setActiveChatView("group", "");
@@ -24571,43 +25162,33 @@
     renderGroupChatHeader();
   }
 
-  function syncGroupPlayerSearchPanelSize() {
-    const panel = document.getElementById("kwc-group-search-panel");
-    const modal = panel && panel.closest ? panel.closest(".kwc-group-modal") : null;
-    if (!panel || !modal) return;
-    const sideGap = (Number(modal.getBoundingClientRect().width || 0) <= 360) ? 6 : 10;
-    panel.style.setProperty("left", sideGap + "px", "important");
-    panel.style.setProperty("right", sideGap + "px", "important");
-    panel.style.setProperty("width", "auto", "important");
-    panel.style.setProperty("max-width", "none", "important");
-    panel.style.setProperty("box-sizing", "border-box", "important");
-  }
-
-  function resetGroupPlayerSearchPanelSize() {
-    const panel = document.getElementById("kwc-group-search-panel");
-    if (!panel) return;
-    ["left", "right", "width", "max-width", "box-sizing"].forEach(name => panel.style.removeProperty(name));
+  // The invitation picker belongs to the live group conversation, not the room list.
+  // That conversation moves into its own desktop child window and occupies the
+  // visible pane on mobile; its picker must move with it.
+  function groupPlayerSearchPanel() {
+    const conversation = privateLiveConversation("group");
+    return conversation ? conversation.querySelector("#kwc-group-search-panel") : null;
   }
 
   function closeGroupPlayerSearch() {
     state.groupSearchPanelOpen = false;
-    const panel = document.getElementById("kwc-group-search-panel");
+    clearTimeout(state.groupSearchTimer);
+    const panel = groupPlayerSearchPanel();
     if (panel) panel.classList.add("kwc-hidden");
-    resetGroupPlayerSearchPanelSize();
   }
 
   function openGroupPlayerSearch() {
     if (!state.groupActiveRoomId) return;
+    const panel = groupPlayerSearchPanel();
+    if (!panel) return;
     state.groupSearchPanelOpen = true;
-    const panel = document.getElementById("kwc-group-search-panel");
-    const input = document.getElementById("kwc-group-search");
-    if (panel) {
-      panel.classList.remove("kwc-hidden");
-      syncGroupPlayerSearchPanelSize();
-    }
+    const input = panel.querySelector("#kwc-group-search");
+    panel.classList.remove("kwc-hidden");
     if (input) {
       input.value = "";
-      setTimeout(() => input.focus(), 0);
+      setTimeout(() => {
+        if (state.groupSearchPanelOpen && !panel.classList.contains("kwc-hidden")) input.focus();
+      }, 0);
     }
     renderGroupPlayers([]);
   }
@@ -24634,7 +25215,8 @@
   }
 
   async function searchGroupPlayers(query) {
-    if (!state.token || !state.groupChatEnabled) return;
+    if (!state.token || !state.groupChatEnabled || !state.groupSearchPanelOpen || !state.groupActiveRoomId) return;
+    const roomId = String(state.groupActiveRoomId);
     if (!String(query || "").trim()) {
       renderGroupPlayers([]);
       return;
@@ -24642,7 +25224,7 @@
     try {
       const cleanQuery = directMessagePlainLabel(stripMinecraftColorCodes(query));
       const res = await api("/group/players?q=" + encodeURIComponent(cleanQuery) + "&limit=20");
-      renderGroupPlayers(res.players || []);
+      if (state.groupSearchPanelOpen && String(state.groupActiveRoomId) === roomId) renderGroupPlayers(res.players || []);
     } catch (_) {}
   }
 
@@ -24651,6 +25233,7 @@
     state.groupEmojiPanelOpen = false;
     resetEmojiSearchState("group");
     const panel = document.getElementById("kwc-group-emoji-panel");
+    disposeEmojiVirtualGrid(panel);
     if (panel) {
       panel.classList.add("kwc-hidden");
       panel.hidden = true;
@@ -25248,7 +25831,7 @@
     wrap.style.setProperty("--kwc-emoji-picker-size", emojiPickerSizePx() + "px");
     wrap.style.setProperty("--kwc-emoji-panel-height", emojiPanelHeightPx() + "px");
     wrap.style.setProperty("--kwc-emoji-panel-min-height", emojiPanelMinHeightPx() + "px");
-    wrap.innerHTML = `<div class="kwc-modal kwc-dm-modal kwc-group-modal"><div class="kwc-dm-head"><h3 class="kwc-dm-main-title"><span>${esc(t("group.title", "Group chats"))}</span><span class="kwc-dm-retention" title="${esc(groupRoomRetentionText())}">${esc(groupRoomRetentionText())}</span></h3><button class="kwc-button" id="kwc-group-close">${esc(t("button.closeAllGroups", "Close all group chats"))}</button></div><div class="kwc-dm-layout"><aside class="kwc-dm-sidebar"><button type="button" class="kwc-button kwc-dm-new" id="kwc-group-create">${esc(t("group.newRoom", "New room"))}</button><div class="kwc-group-invites" id="kwc-group-invites"></div><div class="kwc-dm-thread-list" id="kwc-group-room-list"></div></aside><section class="kwc-dm-conversation" data-kwc-live-conversation="group"><div class="kwc-dm-title kwc-group-title" id="kwc-group-title">${esc(t("group.selectRoom", "Select a room"))}</div><div class="kwc-pinned-bar kwc-group-pinned-bar kwc-hidden" id="kwc-group-pinned-bar"><button class="kwc-pinned-open" id="kwc-group-pinned-open" type="button"><span class="kwc-pinned-icon">${kwcFaIcon("thumbtack")}</span><span id="kwc-group-pinned-label"></span></button></div><div class="kwc-private-search-float-row"><button class="kwc-button kwc-private-window-tool kwc-private-search-float kwc-hidden" id="kwc-group-message-search-open" type="button" title="${esc(t("button.search", "Search"))}" aria-label="${esc(t("button.search", "Search"))}">${kwcFaIcon("magnifying-glass")}</button></div><div class="kwc-dm-messages" id="kwc-group-messages"></div><button class="kwc-jump-latest kwc-private-jump-latest kwc-hidden" id="kwc-group-jump-latest" type="button" title="${esc(t("button.jumpLatest", "Jump to latest"))}"><span class="kwc-jump-latest-icon">${kwcFaIcon("arrow-down")}</span><span>${esc(t("button.jumpLatest", "Jump to latest"))}</span></button><div class="kwc-emoji-resize-handle kwc-dm-emoji-resize kwc-hidden" id="kwc-group-emoji-resize" title="${esc(t("button.resizeEmojiPanel", "Drag to resize emoji picker"))}" aria-label="${esc(t("button.resizeEmojiPanel", "Drag to resize emoji picker"))}"></div><div class="kwc-reply-compose kwc-private-reply-compose kwc-hidden" id="kwc-group-reply-compose"><button type="button" class="kwc-reply-compose-main" id="kwc-group-reply-compose-main" title="${esc(t("reply.jump", "Jump to replied message"))}"><span class="kwc-reply-compose-label" id="kwc-group-reply-compose-label"></span><span class="kwc-reply-compose-preview" id="kwc-group-reply-compose-preview"></span></button><button type="button" class="kwc-mini-action kwc-reply-cancel kwc-icon-button" id="kwc-group-reply-cancel" title="${esc(t("button.cancel", "Cancel"))}" aria-label="${esc(t("button.cancel", "Cancel"))}">${kwcFaIcon("xmark")}</button></div><div class="kwc-dm-compose kwc-row kwc-typing-anchor"><div class="kwc-typing-indicator kwc-hidden" id="kwc-group-typing" aria-live="polite"></div><textarea class="kwc-input kwc-chat-composer" id="kwc-group-input" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(t("placeholder.message", "message"))}" ${state.groupChatMaxMessageLength > 0 ? `maxlength="${state.groupChatMaxMessageLength}"` : ""}></textarea><button class="kwc-button kwc-dm-emoji-button kwc-icon-button kwc-hidden" id="kwc-group-emoji" title="${esc(t("button.emoji", "Emoji"))}" aria-label="${esc(t("button.emoji", "Emoji"))}">${kwcFaIcon("face-smile")}</button><button class="kwc-button kwc-dm-upload kwc-icon-button kwc-hidden" id="kwc-group-upload" title="${esc(t("button.upload", "Attach"))}" aria-label="${esc(t("button.upload", "Attach"))}">${kwcFaIcon("paperclip")}</button><button class="kwc-button kwc-dm-send" id="kwc-group-send">${esc(t("button.send", "Send"))}</button><input type="file" id="kwc-group-file" class="kwc-file-input" multiple hidden style="display:none !important;"></div><div class="kwc-emoji-panel kwc-dm-emoji-panel kwc-group-emoji-panel kwc-hidden" id="kwc-group-emoji-panel" aria-live="polite"></div>${uploadProgressHtml("kwc-group-upload-progress")}</section></div><div class="kwc-dm-search-panel kwc-hidden" id="kwc-group-search-panel"><div class="kwc-dm-search-head"><strong>${esc(t("group.searchPlayer", "Search player to invite"))}</strong><button class="kwc-button" id="kwc-group-search-close" type="button">${esc(t("button.close", "Close"))}</button></div><input class="kwc-input" id="kwc-group-search" placeholder="${esc(t("group.searchPlayer", "Search player to invite"))}"><div class="kwc-dm-player-results" id="kwc-group-player-results"></div></div></div>`;
+    wrap.innerHTML = `<div class="kwc-modal kwc-dm-modal kwc-group-modal"><div class="kwc-dm-head"><h3 class="kwc-dm-main-title"><span>${esc(t("group.title", "Group chats"))}</span></h3><button class="kwc-button" id="kwc-group-close">${esc(t("button.closeAllGroups", "Close all group chats"))}</button></div><div class="kwc-dm-layout"><aside class="kwc-dm-sidebar"><button type="button" class="kwc-button kwc-dm-new" id="kwc-group-create">${esc(t("group.newRoom", "New room"))}</button><div class="kwc-group-invites" id="kwc-group-invites"></div><div class="kwc-dm-thread-list" id="kwc-group-room-list"></div></aside><section class="kwc-dm-conversation" data-kwc-live-conversation="group"><div class="kwc-dm-title kwc-group-title" id="kwc-group-title">${esc(t("group.selectRoom", "Select a room"))}</div><div class="kwc-pinned-bar kwc-group-pinned-bar kwc-hidden" id="kwc-group-pinned-bar"><button class="kwc-pinned-open" id="kwc-group-pinned-open" type="button"><span class="kwc-pinned-icon">${kwcFaIcon("thumbtack")}</span><span id="kwc-group-pinned-label"></span></button></div><div class="kwc-private-search-float-row"><button class="kwc-button kwc-private-window-tool kwc-private-search-float kwc-hidden" id="kwc-group-message-search-open" type="button" title="${esc(t("button.search", "Search"))}" aria-label="${esc(t("button.search", "Search"))}">${kwcFaIcon("magnifying-glass")}</button></div><div class="kwc-dm-messages" id="kwc-group-messages"></div><button class="kwc-jump-latest kwc-private-jump-latest kwc-hidden" id="kwc-group-jump-latest" type="button" title="${esc(t("button.jumpLatest", "Jump to latest"))}"><span class="kwc-jump-latest-icon">${kwcFaIcon("arrow-down")}</span><span>${esc(t("button.jumpLatest", "Jump to latest"))}</span></button><div class="kwc-emoji-resize-handle kwc-dm-emoji-resize kwc-hidden" id="kwc-group-emoji-resize" title="${esc(t("button.resizeEmojiPanel", "Drag to resize emoji picker"))}" aria-label="${esc(t("button.resizeEmojiPanel", "Drag to resize emoji picker"))}"></div><div class="kwc-reply-compose kwc-private-reply-compose kwc-hidden" id="kwc-group-reply-compose"><button type="button" class="kwc-reply-compose-main" id="kwc-group-reply-compose-main" title="${esc(t("reply.jump", "Jump to replied message"))}"><span class="kwc-reply-compose-label" id="kwc-group-reply-compose-label"></span><span class="kwc-reply-compose-preview" id="kwc-group-reply-compose-preview"></span></button><button type="button" class="kwc-mini-action kwc-reply-cancel kwc-icon-button" id="kwc-group-reply-cancel" title="${esc(t("button.cancel", "Cancel"))}" aria-label="${esc(t("button.cancel", "Cancel"))}">${kwcFaIcon("xmark")}</button></div><div class="kwc-dm-compose kwc-row kwc-typing-anchor"><div class="kwc-typing-indicator kwc-hidden" id="kwc-group-typing" aria-live="polite"></div><textarea class="kwc-input kwc-chat-composer" id="kwc-group-input" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(t("placeholder.message", "message"))}" ${state.groupChatMaxMessageLength > 0 ? `maxlength="${state.groupChatMaxMessageLength}"` : ""}></textarea><button class="kwc-button kwc-dm-emoji-button kwc-icon-button kwc-hidden" id="kwc-group-emoji" title="${esc(t("button.emoji", "Emoji"))}" aria-label="${esc(t("button.emoji", "Emoji"))}">${kwcFaIcon("face-smile")}</button><button class="kwc-button kwc-dm-upload kwc-icon-button kwc-hidden" id="kwc-group-upload" title="${esc(t("button.upload", "Attach"))}" aria-label="${esc(t("button.upload", "Attach"))}">${kwcFaIcon("paperclip")}</button><button class="kwc-button kwc-dm-send" id="kwc-group-send">${esc(t("button.send", "Send"))}</button><input type="file" id="kwc-group-file" class="kwc-file-input" multiple hidden style="display:none !important;"></div><div class="kwc-emoji-panel kwc-dm-emoji-panel kwc-group-emoji-panel kwc-hidden" id="kwc-group-emoji-panel" aria-live="polite"></div>${uploadProgressHtml("kwc-group-upload-progress")}<div class="kwc-dm-search-panel kwc-hidden" id="kwc-group-search-panel"><div class="kwc-dm-search-head"><strong>${esc(t("group.searchPlayer", "Search player to invite"))}</strong><button class="kwc-button" id="kwc-group-search-close" type="button">${esc(t("button.close", "Close"))}</button></div><input class="kwc-input" id="kwc-group-search" placeholder="${esc(t("group.searchPlayer", "Search player to invite"))}"><div class="kwc-dm-player-results" id="kwc-group-player-results"></div></div></section></div></div>`;
     mountPrivateListSurface(wrap);
     // On desktop multi-window layouts the parent inbox/group list uses the same
     // movable/resizable/maximizable chrome as child conversations. Narrow layouts
@@ -25286,15 +25869,17 @@
       if (state.activeComposeInputId === "kwc-group-input") state.activeComposeInputId = "kwc-message";
     };
     wrap.querySelector("#kwc-group-close").onclick = close;
-    wrap.addEventListener("click", e => {
+    const onGroupInviteClickAway = e => {
       if (!state.groupSearchPanelOpen) return;
-      const panel = wrap.querySelector("#kwc-group-search-panel");
-      const inviteButton = wrap.querySelector("#kwc-group-invite");
-      const target = e.target;
-      if (panel && panel.contains(target)) return;
-      if (inviteButton && inviteButton.contains(target)) return;
+      const panel = groupPlayerSearchPanel();
+      if (panel && panel.contains(e.target)) return;
       closeGroupPlayerSearch();
-    });
+    };
+    // In mobile/single-pane the conversation is inside wrap; in desktop
+    // multi-window it is reparented under a separate child window.
+    wrap.addEventListener("click", onGroupInviteClickAway);
+    const conversation = wrap.querySelector('[data-kwc-live-conversation="group"]');
+    if (conversation) conversation.addEventListener("click", onGroupInviteClickAway);
     wrap.querySelector("#kwc-group-create").onclick = createGroupRoom;
     wrap.querySelector("#kwc-group-send").onclick = sendGroupChatMessage;
     const groupPinnedOpen = wrap.querySelector("#kwc-group-pinned-open");
@@ -25317,9 +25902,6 @@
       clearTimeout(state.groupSearchTimer);
       state.groupSearchTimer = setTimeout(() => searchGroupPlayers(search.value), 180);
     });
-    window.addEventListener("resize", () => {
-      if (state.groupModalOpen && state.groupSearchPanelOpen) syncGroupPlayerSearchPanelSize();
-    }, {passive: true});
     const groupEmoji = wrap.querySelector("#kwc-group-emoji");
     if (groupEmoji) groupEmoji.addEventListener("click", () => toggleGroupChatEmojiPanel());
     const groupUpload = wrap.querySelector("#kwc-group-upload");
@@ -25405,7 +25987,7 @@
     wrap.innerHTML = `
       <div class="kwc-modal kwc-dm-modal">
         <div class="kwc-dm-head">
-          <h3 class="kwc-dm-main-title"><span>${t("dm.title", "Messages")}</span><span class="kwc-dm-retention" id="kwc-dm-retention" title="${esc(directMessageRetentionNoticeText())}">${esc(directMessageRetentionNoticeText())}</span></h3>
+          <h3 class="kwc-dm-main-title"><span>${t("dm.title", "Messages")}</span></h3>
           <div class="kwc-dm-head-actions">
             <button class="kwc-button" id="kwc-dm-close">${t("button.closeAllDm", "Close all DMs")}</button>
           </div>
@@ -25787,8 +26369,15 @@
     state.chatViewRestoreInProgress = true;
     makeRoot();
     installAutomaticModalDragging();
-    restoreCachedEmojiCatalog();
-    await loadEmojis();
+    if (restoreCachedEmojiCatalog()) {
+      updateEmojiButton();
+      updateDirectMessageComposeControls();
+      updateGroupChatComposeControls();
+    }
+    // Emoji catalogs can contain thousands of entries. Never gate authentication,
+    // history, or SSE startup on this independent, retryable request. Cached emoji
+    // tokens render immediately and loaded entries refresh existing chat surfaces.
+    loadEmojis({retryOnFailure: true, reason: "startup"}).catch(() => {});
     installTimeDisplayDelegation();
     updateFrameSize();
     updateGuestVisibility();

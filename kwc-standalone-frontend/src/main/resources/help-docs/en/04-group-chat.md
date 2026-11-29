@@ -21,6 +21,8 @@ On the Web, group Reply is stored as metadata as well. KWC only accepts a target
 Each room has a **member join/leave notices** option in Room settings. When enabled, actual membership changes are persisted as `member_join` / `member_leave` events and are visible in group history and as live game notices to online members. Joining or accepting an invite creates an entry event; leaving, being kicked, or being banned creates an exit event. Closing the group-chat window, switching rooms, or hiding a room does **not** leave the room and creates no exit event. These membership events are informational and cannot be used as Reply targets.
 
 
+A small retention badge appears beside each group room and in the room header. `30` means 30-day retention, `∞` means no age limit, and `30 −` means exempt from **time-based** cleanup (the message-count cap can still apply). Hover or tap to read the explanation. Hide it with `group-chat.show-retention-indicator: false` without changing cleanup behavior.
+
 ```yaml
 group-chat:
   enabled: true
@@ -28,6 +30,7 @@ group-chat:
   allow-public-rooms: true
   allow-room-passwords: true
   retention-days: 30
+  show-retention-indicator: true
   max-messages-per-room: 1000
   max-message-length: 500
   max-rooms-per-user: 20

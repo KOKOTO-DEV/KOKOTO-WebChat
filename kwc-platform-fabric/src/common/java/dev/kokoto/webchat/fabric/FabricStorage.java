@@ -48,6 +48,7 @@ public class FabricStorage implements WebChatStorage {
         knownUsernamesByUuid.clear();
 
         loadKnownDisplayNames();
+        boolean webIdentityBackfilled = false;
 
         FabricYamlConfiguration accounts = FabricYamlConfiguration.loadConfiguration(accountsFile);
         FabricYamlSection root = accounts.getConfigurationSection("accounts");
@@ -59,6 +60,11 @@ public class FabricStorage implements WebChatStorage {
                 a.id = id;
                 a.username = s.getString("username", id);
                 a.uuid = s.getString("uuid", null);
+                // Backfill the durable identity of older web-only accounts without resetting their credentials.
+                if (WebAccountIdentity.isWebAccount(a) && (a.uuid == null || a.uuid.isBlank())) {
+                    a.uuid = WebAccountIdentity.stableUuid(a.username);
+                    webIdentityBackfilled = true;
+                }
                 a.lastDisplayName = s.getString("lastDisplayName", "");
                 if ((a.lastDisplayName == null || a.lastDisplayName.isBlank()) && a.uuid != null && !a.uuid.isBlank()) {
                     a.lastDisplayName = knownDisplayNamesByUuid.getOrDefault(a.uuid, "");
@@ -66,6 +72,8 @@ public class FabricStorage implements WebChatStorage {
                 a.role = Role.fromString(s.getString("role", "USER"), Role.USER);
                 a.passwordHash = s.getString("passwordHash", null);
                 a.local = s.getBoolean("local", false);
+                a.permissionManagedRole = s.getBoolean("permissionManagedRole", false);
+                a.manualRoleOverride = s.getBoolean("manualRoleOverride", false);
                 a.createdAt = s.getLong("createdAt", System.currentTimeMillis());
                 a.lastLogin = s.getLong("lastLogin", 0);
                 putAccountInMemory(a);
@@ -89,6 +97,7 @@ public class FabricStorage implements WebChatStorage {
                 }
             }
         }
+        if (webIdentityBackfilled) saveAccounts();
         saveSessions();
         loadPinnedMessages();
     }
@@ -110,6 +119,8 @@ public class FabricStorage implements WebChatStorage {
             yml.set(p + "role", a.role.name());
             yml.set(p + "passwordHash", a.passwordHash);
             yml.set(p + "local", a.local);
+            yml.set(p + "permissionManagedRole", a.permissionManagedRole);
+            yml.set(p + "manualRoleOverride", a.manualRoleOverride);
             yml.set(p + "createdAt", a.createdAt);
             yml.set(p + "lastLogin", a.lastLogin);
         }
@@ -364,32 +375,60 @@ public class FabricStorage implements WebChatStorage {
     }
 
     public synchronized Account upsertLinkedAccount(String uuid, String username, Role role, String lastDisplayName) {
-        String id = "uuid:" + uuid;
-        Account a = accountsById.get(id);
-        if (a == null) {
-            a = new Account();
-            a.id = id;
-            a.uuid = uuid;
-            a.createdAt = System.currentTimeMillis();
-            a.local = false;
-        }
-        a.username = username;
-        String remembered = lastDisplayName;
-        if ((remembered == null || remembered.isBlank()) && uuid != null && !uuid.isBlank()) {
-            remembered = knownDisplayNamesByUuid.getOrDefault(uuid, "");
-        }
-        if (remembered != null && !remembered.isBlank()) {
-            a.lastDisplayName = remembered;
-            rememberKnownDisplayName(uuid, username, remembered);
-        }
-        if (role.atLeast(a.role)) {
-            a.role = role;
-        }
-        putAccountInMemory(a);
-        saveAccounts();
-        return a;
+        Account account = ensureGameAccount(uuid, username, lastDisplayName);
+        if (account != null) synchronizeGamePermission(uuid, role == Role.ADMIN);
+        return account;
     }
 
+    @Override
+    public synchronized Account ensureGameAccount(String uuid, String username, String displayName) {
+        // A public nickname or a web-only identity must never be able to create a game account.
+        if (uuid == null || !uuid.matches("(?i)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+                || !looksLikeMinecraftUsername(username)) return null;
+        String id = "uuid:" + uuid.toLowerCase(Locale.ROOT);
+        Account account = accountsById.get(id);
+        boolean changed = false;
+        if (account == null) {
+            account = new Account();
+            account.id = id;
+            account.uuid = uuid.toLowerCase(Locale.ROOT);
+            account.username = username;
+            account.local = false;
+            account.role = Role.USER;
+            account.createdAt = System.currentTimeMillis();
+            changed = true;
+        }
+        if (!Objects.equals(account.username, username)) {
+            account.username = username;
+            changed = true;
+        }
+        if (displayName != null && !displayName.isBlank() && !Objects.equals(account.lastDisplayName, displayName)) {
+            account.lastDisplayName = displayName;
+            changed = true;
+        }
+        if (changed) { putAccountInMemory(account); saveAccounts(); }
+        return account;
+    }
+
+    @Override
+    public synchronized void synchronizeGamePermission(String uuid, boolean adminPermission) {
+        if (uuid == null || !uuid.matches("(?i)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) return;
+        Account account = accountsById.get("uuid:" + uuid.toLowerCase(Locale.ROOT));
+        if (account == null || account.local || account.manualRoleOverride) return;
+        boolean changed = false;
+        if (adminPermission && (account.role == Role.USER || account.permissionManagedRole)) {
+            if (account.role != Role.ADMIN || !account.permissionManagedRole) {
+                account.role = Role.ADMIN;
+                account.permissionManagedRole = true;
+                changed = true;
+            }
+        } else if (!adminPermission && account.permissionManagedRole) {
+            account.role = Role.USER;
+            account.permissionManagedRole = false;
+            changed = true;
+        }
+        if (changed) { putAccountInMemory(account); saveAccounts(); }
+    }
 
     public synchronized void updateLastDisplayName(String uuid, String displayName) {
         updateLastDisplayName(uuid, "", displayName);
@@ -402,8 +441,9 @@ public class FabricStorage implements WebChatStorage {
         // and chat forwarding can all observe the current display name repeatedly.
         // Persist only when the actual remembered name or real username changed.
         rememberKnownDisplayName(uuid, username, displayName);
+        ensureGameAccount(uuid, username, displayName);
 
-        Account a = accountsById.get("uuid:" + uuid);
+        Account a = accountsById.get("uuid:" + uuid.toLowerCase(Locale.ROOT));
         if (a == null) return;
 
         boolean changed = false;
@@ -435,9 +475,35 @@ public class FabricStorage implements WebChatStorage {
         a.username = username;
         a.uuid = null;
         a.role = role;
+        a.permissionManagedRole = false;
         putAccountInMemory(a);
         saveAccounts();
         return a;
+    }
+
+    /** Self-service web account, never reuses or mutates Minecraft/local admin accounts. */
+    public synchronized Account registerOnlineAccount(String username, String password) {
+        if (username == null || !username.matches("[A-Za-z0-9_]{3,16}")
+                || password == null || password.length() < plugin.configValues().registrationPasswordMinLength
+                || password.length() > plugin.configValues().registrationPasswordMaxLength) {
+            return null;
+        }
+        String normalized = normalizeUsername(username);
+        String loginName = "web:" + normalized;
+        String id = "local:" + loginName;
+        if (accountsById.containsKey(id) || usernameIndex.containsKey(loginName)) return null;
+        Account account = new Account();
+        account.id = id;
+        account.username = loginName;
+        account.lastDisplayName = username;
+        account.uuid = WebAccountIdentity.stableUuid(loginName);
+        account.local = true;
+        account.role = Role.USER; // NEVER derived from request or permission
+        account.createdAt = System.currentTimeMillis();
+        account.passwordHash = SecurityUtil.hashPassword(password.toCharArray());
+        putAccountInMemory(account);
+        saveAccounts();
+        return account;
     }
 
     public synchronized void setPassword(Account account, String password) {
@@ -448,6 +514,8 @@ public class FabricStorage implements WebChatStorage {
 
     public synchronized void setRole(Account account, Role role) {
         account.role = role;
+        account.permissionManagedRole = false; // Explicit grants always override automatic permission management.
+        account.manualRoleOverride = true;
         putAccountInMemory(account);
         saveAccounts();
     }
@@ -455,10 +523,18 @@ public class FabricStorage implements WebChatStorage {
     public Account findAccountByUsername(String username) {
         if (username == null) return null;
         String normalized = normalizeUsername(username);
+        if (normalized.startsWith("local:")) return accountsById.get("local:" + normalized.substring(6));
+        if (normalized.startsWith("uuid:")) return accountsById.get(normalized);
+        // A player's verified Minecraft UUID identity wins over a same-name manually
+        // created local account. The latter remains accessible via local:<username>.
+        if (!normalized.startsWith("web:")) {
+            for (Account account : accountsById.values()) {
+                if (account != null && account.uuid != null && !account.uuid.isBlank()
+                        && !account.local && normalizeUsername(account.username).equals(normalized)) return account;
+            }
+        }
         String id = usernameIndex.get(normalized);
-        if (id != null) return accountsById.get(id);
-
-        return null;
+        return id == null ? null : accountsById.get(id);
     }
 
     public Account findAccountById(String id) {
@@ -523,6 +599,14 @@ public class FabricStorage implements WebChatStorage {
         if (uuid == null || uuid.isBlank()) return null;
         String normalized = uuid.trim().toLowerCase(Locale.ROOT);
         Account account = accountsById.get("uuid:" + normalized);
+        if (account == null) {
+            for (Account candidate : accountsById.values()) {
+                if (WebAccountIdentity.isWebAccount(candidate) && normalized.equals(candidate.uuid)) {
+                    account = candidate;
+                    break;
+                }
+            }
+        }
         String username = "";
         String displayName = "";
         if (account != null) {

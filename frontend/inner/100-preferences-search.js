@@ -293,6 +293,22 @@
     }).join("");
   }
 
+  // Display and behavior are administrator-controlled for every account.
+  // Ignore legacy per-account presentation values saved by previous releases.
+  function applyPresentationPreferences() {
+    const defaults = state.presentationServerDefaults || {};
+    if (!Object.keys(defaults).length) return;
+    state.directMessageShowRetentionBadge = defaults.dmRetentionBadge !== false;
+    state.groupChatShowRetentionBadge = defaults.groupRetentionBadge !== false;
+    state.directMessageConfirmDelete = defaults.dmConfirmDelete !== false;
+    state.groupChatConfirmLeave = defaults.groupConfirmLeave !== false;
+    state.groupChatConfirmDelete = defaults.groupConfirmDelete !== false;
+    if (state.config) state.config.imagePreviewEnabled = defaults.imagePreviewEnabled !== false;
+    state.emojiRenderSizePx = defaults.emojiRenderSizePx;
+    state.emojiPickerSizePx = defaults.emojiPickerSizePx;
+    applyEmojiPickerSize();
+  }
+
   const USER_PREF_SECTION_STATE_KEY = "kwc.userPrefsSectionsOpen";
 
   function readUserPrefSectionsOpen() {

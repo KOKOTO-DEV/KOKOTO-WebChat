@@ -34,7 +34,15 @@
     const archiveLibrary = wrap.querySelector("#kwc-conv-library");
     if (archiveLibrary) archiveLibrary.onclick = () => { close(); openConversationArchiveLibrary(); };
     const invite = wrap.querySelector("#kwc-conv-invite");
-    if (invite) invite.onclick = () => { close(); inviteToGroupRoom(); };
+    if (invite) invite.onclick = event => {
+      // The settings overlay may live under the group list window on mobile.
+      // Do not bubble this click to the list's click-away handler: it would
+      // immediately close the invitation picker just opened by this action.
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      inviteToGroupRoom();
+    };
     const settings = wrap.querySelector("#kwc-conv-room-settings");
     if (settings) settings.onclick = () => { close(); updateGroupRoomSettings(); };
     wrap.querySelector("#kwc-conv-hide").onclick = () => { close(); hideGroupRoomForMe(); };
@@ -135,6 +143,7 @@
     const childKey = privateActiveConversationWindowKey("group");
     if (privateMultiWindowSupported() && childKey) { closePrivateConversationWindow("group", childKey); return; }
     if (state.groupActiveRoomId && !state.groupAuditMode) saveConversationView("group", state.groupActiveRoomId);
+    closeGroupPlayerSearch();
     clearPrivateReply("group");
     state.groupActiveRoomId = "";
     setActiveChatView("group", "");
@@ -147,43 +156,33 @@
     renderGroupChatHeader();
   }
 
-  function syncGroupPlayerSearchPanelSize() {
-    const panel = document.getElementById("kwc-group-search-panel");
-    const modal = panel && panel.closest ? panel.closest(".kwc-group-modal") : null;
-    if (!panel || !modal) return;
-    const sideGap = (Number(modal.getBoundingClientRect().width || 0) <= 360) ? 6 : 10;
-    panel.style.setProperty("left", sideGap + "px", "important");
-    panel.style.setProperty("right", sideGap + "px", "important");
-    panel.style.setProperty("width", "auto", "important");
-    panel.style.setProperty("max-width", "none", "important");
-    panel.style.setProperty("box-sizing", "border-box", "important");
-  }
-
-  function resetGroupPlayerSearchPanelSize() {
-    const panel = document.getElementById("kwc-group-search-panel");
-    if (!panel) return;
-    ["left", "right", "width", "max-width", "box-sizing"].forEach(name => panel.style.removeProperty(name));
+  // The invitation picker belongs to the live group conversation, not the room list.
+  // That conversation moves into its own desktop child window and occupies the
+  // visible pane on mobile; its picker must move with it.
+  function groupPlayerSearchPanel() {
+    const conversation = privateLiveConversation("group");
+    return conversation ? conversation.querySelector("#kwc-group-search-panel") : null;
   }
 
   function closeGroupPlayerSearch() {
     state.groupSearchPanelOpen = false;
-    const panel = document.getElementById("kwc-group-search-panel");
+    clearTimeout(state.groupSearchTimer);
+    const panel = groupPlayerSearchPanel();
     if (panel) panel.classList.add("kwc-hidden");
-    resetGroupPlayerSearchPanelSize();
   }
 
   function openGroupPlayerSearch() {
     if (!state.groupActiveRoomId) return;
+    const panel = groupPlayerSearchPanel();
+    if (!panel) return;
     state.groupSearchPanelOpen = true;
-    const panel = document.getElementById("kwc-group-search-panel");
-    const input = document.getElementById("kwc-group-search");
-    if (panel) {
-      panel.classList.remove("kwc-hidden");
-      syncGroupPlayerSearchPanelSize();
-    }
+    const input = panel.querySelector("#kwc-group-search");
+    panel.classList.remove("kwc-hidden");
     if (input) {
       input.value = "";
-      setTimeout(() => input.focus(), 0);
+      setTimeout(() => {
+        if (state.groupSearchPanelOpen && !panel.classList.contains("kwc-hidden")) input.focus();
+      }, 0);
     }
     renderGroupPlayers([]);
   }
@@ -210,7 +209,8 @@
   }
 
   async function searchGroupPlayers(query) {
-    if (!state.token || !state.groupChatEnabled) return;
+    if (!state.token || !state.groupChatEnabled || !state.groupSearchPanelOpen || !state.groupActiveRoomId) return;
+    const roomId = String(state.groupActiveRoomId);
     if (!String(query || "").trim()) {
       renderGroupPlayers([]);
       return;
@@ -218,7 +218,7 @@
     try {
       const cleanQuery = directMessagePlainLabel(stripMinecraftColorCodes(query));
       const res = await api("/group/players?q=" + encodeURIComponent(cleanQuery) + "&limit=20");
-      renderGroupPlayers(res.players || []);
+      if (state.groupSearchPanelOpen && String(state.groupActiveRoomId) === roomId) renderGroupPlayers(res.players || []);
     } catch (_) {}
   }
 
@@ -227,6 +227,7 @@
     state.groupEmojiPanelOpen = false;
     resetEmojiSearchState("group");
     const panel = document.getElementById("kwc-group-emoji-panel");
+    disposeEmojiVirtualGrid(panel);
     if (panel) {
       panel.classList.add("kwc-hidden");
       panel.hidden = true;
@@ -824,7 +825,7 @@
     wrap.style.setProperty("--kwc-emoji-picker-size", emojiPickerSizePx() + "px");
     wrap.style.setProperty("--kwc-emoji-panel-height", emojiPanelHeightPx() + "px");
     wrap.style.setProperty("--kwc-emoji-panel-min-height", emojiPanelMinHeightPx() + "px");
-    wrap.innerHTML = `<div class="kwc-modal kwc-dm-modal kwc-group-modal"><div class="kwc-dm-head"><h3 class="kwc-dm-main-title"><span>${esc(t("group.title", "Group chats"))}</span><span class="kwc-dm-retention" title="${esc(groupRoomRetentionText())}">${esc(groupRoomRetentionText())}</span></h3><button class="kwc-button" id="kwc-group-close">${esc(t("button.closeAllGroups", "Close all group chats"))}</button></div><div class="kwc-dm-layout"><aside class="kwc-dm-sidebar"><button type="button" class="kwc-button kwc-dm-new" id="kwc-group-create">${esc(t("group.newRoom", "New room"))}</button><div class="kwc-group-invites" id="kwc-group-invites"></div><div class="kwc-dm-thread-list" id="kwc-group-room-list"></div></aside><section class="kwc-dm-conversation" data-kwc-live-conversation="group"><div class="kwc-dm-title kwc-group-title" id="kwc-group-title">${esc(t("group.selectRoom", "Select a room"))}</div><div class="kwc-pinned-bar kwc-group-pinned-bar kwc-hidden" id="kwc-group-pinned-bar"><button class="kwc-pinned-open" id="kwc-group-pinned-open" type="button"><span class="kwc-pinned-icon">${kwcFaIcon("thumbtack")}</span><span id="kwc-group-pinned-label"></span></button></div><div class="kwc-private-search-float-row"><button class="kwc-button kwc-private-window-tool kwc-private-search-float kwc-hidden" id="kwc-group-message-search-open" type="button" title="${esc(t("button.search", "Search"))}" aria-label="${esc(t("button.search", "Search"))}">${kwcFaIcon("magnifying-glass")}</button></div><div class="kwc-dm-messages" id="kwc-group-messages"></div><button class="kwc-jump-latest kwc-private-jump-latest kwc-hidden" id="kwc-group-jump-latest" type="button" title="${esc(t("button.jumpLatest", "Jump to latest"))}"><span class="kwc-jump-latest-icon">${kwcFaIcon("arrow-down")}</span><span>${esc(t("button.jumpLatest", "Jump to latest"))}</span></button><div class="kwc-emoji-resize-handle kwc-dm-emoji-resize kwc-hidden" id="kwc-group-emoji-resize" title="${esc(t("button.resizeEmojiPanel", "Drag to resize emoji picker"))}" aria-label="${esc(t("button.resizeEmojiPanel", "Drag to resize emoji picker"))}"></div><div class="kwc-reply-compose kwc-private-reply-compose kwc-hidden" id="kwc-group-reply-compose"><button type="button" class="kwc-reply-compose-main" id="kwc-group-reply-compose-main" title="${esc(t("reply.jump", "Jump to replied message"))}"><span class="kwc-reply-compose-label" id="kwc-group-reply-compose-label"></span><span class="kwc-reply-compose-preview" id="kwc-group-reply-compose-preview"></span></button><button type="button" class="kwc-mini-action kwc-reply-cancel kwc-icon-button" id="kwc-group-reply-cancel" title="${esc(t("button.cancel", "Cancel"))}" aria-label="${esc(t("button.cancel", "Cancel"))}">${kwcFaIcon("xmark")}</button></div><div class="kwc-dm-compose kwc-row kwc-typing-anchor"><div class="kwc-typing-indicator kwc-hidden" id="kwc-group-typing" aria-live="polite"></div><textarea class="kwc-input kwc-chat-composer" id="kwc-group-input" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(t("placeholder.message", "message"))}" ${state.groupChatMaxMessageLength > 0 ? `maxlength="${state.groupChatMaxMessageLength}"` : ""}></textarea><button class="kwc-button kwc-dm-emoji-button kwc-icon-button kwc-hidden" id="kwc-group-emoji" title="${esc(t("button.emoji", "Emoji"))}" aria-label="${esc(t("button.emoji", "Emoji"))}">${kwcFaIcon("face-smile")}</button><button class="kwc-button kwc-dm-upload kwc-icon-button kwc-hidden" id="kwc-group-upload" title="${esc(t("button.upload", "Attach"))}" aria-label="${esc(t("button.upload", "Attach"))}">${kwcFaIcon("paperclip")}</button><button class="kwc-button kwc-dm-send" id="kwc-group-send">${esc(t("button.send", "Send"))}</button><input type="file" id="kwc-group-file" class="kwc-file-input" multiple hidden style="display:none !important;"></div><div class="kwc-emoji-panel kwc-dm-emoji-panel kwc-group-emoji-panel kwc-hidden" id="kwc-group-emoji-panel" aria-live="polite"></div>${uploadProgressHtml("kwc-group-upload-progress")}</section></div><div class="kwc-dm-search-panel kwc-hidden" id="kwc-group-search-panel"><div class="kwc-dm-search-head"><strong>${esc(t("group.searchPlayer", "Search player to invite"))}</strong><button class="kwc-button" id="kwc-group-search-close" type="button">${esc(t("button.close", "Close"))}</button></div><input class="kwc-input" id="kwc-group-search" placeholder="${esc(t("group.searchPlayer", "Search player to invite"))}"><div class="kwc-dm-player-results" id="kwc-group-player-results"></div></div></div>`;
+    wrap.innerHTML = `<div class="kwc-modal kwc-dm-modal kwc-group-modal"><div class="kwc-dm-head"><h3 class="kwc-dm-main-title"><span>${esc(t("group.title", "Group chats"))}</span></h3><button class="kwc-button" id="kwc-group-close">${esc(t("button.closeAllGroups", "Close all group chats"))}</button></div><div class="kwc-dm-layout"><aside class="kwc-dm-sidebar"><button type="button" class="kwc-button kwc-dm-new" id="kwc-group-create">${esc(t("group.newRoom", "New room"))}</button><div class="kwc-group-invites" id="kwc-group-invites"></div><div class="kwc-dm-thread-list" id="kwc-group-room-list"></div></aside><section class="kwc-dm-conversation" data-kwc-live-conversation="group"><div class="kwc-dm-title kwc-group-title" id="kwc-group-title">${esc(t("group.selectRoom", "Select a room"))}</div><div class="kwc-pinned-bar kwc-group-pinned-bar kwc-hidden" id="kwc-group-pinned-bar"><button class="kwc-pinned-open" id="kwc-group-pinned-open" type="button"><span class="kwc-pinned-icon">${kwcFaIcon("thumbtack")}</span><span id="kwc-group-pinned-label"></span></button></div><div class="kwc-private-search-float-row"><button class="kwc-button kwc-private-window-tool kwc-private-search-float kwc-hidden" id="kwc-group-message-search-open" type="button" title="${esc(t("button.search", "Search"))}" aria-label="${esc(t("button.search", "Search"))}">${kwcFaIcon("magnifying-glass")}</button></div><div class="kwc-dm-messages" id="kwc-group-messages"></div><button class="kwc-jump-latest kwc-private-jump-latest kwc-hidden" id="kwc-group-jump-latest" type="button" title="${esc(t("button.jumpLatest", "Jump to latest"))}"><span class="kwc-jump-latest-icon">${kwcFaIcon("arrow-down")}</span><span>${esc(t("button.jumpLatest", "Jump to latest"))}</span></button><div class="kwc-emoji-resize-handle kwc-dm-emoji-resize kwc-hidden" id="kwc-group-emoji-resize" title="${esc(t("button.resizeEmojiPanel", "Drag to resize emoji picker"))}" aria-label="${esc(t("button.resizeEmojiPanel", "Drag to resize emoji picker"))}"></div><div class="kwc-reply-compose kwc-private-reply-compose kwc-hidden" id="kwc-group-reply-compose"><button type="button" class="kwc-reply-compose-main" id="kwc-group-reply-compose-main" title="${esc(t("reply.jump", "Jump to replied message"))}"><span class="kwc-reply-compose-label" id="kwc-group-reply-compose-label"></span><span class="kwc-reply-compose-preview" id="kwc-group-reply-compose-preview"></span></button><button type="button" class="kwc-mini-action kwc-reply-cancel kwc-icon-button" id="kwc-group-reply-cancel" title="${esc(t("button.cancel", "Cancel"))}" aria-label="${esc(t("button.cancel", "Cancel"))}">${kwcFaIcon("xmark")}</button></div><div class="kwc-dm-compose kwc-row kwc-typing-anchor"><div class="kwc-typing-indicator kwc-hidden" id="kwc-group-typing" aria-live="polite"></div><textarea class="kwc-input kwc-chat-composer" id="kwc-group-input" rows="1" autocomplete="off" enterkeyhint="send" placeholder="${esc(t("placeholder.message", "message"))}" ${state.groupChatMaxMessageLength > 0 ? `maxlength="${state.groupChatMaxMessageLength}"` : ""}></textarea><button class="kwc-button kwc-dm-emoji-button kwc-icon-button kwc-hidden" id="kwc-group-emoji" title="${esc(t("button.emoji", "Emoji"))}" aria-label="${esc(t("button.emoji", "Emoji"))}">${kwcFaIcon("face-smile")}</button><button class="kwc-button kwc-dm-upload kwc-icon-button kwc-hidden" id="kwc-group-upload" title="${esc(t("button.upload", "Attach"))}" aria-label="${esc(t("button.upload", "Attach"))}">${kwcFaIcon("paperclip")}</button><button class="kwc-button kwc-dm-send" id="kwc-group-send">${esc(t("button.send", "Send"))}</button><input type="file" id="kwc-group-file" class="kwc-file-input" multiple hidden style="display:none !important;"></div><div class="kwc-emoji-panel kwc-dm-emoji-panel kwc-group-emoji-panel kwc-hidden" id="kwc-group-emoji-panel" aria-live="polite"></div>${uploadProgressHtml("kwc-group-upload-progress")}<div class="kwc-dm-search-panel kwc-hidden" id="kwc-group-search-panel"><div class="kwc-dm-search-head"><strong>${esc(t("group.searchPlayer", "Search player to invite"))}</strong><button class="kwc-button" id="kwc-group-search-close" type="button">${esc(t("button.close", "Close"))}</button></div><input class="kwc-input" id="kwc-group-search" placeholder="${esc(t("group.searchPlayer", "Search player to invite"))}"><div class="kwc-dm-player-results" id="kwc-group-player-results"></div></div></section></div></div>`;
     mountPrivateListSurface(wrap);
     // On desktop multi-window layouts the parent inbox/group list uses the same
     // movable/resizable/maximizable chrome as child conversations. Narrow layouts
@@ -862,15 +863,17 @@
       if (state.activeComposeInputId === "kwc-group-input") state.activeComposeInputId = "kwc-message";
     };
     wrap.querySelector("#kwc-group-close").onclick = close;
-    wrap.addEventListener("click", e => {
+    const onGroupInviteClickAway = e => {
       if (!state.groupSearchPanelOpen) return;
-      const panel = wrap.querySelector("#kwc-group-search-panel");
-      const inviteButton = wrap.querySelector("#kwc-group-invite");
-      const target = e.target;
-      if (panel && panel.contains(target)) return;
-      if (inviteButton && inviteButton.contains(target)) return;
+      const panel = groupPlayerSearchPanel();
+      if (panel && panel.contains(e.target)) return;
       closeGroupPlayerSearch();
-    });
+    };
+    // In mobile/single-pane the conversation is inside wrap; in desktop
+    // multi-window it is reparented under a separate child window.
+    wrap.addEventListener("click", onGroupInviteClickAway);
+    const conversation = wrap.querySelector('[data-kwc-live-conversation="group"]');
+    if (conversation) conversation.addEventListener("click", onGroupInviteClickAway);
     wrap.querySelector("#kwc-group-create").onclick = createGroupRoom;
     wrap.querySelector("#kwc-group-send").onclick = sendGroupChatMessage;
     const groupPinnedOpen = wrap.querySelector("#kwc-group-pinned-open");
@@ -893,9 +896,6 @@
       clearTimeout(state.groupSearchTimer);
       state.groupSearchTimer = setTimeout(() => searchGroupPlayers(search.value), 180);
     });
-    window.addEventListener("resize", () => {
-      if (state.groupModalOpen && state.groupSearchPanelOpen) syncGroupPlayerSearchPanelSize();
-    }, {passive: true});
     const groupEmoji = wrap.querySelector("#kwc-group-emoji");
     if (groupEmoji) groupEmoji.addEventListener("click", () => toggleGroupChatEmojiPanel());
     const groupUpload = wrap.querySelector("#kwc-group-upload");
@@ -981,7 +981,7 @@
     wrap.innerHTML = `
       <div class="kwc-modal kwc-dm-modal">
         <div class="kwc-dm-head">
-          <h3 class="kwc-dm-main-title"><span>${t("dm.title", "Messages")}</span><span class="kwc-dm-retention" id="kwc-dm-retention" title="${esc(directMessageRetentionNoticeText())}">${esc(directMessageRetentionNoticeText())}</span></h3>
+          <h3 class="kwc-dm-main-title"><span>${t("dm.title", "Messages")}</span></h3>
           <div class="kwc-dm-head-actions">
             <button class="kwc-button" id="kwc-dm-close">${t("button.closeAllDm", "Close all DMs")}</button>
           </div>

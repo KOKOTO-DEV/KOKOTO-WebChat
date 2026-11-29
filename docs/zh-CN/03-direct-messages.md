@@ -20,11 +20,14 @@ Web 端选择私信 Reply 后，会保存与原消息的真实回复关系。KWC
 
 私信默认关闭。
 
+私信会话列表和标题会显示小型保留期徽章。`30` 表示 30 天，`∞` 表示无时间限制，`30 −` 表示**不按天数自动删除**。悬停或点击可查看说明；消息数量上限仍可能生效。设置 `direct-message.show-retention-indicator: false` 仅隐藏徽章，不会改变删除规则。
+
 ```yaml
 direct-message:
   enabled: true
   storage: "auto"
   retention-days: 0
+  show-retention-indicator: true
   max-messages-per-thread: 0
   max-message-length: 500
   allow-web-send: true
@@ -97,6 +100,11 @@ DM 按账户/UUID 而不是显示名识别。已读位置、回复元数据、�
 
 - 会话缺失：检查目标身份、屏蔽、保留策略和 Relay 可达性。
 - 移动端输入时仅在用户仍位于最底部时继续跟随最新消息。
+
+
+## 管理员统一显示设置
+
+私信／群聊保留期限标记、消息删除与退出群聊确认、图片预览及表情大小由**管理 → 设置**统一应用到整个服务器。这些项目不再提供账号个人设置，以前保存的个人值也不再生效。个人主题、字体和通知设置仍可使用。
 
 ---
 

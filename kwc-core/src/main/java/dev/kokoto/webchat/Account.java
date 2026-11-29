@@ -16,6 +16,10 @@ public class Account {
     public Role role = Role.USER;
     public String passwordHash;
     public boolean local;
+    /** True only when the current ADMIN role was assigned by a Minecraft permission. */
+    public boolean permissionManagedRole;
+    /** True when an administrator explicitly set this role (including USER). */
+    public boolean manualRoleOverride;
     public long createdAt;
     public long lastLogin;
 

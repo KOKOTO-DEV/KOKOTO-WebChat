@@ -1394,7 +1394,7 @@ public class GroupChatStore {
                 "(SELECT COUNT(*) FROM group_members gm WHERE gm.room_id=r.id)," +
                 "(SELECT id FROM group_messages lm WHERE lm.room_id=r.id ORDER BY id DESC LIMIT 1)," +
                 "(SELECT body FROM group_messages lm WHERE lm.room_id=r.id ORDER BY id DESC LIMIT 1)," +
-                "(SELECT sender_uuid FROM group_messages lm WHERE lm.room_id=r.id ORDER BY id DESC LIMIT 1) " +
+                "(SELECT sender_uuid FROM group_messages lm WHERE lm.room_id=r.id ORDER BY id DESC LIMIT 1), r.retention_exempt " +
                 "FROM group_rooms r LEFT JOIN group_members m ON m.room_id=r.id AND m.user_uuid=? WHERE r.id=? AND r.archived=0";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setString(1, user);
@@ -1420,6 +1420,7 @@ public class GroupChatStore {
                 room.lastMessageId = rs.getLong(14);
                 room.lastMessage = rs.getString(15) == null ? "" : rs.getString(15);
                 room.lastSenderUuid = normalizeUuid(rs.getString(16));
+                room.retentionExempt = rs.getInt(17) != 0;
                 room.unread = room.member ? countUnread(room.id, lastRead, user) : 0;
                 return room;
             }

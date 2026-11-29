@@ -20,6 +20,8 @@ Web の group Reply も metadata として保存します。同じ room の targ
 
 各ルームの設定には **メンバーの入退室通知を表示** オプションがあります。有効にすると、実際の membership 変更を `member_join` / `member_leave` event として保存し、group history とオンライン member へのゲーム通知に表示します。参加または招待承認で入室 event、退出・kick・ban で membership が削除されると退室 event を生成します。**グループチャット画面を閉じる、別ルームへ切り替える、ルームを非表示にする操作は退出ではなく、退室 event を生成しません。** membership event は案内専用で Reply target にはできません。
 
+グループ部屋の一覧とタイトルに小さな保存期間バッジを表示します。`30` は 30 日、`∞` は期間制限なし、`30 −` は**期間による自動削除の対象外**です。ホバー／タップで説明を表示します。メッセージ数の上限は別途適用されます。`group-chat.show-retention-indicator: false` は表示だけを無効化します。
+
 ```yaml
 group-chat:
   enabled: true
@@ -27,6 +29,7 @@ group-chat:
   allow-public-rooms: true
   allow-room-passwords: true
   retention-days: 30
+  show-retention-indicator: true
   max-messages-per-room: 1000
   max-message-length: 500
   max-rooms-per-user: 20

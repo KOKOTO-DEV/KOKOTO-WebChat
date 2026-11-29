@@ -724,6 +724,7 @@
       state.directMessageAllowWebSend = data.directMessageAllowWebSend !== false;
       state.directMessageMaxMessageLength = Math.max(0, Math.floor(Number(data.directMessageMaxMessageLength) || 0));
       state.directMessageRetentionDays = Math.max(0, Math.floor(Number(data.directMessageRetentionDays) || 0));
+      state.directMessageShowRetentionBadge = data.directMessageShowRetentionBadge !== false;
       state.directMessageWebUnreadBadge = data.directMessageWebUnreadBadge !== false;
       state.directMessageConfirmDelete = data.directMessageConfirmDelete !== false;
       state.selfMessageDeleteEnabled = data.selfMessageDeleteEnabled === true;
@@ -735,6 +736,7 @@
       state.groupChatAllowRoomPasswords = data.groupChatAllowRoomPasswords !== false;
       state.groupChatMaxMessageLength = Math.max(0, Math.floor(Number(data.groupChatMaxMessageLength) || 0));
       state.groupChatRetentionDays = Math.max(0, Math.floor(Number(data.groupChatRetentionDays) || 0));
+      state.groupChatShowRetentionBadge = data.groupChatShowRetentionBadge !== false;
       state.groupChatConfirmLeave = data.groupChatConfirmLeave !== false;
       state.groupChatConfirmDelete = data.groupChatConfirmDelete !== false;
       state.browserNotificationsEnabled = data.browserNotificationsEnabled !== false;
@@ -791,7 +793,19 @@
       }
       state.emojiRenderSizePx = Math.max(16, Math.min(1024, Number(data.emojiRenderSizePx) || 32));
       state.emojiPickerSizePx = Math.max(24, Math.min(1024, Number(data.emojiPickerSizePx) || 44));
-      applyEmojiPickerSize();
+      // Display and behavior always follow administrator configuration.
+      // Legacy account overrides are intentionally ignored.
+      state.presentationServerDefaults = {
+        dmRetentionBadge: data.directMessageShowRetentionBadge !== false,
+        groupRetentionBadge: data.groupChatShowRetentionBadge !== false,
+        dmConfirmDelete: data.directMessageConfirmDelete !== false,
+        groupConfirmLeave: data.groupChatConfirmLeave !== false,
+        groupConfirmDelete: data.groupChatConfirmDelete !== false,
+        imagePreviewEnabled: data.imagePreviewEnabled !== false,
+        emojiRenderSizePx: Math.max(16, Math.min(1024, Number(data.emojiRenderSizePx) || 32)),
+        emojiPickerSizePx: Math.max(24, Math.min(1024, Number(data.emojiPickerSizePx) || 44))
+      };
+      applyPresentationPreferences();
       updateDirectMessageComposeControls();
       state.emojiMessageTokenLimit = Math.max(0, Math.floor(Number(data.emojiMessageTokenLimit) || 0));
       state.emojiTokenFormat = normalizeEmojiTokenFormat(data.emojiTokenFormat);
@@ -1573,6 +1587,16 @@
       markStreamActivity();
       try { applyNotificationInboxState(JSON.parse(e.data || "{}")); } catch (_) {}
       publishStandalonePipStream("notification-inbox-state", e.data || "");
+    });
+    es.addEventListener("runtime-settings", () => {
+      markStreamActivity();
+      loadConfig().then(() => {
+        renderPinnedBar();
+        renderGroupPinnedBar();
+        if (state.directMessageEnabled) loadDirectMessageThreads(true).catch(() => {});
+        if (state.groupChatEnabled) loadGroupChatRooms(true).catch(() => {});
+        scheduleVirtualRender({preserveScroll: true});
+      }).catch(() => {});
     });
     es.addEventListener("typing-config", () => {
       markStreamActivity();

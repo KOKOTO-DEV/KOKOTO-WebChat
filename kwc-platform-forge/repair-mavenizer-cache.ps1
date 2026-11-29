@@ -1,39 +1,64 @@
-# KWC 파일 안내 / KWC file guide
-# ForgeGradle/Mavenizer 공용 캐시에 남은 손상 JAR만 검증·삭제해 중단된 다운로드를 안전하게 복구한다.
-# Validates and removes only corrupt JARs from the shared ForgeGradle/Mavenizer cache so interrupted downloads can recover safely.
-# 정상 캐시와 전체 Gradle 캐시는 보존하며, 손상 파일을 실제로 제거했을 때만 호출자에게 1회 재시도를 요청한다.
-# Healthy cache entries and the wider Gradle cache are preserved; the caller is asked to retry once only when a corrupt file was actually removed.
-
+# KWC ForgeGradle Mavenizer cache repair.
+# Inspect only cached Mavenizer JARs. Remove archives proved structurally invalid.
+# Never delete a healthy JAR or treat a locked/unreadable file as corrupt.
+# Exit 10 only after a file was removed, which asks the caller for one retry.
 param(
-    [Parameter(Mandatory=$true)][string]$GradleUserHome
+    [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][string]$GradleUserHome
 )
 $ErrorActionPreference = 'Stop'
 $cacheRoot = Join-Path $GradleUserHome 'caches\minecraftforge\forgegradle\mavenizer\caches\maven\forge'
-if (-not (Test-Path -LiteralPath $cacheRoot)) {
+if (-not (Test-Path -LiteralPath $cacheRoot -PathType Container)) {
     Write-Host '[KWC Forge] Mavenizer cache repair: cache directory does not exist; nothing to repair.'
     exit 0
 }
+
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$bad = @()
+$bad = New-Object 'System.Collections.Generic.List[string]'
+$scanIncomplete = $false
+$inspected = 0
+
 Get-ChildItem -LiteralPath $cacheRoot -Recurse -File -Filter '*.jar' -ErrorAction SilentlyContinue | ForEach-Object {
+    # Capture the FileInfo path BEFORE try/catch: inside catch, $_ is an ErrorRecord.
+    $jarPath = $_.FullName
+    if ([string]::IsNullOrWhiteSpace($jarPath)) { return }
+    $inspected++
     $archive = $null
     try {
-        $archive = [System.IO.Compression.ZipFile]::OpenRead($_.FullName)
-        if ($archive.Entries.Count -lt 1) { throw 'archive has no entries' }
+        $archive = [System.IO.Compression.ZipFile]::OpenRead($jarPath)
+        if ($archive.Entries.Count -eq 0) {
+            [void]$bad.Add($jarPath)
+            Write-Warning ("Empty ZIP/JAR archive: {0}" -f $jarPath)
+        }
     } catch {
-        $bad += $_.FullName
+        # PowerShell may wrap a .NET InvalidDataException in MethodInvocationException.
+        $cause = $_.Exception.GetBaseException()
+        if ($cause -is [System.IO.InvalidDataException]) {
+            [void]$bad.Add($jarPath)
+            Write-Warning ("Invalid ZIP/JAR archive: {0} ({1})" -f $jarPath, $cause.Message)
+        } else {
+            # IOException can mean another process has the JAR open; do not delete it.
+            $scanIncomplete = $true
+            Write-Warning ("Cannot verify JAR; keeping it: {0} ({1})" -f $jarPath, $cause.Message)
+        }
     } finally {
         if ($null -ne $archive) { $archive.Dispose() }
     }
 }
-if ($bad.Count -eq 0) {
-    Write-Host '[KWC Forge] Mavenizer cache repair: no corrupt cached JARs found.'
-    exit 0
-}
+
+$removed = 0
 foreach ($path in $bad) {
-    Write-Host "[KWC Forge] Removing corrupt Mavenizer cache JAR: $path"
-    Remove-Item -LiteralPath $path -Force -ErrorAction Stop
+    if ([string]::IsNullOrWhiteSpace($path)) { continue }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+    Write-Host ("[KWC Forge] Removing corrupt Mavenizer cache JAR: {0}" -f $path)
+    try {
+        Remove-Item -LiteralPath $path -Force -ErrorAction Stop
+        $removed++
+    } catch {
+        $scanIncomplete = $true
+        Write-Warning ("Cannot remove invalid JAR; keeping it: {0} ({1})" -f $path, $_.Exception.Message)
+    }
 }
-Write-Host "[KWC Forge] Mavenizer cache repair removed $($bad.Count) corrupt JAR(s)."
-# Special exit code tells build-target.bat that a retry is warranted.
-exit 10
+Write-Host ("[KWC Forge] Mavenizer cache repair: inspected={0}, invalid={1}, removed={2}." -f $inspected,$bad.Count,$removed)
+if ($removed -gt 0) { exit 10 }
+if ($scanIncomplete) { exit 2 }
+exit 0

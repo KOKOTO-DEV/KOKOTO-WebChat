@@ -20,11 +20,14 @@ Web で DM の Reply を選ぶと、元メッセージとの実際の返信関�
 
 DM は既定で無効です。
 
+DM 一覧と会話タイトルに小さな保存期間バッジを表示します。`30` は保存期間 30 日、`∞` は期間制限なし、`30 −` は**期間による自動削除の対象外**です。ホバーまたはタップで説明を確認できます。メッセージ数上限は引き続き適用される場合があります。`direct-message.show-retention-indicator: false` は表示だけを無効化します。
+
 ```yaml
 direct-message:
   enabled: true
   storage: "auto"
   retention-days: 0
+  show-retention-indicator: true
   max-messages-per-thread: 0
   max-message-length: 500
   allow-web-send: true
@@ -97,6 +100,11 @@ DM は表示名ではなくアカウント/UUID で識別します。既読位�
 
 - thread がない場合は target identity、block、retention、Relay reachability を確認します。
 - mobile composing の最新追従はユーザーが最下部にいる時だけ維持されます。
+
+
+## 管理者共通の表示設定
+
+DM／グループの保存期間バッジ、メッセージ削除・グループ退出の確認、画像プレビュー、絵文字サイズは、**管理者 → 設定**でサーバー全体に適用します。これらのアカウント別設定は提供せず、以前保存した個人の値も適用しません。個人のテーマ・フォント・通知設定は引き続き使用できます。
 
 ---
 

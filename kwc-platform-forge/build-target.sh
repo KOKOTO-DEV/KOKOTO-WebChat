@@ -30,10 +30,10 @@ if [ "$PREP_ENABLED" = "false" ]; then
   echo "       Finalize exact pins and set kwc.prep.enabled=true before a manual compatibility build." >&2
   exit 3
 fi
-JAVA_HOME="$(./select-java.sh "$JV")"
+JAVA_HOME="$("$ROOT/select-java.sh" "$JV")"
 export JAVA_HOME
 PATH="$JAVA_HOME/bin:$PATH"; export PATH
 printf '\n[KWC Forge] Minecraft %s\n[KWC Forge] Gradle   %s\n[KWC Forge] JDK      %s (%s)\n' "$MC" "$GV" "$JV" "$JAVA_HOME"
 printf '[KWC Forge] Gradle user home: %s\n[KWC Forge] Temp: %s\n' "$GRADLE_USER_HOME" "$TMPDIR"
 "$JAVA_HOME/bin/java" -version
-KWC_GRADLE_VERSION="$GV" ./gradlew -p "targets/$MC" clean build
+KWC_GRADLE_VERSION="$GV" "$ROOT/gradlew" -p "$ROOT/targets/$MC" clean build --console=plain --stacktrace --info

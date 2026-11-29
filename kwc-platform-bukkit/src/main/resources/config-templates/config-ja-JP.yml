@@ -2,17 +2,17 @@
 # コア設定
 # =============================================================================
 
-# KOKOTO WebChat 5.3.0
+# KOKOTO WebChat 5.4.0
 # KWC config-comment-language: ja-JP
 
 
 # 設定バージョンです。旧バージョンは可能な限り既存設定値を保持して移行します。
 # <version>_auto_migration 中は同一バージョンのテンプレート補完を継続します。
 # ui.language 変更時は設定値を保持したままコメント/レイアウト言語だけ再構成できます。
-config-version: "5.3.0"
+config-version: "5.4.0"
 
 # 現在の KOKOTO WebChat リリースです。表示用で、KWC が現在のバージョンへ自動同期します。
-release-version: "5.3.3"
+release-version: "5.4.0"
 
 # 全機能のスイッチです。false でも /kchat reload は使用できます。
 # 新規設定ファイルは確認後に有効化できるよう false で生成されます。
@@ -321,6 +321,7 @@ chat:
     # 連携済み Web 送信者名に表示する Minecraft hover text です。
     # 対応 placeholder: {display}, {real}, {uuid}, {source}。
     text: "&f{real}"
+# Message control aliases (:newline:, :blankline:, :tab:) are independent of emoji.message-token-limit.
 message-tokens:
   # newline、blank-line、tab、custom 置換など設定済みメッセージ token
   # のサーバー側展開を有効にします。
@@ -470,6 +471,8 @@ pinned:
   # 未ログイン/ゲスト閲覧者にもピン留め領域を表示します。
   # pin 管理には通常どおり権限確認が必要です。
   show-to-logged-out: true
+  # 件数表示: MESSAGE=バーの「ほかN件」、TITLE=ダイアログのタイトル横の総件数、BOTH=両方、NONE=非表示。
+  count-display: MESSAGE
   # ピン留めメッセージが参照するファイルを保持参照として扱い、
   # 通常の未参照アップロード整理で削除されないようにします。
   preserve-uploads: true
@@ -486,6 +489,8 @@ direct-message:
   # 保存済み DM メッセージの期間保持日数です。
   # 0 は期間による期限切れを無効にします。
   retention-days: 0
+  # DM の一覧・タイトルに保存期間バッジを表示します。false で非表示。
+  show-retention-indicator: true
   # 各 DM thread で件数基準に保持する最大メッセージ数です。
   # 0 は件数制限をなくします。
   max-messages-per-thread: 0
@@ -541,6 +546,8 @@ group-chat:
   # 保存済みグループルームメッセージの期間保持日数です。
   # 0 は期間による期限切れを無効にします。
   retention-days: 30
+  # グループ部屋の一覧・タイトルに保存期間バッジを表示します。false で非表示。
+  show-retention-indicator: true
   # 各グループルームで件数基準に保持する最大メッセージ数です。
   # 0 は件数制限をなくします。
   max-messages-per-room: 1000
@@ -712,6 +719,15 @@ auth:
   # 連携済みアカウントが link-code 設定後に KWC パスワードで Web
   # チャットへログインできるようにします。
   password-login: true
+  # KWC 5.4.0: Allow independent web-only signups (default off; enable only behind HTTPS).
+  online-registration: false
+  # Allow web-only users to omit "web:" on login when their name does not conflict
+  # with a Minecraft/local account. Explicit web:<name> always works.
+  web-login-without-prefix: false
+  # 新規Webアカウントのパスワード最小文字数（8～128）。既定値は12です。
+  registration-password-min-length: 12
+  # 新規Webアカウントのパスワード最大文字数（最小～256）。既定値は128です。
+  registration-password-max-length: 128
   # 通常 USER/MODERATOR Web セッションの有効期間(日)です。
   # 0 以下は expiry timestamp を設定しません。
   remember-session-days: 30
@@ -929,6 +945,7 @@ ui:
   # local はブラウザー/端末 timezone、UTC や Asia/Seoul など有効な Java/IANA zone id を使用でき、
   # 不正値は local に
   # fallback します。
+  # ゲーム内イベント終了時刻にも適用され、local では Minecraft サーバーのタイムゾーンを使用します。
   time-zone: "local"
   # 既定 Web theme です。
   # 対応値: system, dark, light, high-contrast。

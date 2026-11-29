@@ -768,7 +768,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 .kwc-account-actions .kwc-button {
   flex: 0 0 auto;
@@ -12584,3 +12584,159 @@ body.kwc-standalone-mode {
   font-size: var(--kwc-chat-message-font-size, var(--kwc-message-font-size, 13px)) !important;
 }
 
+
+/* 5.4.0 CP4d: archive is a blocking modal with a real click surface.
+   On mobile it lives inside the same panel as the private conversation.
+   Do not reuse .kwc-dm-modal-backdrop on its different DOM structure. */
+.kwc-archive-backdrop.kwc-modal-backdrop {
+  z-index: 2147483000 !important;
+  pointer-events: auto !important;
+  touch-action: pan-y;
+  overflow: auto;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  box-sizing: border-box;
+}
+.kwc-panel > .kwc-archive-backdrop.kwc-private-panel-mounted {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+.kwc-archive-backdrop > .kwc-archive-viewer {
+  position: relative !important;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(780px, 100%) !important;
+  max-width: 100% !important;
+  max-height: min(92dvh, 100%) !important;
+  min-height: 0;
+  margin: auto;
+  pointer-events: auto !important;
+}
+.kwc-archive-backdrop .kwc-archive-view-head { flex: 0 0 auto; flex-wrap: wrap; }
+.kwc-archive-backdrop .kwc-archive-view-head .kwc-row { flex: 0 0 auto; }
+.kwc-archive-backdrop .kwc-archive-messages {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+@media (max-width: 600px) {
+  .kwc-archive-backdrop.kwc-modal-backdrop { align-items: stretch !important; justify-content: stretch !important; }
+  .kwc-archive-backdrop > .kwc-archive-viewer { max-height: 100% !important; height: 100%; padding: 10px; }
+  .kwc-archive-backdrop .kwc-archive-view-head { align-items: flex-start; }
+}
+
+/* 5.4.0 CP2: group invitations are room-owned, even in detached desktop windows.
+   The group conversation (not the group list modal) is the containing block.
+   Mobile keyboard/viewport changes therefore keep the picker within the room. */
+.kwc-group-modal .kwc-dm-conversation[data-kwc-live-conversation="group"] {
+  position: relative;
+}
+.kwc-dm-modal .kwc-dm-conversation > #kwc-group-search-panel {
+  position: absolute !important;
+  top: 54px !important;
+  bottom: auto !important;
+  left: 10px !important;
+  right: auto !important;
+  width: min(360px, calc(100% - 20px)) !important;
+  max-width: calc(100% - 20px) !important;
+  height: auto !important;
+  max-height: min(360px, calc(100% - 64px)) !important;
+  min-height: 0;
+  z-index: 30;
+  overflow: hidden;
+}
+.kwc-dm-modal .kwc-dm-conversation > #kwc-group-search-panel .kwc-dm-player-results {
+  min-height: 0;
+  flex: 0 1 auto;
+  max-height: 110px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+@media (max-width: 360px) {
+  .kwc-dm-modal .kwc-dm-conversation > #kwc-group-search-panel {
+    left: 6px !important;
+    right: auto !important;
+    bottom: auto !important;
+    width: calc(100% - 12px) !important;
+  }
+}
+
+
+/* CP4l: per-conversation retention badge. Hover title + tap/click explanation. */
+.kwc-retention-indicator {
+  display: inline-flex; align-items: center; gap: 3px;
+  margin-left: 6px; padding: 1px 5px; border-radius: 5px;
+  font-size: 10px; font-weight: 600; line-height: 15px;
+  color: var(--kwc-muted-text-color, #a7b0be);
+  background: rgba(127,140,154,0.14); border: 1px solid rgba(127,140,154,0.22);
+  cursor: help; user-select: none; white-space: nowrap;
+  vertical-align: middle; flex: 0 0 auto;
+}
+.kwc-retention-indicator svg {width: 10px; height: 10px; flex: 0 0 auto;}
+.kwc-retention-indicator:focus-visible {outline: 2px solid var(--kwc-accent-color, #57aaff); outline-offset: 2px;}
+.kwc-retention-exemption {font-weight: 800; opacity: .95;}
+.kwc-dm-thread-preview .kwc-retention-indicator {float: right; margin-top: 0; margin-bottom: 0;}
+.kwc-dm-title .kwc-retention-indicator, .kwc-group-title .kwc-retention-indicator {margin-left: 8px;}
+.kwc-retention-popup {
+  position: fixed; z-index: 2147483647; width: max-content;
+  max-width: min(310px, calc(100vw - 16px)); padding: 7px 10px;
+  border-radius: 7px; border: 1px solid rgba(127,140,154,.35);
+  background: var(--kwc-panel-bg, #202532); color: var(--kwc-ui-text-color, #f5f5f5);
+  box-shadow: 0 5px 16px rgba(0,0,0,.25); font-size: 12px; font-weight: 400;
+  line-height: 1.4; white-space: normal; overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+
+/* CP4n: the private search control occupies its own toolbar row, never covers
+   first-message controls.  Collapse the row when search is unavailable. */
+.kwc-dm-modal .kwc-private-search-float-row {
+  flex: 0 0 44px;
+  height: 44px;
+  min-height: 44px;
+  width: 100%;
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+.kwc-dm-modal .kwc-private-search-float-row:has(> .kwc-private-search-float.kwc-hidden) {
+  flex-basis: 0;
+  height: 0;
+  min-height: 0;
+}
+.kwc-dm-modal .kwc-private-search-float-row > .kwc-private-search-float {
+  top: 4px;
+  right: 10px;
+  z-index: 1;
+  pointer-events: auto;
+}
+/* A separate shield is clearer than the old '-' deletion-exemption marker. */
+.kwc-retention-indicator.kwc-retention-exempt {
+  border-color: rgba(98, 168, 244, .55);
+}
+.kwc-retention-indicator .kwc-retention-exemption {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 1px;
+  color: var(--kwc-accent-color, #57aaff);
+  opacity: 1;
+}
+.kwc-retention-indicator .kwc-retention-exemption svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* Stable virtual canvas for large emoji packs and mobile touch scrolling. */
+.kwc-emoji-scroll.kwc-emoji-windowed { overflow-anchor: none !important; }
+.kwc-emoji-virtual-canvas { position: relative; width: 100%; flex: 0 0 auto; overflow: clip; overflow-anchor: none; }
+.kwc-emoji-virtual-canvas > .kwc-emoji-virtual-grid { position: absolute !important; top: 0; left: 0; right: 0; width: 100%; overflow-anchor: none; }
+.kwc-emoji-virtual-grid { grid-auto-rows: calc(var(--kwc-emoji-picker-size, 44px) + 32px) !important; }
+.kwc-emoji-virtual-grid .kwc-emoji-item-wrap { height: calc(var(--kwc-emoji-picker-size, 44px) + 32px) !important; }
+.kwc-emoji-virtual-grid .kwc-emoji-item { min-height: 0 !important; height: 100% !important; }

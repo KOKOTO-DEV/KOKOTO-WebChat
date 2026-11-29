@@ -96,8 +96,11 @@ pinned:
   enabled: true
   max-pins: 20
   show-to-logged-out: true
+  count-display: MESSAGE
   preserve-uploads: true
 ```
+
+`pinned.count-display` supports `MESSAGE` (default; "and N more" in the collapsed bar), `TITLE` (total count next to the pinned-message dialog title), `BOTH`, and `NONE`. The dialog title shows the total number, while the bar shows the number after the first visible pin. Applies to public and group chat; direct messages have no pin panel.
 
 Pinned messages are stored separately from normal history and appear in a compact top bar. Referenced uploads are protected from cleanup when `preserve-uploads` is enabled. Moderator/admin pin and delete controls are shown only after the corresponding temporary admin-panel toggle is enabled. In both public chat and group chat, the **pinned by** identity follows the same Display name / Real name mode as ordinary user names. Older public pins that predate structured pinner identity remain readable and use their saved label as a fallback.
 

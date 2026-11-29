@@ -12,7 +12,7 @@
 
 ### Overview
 
-KOKOTO WebChat connects Minecraft server chat to a browser-based chat interface. Version 5.3.3 provides Bukkit/Paper/Spigot plus exact-target Fabric 1.18.2–26.3, NeoForge 1.20.2–26.3, and Forge 1.18.2–26.3 builds.
+KOKOTO WebChat connects Minecraft server chat to a browser-based chat interface. Version 5.4.0 provides Bukkit/Paper/Spigot plus exact-target Fabric 1.18.2–26.3, NeoForge 1.20.2–26.3, and Forge 1.18.2–26.3 builds.
 
 Supported deployment and feature areas:
 
@@ -34,7 +34,7 @@ Required:
 - A Java runtime supported by that Minecraft/server target. The Bukkit artifact is compiled for Java 17. Fabric/NeoForge/Forge exact-target helpers select JDK 17, 21, or 25 according to the Minecraft target; 26.x targets use Java 25.
 - Permission to install the platform JAR in `plugins/` (Bukkit family) or `mods/` (Fabric/NeoForge/Forge)
 
-KOKOTO WebChat 5.3.3 declares `api-version: '1.18'` and compiles against `spigot-api:1.18.2-R0.1-SNAPSHOT`. Minecraft 1.17 and older are not claimed by this release.
+KOKOTO WebChat 5.4.0 declares `api-version: '1.18'` and compiles against `spigot-api:1.18.2-R0.1-SNAPSHOT`. Minecraft 1.17 and older are not claimed by this release.
 
 Optional integrations:
 
@@ -58,8 +58,8 @@ For public servers, do not expose port `8899` directly to the Internet. Bind KOK
 Safe initial state:
 
 ```yaml
-config-version: "5.3.0"
-release-version: "5.3.3"
+config-version: "5.4.0"
+release-version: "5.4.0"
 enabled: false
 ```
 
@@ -92,3 +92,12 @@ KWC separates loader/platform code, a loader-neutral core, generated WebChat fro
 ---
 
 [Documentation home](README.md) · [Public Chat](02-public-chat.md) →
+
+### Web-only signup in 5.4.0
+
+Online registration is **disabled by default**. To allow people without Minecraft accounts to register, enable authentication and password login plus `auth.online-registration: true` in `config.yml`, then reload the plugin and open the logged-out Web login dialog. Use HTTPS on public servers. Registration IDs are 3–16 ASCII letters/digits/underscores (first character may be any allowed character; case-insensitive duplicates are rejected). For web-only login, use `web:<username>`; the prefix distinguishes it from the Minecraft/administrator local username namespace. Password length is configurable with `auth.registration-password-min-length` (default 12, allowed 8–128) and `auth.registration-password-max-length` (default 128, allowed configured minimum–256). Existing passwords remain valid for login.
+
+Web login normally requires `web:<username>`. Set `auth.web-login-without-prefix: true` (default `false`) to allow `username` when no Minecraft/local account uses that name. If names overlap, the unprefixed name continues to identify the Minecraft/local account; use `web:<username>` for the Web account. Explicit `web:<username>` always works.
+
+Web-only accounts get independent profile identities and default/custom avatars; joining Minecraft creates a **different** UUID-scoped identity. **Same name does not link accounts**, and two-way account linking or DM/group history merging is not part of 5.4.0. Back up `accounts.yml` before upgrading, because an existing web account with no UUID will receive a stable web identity on load.
+

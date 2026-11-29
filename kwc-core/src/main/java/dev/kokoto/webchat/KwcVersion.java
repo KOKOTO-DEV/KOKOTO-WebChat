@@ -8,6 +8,6 @@ package dev.kokoto.webchat;
  * Keep the product release version separate from the config schema version, which is managed by PortableConfigMigration.CONFIG_SCHEMA_VERSION.
  */
 public final class KwcVersion {
-    public static final String PRODUCT_VERSION = "5.3.3";
+    public static final String PRODUCT_VERSION = "5.4.0";
     private KwcVersion() {}
 }

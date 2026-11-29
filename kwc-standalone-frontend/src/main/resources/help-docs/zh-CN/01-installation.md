@@ -12,7 +12,7 @@
 
 ### 插件概述
 
-KOKOTO WebChat 用于把 Minecraft 服务器聊天连接到浏览器。5.3.3 提供 Bukkit/Paper/Spigot，以及 Fabric 1.18.2～26.3、NeoForge 1.20.2～26.3、Forge 1.18.2～26.3 exact-target 构建。
+KOKOTO WebChat 用于把 Minecraft 服务器聊天连接到浏览器。5.4.0 提供 Bukkit/Paper/Spigot，以及 Fabric 1.18.2～26.3、NeoForge 1.20.2～26.3、Forge 1.18.2～26.3 exact-target 构建。
 
 支持：
 
@@ -54,8 +54,8 @@ KOKOTO WebChat 用于把 Minecraft 服务器聊天连接到浏览器。5.3.3 提
 7. 重启服务器或执行 `/kchat reload`。
 
 ```yaml
-config-version: "5.3.0"
-release-version: "5.3.3"
+config-version: "5.4.0"
+release-version: "5.4.0"
 enabled: false
 ```
 
@@ -88,3 +88,12 @@ KWC 将加载器/平台层、加载器无关 core、生成的 WebChat 前端、�
 ---
 
 [文档首页](README.md) · [公共聊天](02-public-chat.md) →
+
+### 5.4.0 纯 Web 账号注册
+
+Web 注册**默认关闭**。若允许不拥有 Minecraft 账号的用户注册，请设置 `auth.enabled: true`、`auth.password-login: true` 和 `auth.online-registration: true`，执行 `/kchat reload`，然后在退出登录的 Web 登录窗口中打开注册标签。对外服务请使用 HTTPS。Web 用户名允许 3～16 位英文字母、数字和下划线 `_`，首字符也可以是数字或下划线，重复检查不区分大小写。纯 Web 账号登录名为 `web:<username>`。密码长度由 `auth.registration-password-min-length`（默认12，范围8～128）和 `auth.registration-password-max-length`（默认128，范围为最小值～256）配置。既有密码在登录时不受新长度规则限制。
+
+Web 登录默认需要 `web:<username>`。配置 `auth.web-login-without-prefix: true`（默认 `false`）后，只要没有同名 Minecraft/本地账号，即可仅输入用户名登录。如果存在同名账号，请使用 `web:<username>` 明确选择 Web 账号。
+
+纯 Web 账号拥有独立于 Minecraft 的个人资料 UUID 和默认或自定义头像；玩家加入 Minecraft 时会建立另一个游戏 UUID 账号。**名称相同不会自动关联**。双向账号关联和历史 DM/群聊记录合并尚未包含在 5.4.0 中。升级前请备份 `accounts.yml`。
+

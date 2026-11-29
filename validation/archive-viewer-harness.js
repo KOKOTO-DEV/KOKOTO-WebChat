@@ -1,0 +1,17 @@
+const fs=require('fs'), path=require('path');
+const root=path.resolve(__dirname,'..');
+const src=fs.readFileSync(path.join(root,'frontend/inner/130-group-rooms-archive.js'),'utf8');
+let n=0; const check=(c,m)=>{if(!c){console.error('FAIL:',m);process.exit(1)}n++};
+check(src.includes('function appendArchiveRenderSlice('),'time-sliced archive renderer missing');
+check(src.includes('maxMessages:12, budgetMs:8'),'viewer slice bounds missing');
+check(src.includes('setTimeout(callback, 0)'),'fresh-task yield missing');
+check(src.includes('for (const node of added) hydrateConversationArchiveMedia(node)'),'new-node-only hydration missing');
+check(!src.includes('hydrateConversationArchiveMedia(box);'),'whole archive hydration rescan still present');
+check(src.includes('wrap.dataset.kwcArchiveRenderGeneration = "closed"'),'close cancellation missing');
+check(src.includes('async function renderArchivePdfMessagesIncrementally'),'async PDF builder missing');
+check(src.includes('await new Promise(resolve => setTimeout(resolve, 0))'),'PDF builder does not yield');
+check(src.includes('async function exportConversationArchivePdf'),'PDF export is not async');
+check(src.includes('kwc-archive-print-progress'),'print window progress shell missing');
+check(!src.includes('content.innerHTML = `') && !src.includes('content.outerHTML'),'old full-DOM PDF parse remains');
+check(src.includes('void exportConversationArchivePdf(archive, wrap)'),'PDF click does not dispatch async export');
+console.log(`KWC_534_ARCHIVE_VIEWER_PASS assertions=${n}`);

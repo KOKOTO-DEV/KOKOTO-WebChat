@@ -314,6 +314,7 @@ public class WebChatServer {
         httpServer.createExactContext(p + "/auth/code", this::handleAuthCode);
         httpServer.createExactContext(p + "/auth/status", this::handleAuthStatus);
         httpServer.createExactContext(p + "/auth/login", this::handleAuthLogin);
+        httpServer.createExactContext(p + "/auth/register", this::handleAuthRegister);
         httpServer.createExactContext(p + "/auth/set-password", this::handleSetPassword);
         httpServer.createExactContext(p + "/auth/me", this::handleMe);
         httpServer.createExactContext(p + "/auth/logout", this::handleLogout);
@@ -776,10 +777,11 @@ public class WebChatServer {
                 }
                 function kwcShouldSuppress(data){
                   var target=kwcPushTarget(data);
+                  var page;try{page=new URL(data.url,self.location.origin);}catch(e){return Promise.resolve(false);}
                   if(!target.dmThreadId&&!target.groupRoomId&&target.publicChat!==true)return Promise.resolve(false);
                   return clients.matchAll({type:'window',includeUncontrolled:true}).then(function(list){
                     if(!list||!list.length)return false;
-                    return Promise.all(list.map(function(client){return kwcQueryClient(client,target);})).then(function(results){
+                    return Promise.all(list.filter(function(client){try{var u=new URL(client.url);return u.origin===page.origin&&u.pathname===page.pathname;}catch(e){return false;}}).map(function(client){return kwcQueryClient(client,target);})).then(function(results){
                       for(var i=0;i<results.length;i++)if(results[i])return true;
                       return false;
                     });
@@ -788,7 +790,7 @@ public class WebChatServer {
                 self.addEventListener('push',function(event){
                   var data={};try{data=event.data?event.data.json():{};}catch(e){data={body:event.data?event.data.text():''};}
                   var title=data.title||%s;
-                  var opts={body:data.body||'',tag:data.tag||'kwc',renotify:true,data:{url:data.url||'/'},timestamp:data.time||Date.now()};
+                  var opts={body:data.body||'',tag:self.location.pathname+':'+(data.tag||'kwc'),renotify:true,data:{url:data.url||'/'},timestamp:data.time||Date.now()};
                   event.waitUntil(kwcShouldSuppress(data).then(function(suppress){if(suppress)return;return self.registration.showNotification(title,opts);}));
                 });
                 self.addEventListener('notificationclick',function(event){
@@ -796,7 +798,7 @@ public class WebChatServer {
                   event.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(function(list){
                     var target;try{target=new URL(url,self.location.origin);}catch(e){target=new URL('/',self.location.origin);}
                     var samePath=null,sameOrigin=null;
-                    for(var i=0;i<list.length;i++){var c=list[i];try{var cu=new URL(c.url);if(cu.origin!==target.origin)continue;if(cu.pathname===target.pathname&&!samePath)samePath=c;if(!sameOrigin)sameOrigin=c;}catch(e){}}
+                    for(var i=0;i<list.length;i++){var c=list[i];try{var cu=new URL(c.url);if(cu.origin!==target.origin||cu.pathname!==target.pathname)continue;if(!samePath)samePath=c;}catch(e){}}
                     var chosen=samePath||sameOrigin;if(chosen){try{chosen.postMessage({source:'KWC',type:'notificationNavigate',url:target.href});}catch(e){}return chosen.focus();}
                     return clients.openWindow(target.href);
                   }));
@@ -1283,10 +1285,18 @@ public class WebChatServer {
     }
 
     private Map<String,Object> publicProfileCard(HttpExchange ex, Account account) {
+        return publicProfileCard(ex, account, "");
+    }
+
+    private Map<String,Object> publicProfileCard(HttpExchange ex, Account account, String knownPlayerUuid) {
         LinkedHashMap<String,Object> out = new LinkedHashMap<>();
         String defaultHead = publicApiBaseUrl(ex) + "/profile/default-head";
         if (account == null) {
-            out.put("about", ""); out.put("avatarMode", "minecraft"); out.put("avatarUrl", ""); out.put("minecraftHeadUrl", "");
+            // A game player may have a known UUID before web login; still show their Minecraft skin.
+            String skin = knownPlayerUuid == null ? "" : knownPlayerUuid;
+            if (!skin.matches("(?i)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) skin = "";
+            out.put("about", ""); out.put("avatarMode", "minecraft"); out.put("avatarUrl", "");
+            out.put("minecraftHeadUrl", skin.isBlank() ? "" : "https://mc-heads.net/avatar/" + urlPath(skin) + "/128");
             out.put("defaultHeadUrl", defaultHead); out.put("avatarUploadAllowed", false);
             return out;
         }
@@ -1302,7 +1312,8 @@ public class WebChatServer {
         if ("custom".equals(mode) && custom.isBlank()) mode = "minecraft";
         RemotePlayerRef remote = RemotePlayerRef.parse(uuid);
         String skinUuid = remote == null ? uuid : remote.playerUuid;
-        String minecraft = skinUuid.isBlank() ? "" : "https://mc-heads.net/avatar/" + urlPath(skinUuid) + "/128";
+        String minecraft = WebAccountIdentity.isWebAccount(account) || skinUuid.isBlank() ? ""
+                : "https://mc-heads.net/avatar/" + urlPath(skinUuid) + "/128";
         out.put("about", String.valueOf(stored.getOrDefault("about", "")));
         out.put("avatarMode", mode);
         out.put("avatarUrl", custom);
@@ -1333,7 +1344,8 @@ public class WebChatServer {
         String custom = "custom".equals(mode) && avatarFile != null && !apiBase.isBlank()
                 ? apiBase + "/profile/avatar?uuid=" + URLEncoder.encode(uuid, StandardCharsets.UTF_8) + "&v=" + revision : "";
         if ("custom".equals(mode) && custom.isBlank()) mode = "minecraft";
-        String minecraft = uuid.isBlank() ? "" : "https://mc-heads.net/avatar/" + urlPath(uuid) + "/128";
+        String minecraft = WebAccountIdentity.isWebAccount(account) || uuid.isBlank() ? ""
+                : "https://mc-heads.net/avatar/" + urlPath(uuid) + "/128";
         out.put("about", String.valueOf(stored.getOrDefault("about", "")));
         out.put("avatarMode", mode);
         out.put("avatarUrl", custom);
@@ -1473,7 +1485,7 @@ public class WebChatServer {
                 out.put("role", String.valueOf(remoteProfile.getOrDefault("role", "")));
             } else {
                 out.put("presence", presenceSnapshot(viewerUuid, identity.uuid).toMap(false));
-                out.put("profile", publicProfileCard(ex, null));
+                out.put("profile", publicProfileCard(ex, null, identity.uuid));
                 out.put("role", "");
             }
         } else {
@@ -1483,6 +1495,7 @@ public class WebChatServer {
             out.put("presence", presenceSnapshot(viewerUuid, identity.uuid).toMap(selfView));
         }
         Account profileAccount = remote == null ? accountByUuid(identity.uuid) : null;
+        out.put("webOnly", WebAccountIdentity.isWebAccount(profileAccount));
         out.put("blockedByMe", userPreferences.isUserBlocked(ctx.account, identity.uuid));
         if (remote == null) out.put("role", profileAccount == null || profileAccount.role == null ? "" : profileAccount.role.name());
         boolean viewerAdmin = ctx.account.role.atLeast(Role.ADMIN);
@@ -1495,7 +1508,7 @@ public class WebChatServer {
         out.put("viewerCanRestrict", viewerCanRestrict);
         out.put("viewerCanDeleteAvatar", viewerCanDeleteAvatar);
         out.put("restrictions", profileAccount == null ? Map.of("chatBanned", false, "uploadBanned", false) : userControls.restrictions(profileAccount.uuid));
-        if (remote == null) out.put("profile", publicProfileCard(ex, profileAccount));
+        if (remote == null) out.put("profile", publicProfileCard(ex, profileAccount, identity.uuid));
         sendJson(ex, 200, JsonUtil.obj(out));
     }
 
@@ -1705,7 +1718,7 @@ public class WebChatServer {
     private void handleRelayLegacyV1(HttpExchange ex) throws IOException {
         ServerRelay relay = host.serverRelay();
         if (relay == null) {
-            sendJson(ex, 426, "{\"ok\":false,\"error\":\"relay_protocol_upgrade_required\",\"protocol\":2,\"version\":\"5.3.3\"}");
+            sendJson(ex, 426, "{\"ok\":false,\"error\":\"relay_protocol_upgrade_required\",\"protocol\":2,\"version\":\"5.4.0\"}");
             return;
         }
         relay.handleLegacyV1(ex);
@@ -1722,6 +1735,10 @@ public class WebChatServer {
         m.put("serverRelayServerName", c.serverRelayServerName);
         m.put("eventRelayTopology", chatGameRelayTopologyConfigured());
         m.put("guestEnabled", c.guestEnabled);
+        m.put("onlineRegistrationEnabled", c.authEnabled && c.passwordLogin && c.onlineRegistrationEnabled);
+        m.put("webLoginWithoutPrefix", c.webLoginWithoutPrefix);
+        m.put("registrationPasswordMinLength", c.registrationPasswordMinLength);
+        m.put("registrationPasswordMaxLength", c.registrationPasswordMaxLength);
         m.put("guestAllowCustomName", c.guestAllowCustomName);
         m.put("guestNamePrefix", c.guestNamePrefix);
         m.put("hideChatForGuestsWhenGuestDisabled", c.hideChatForGuestsWhenGuestDisabled);
@@ -1808,6 +1825,7 @@ public class WebChatServer {
         m.put("directMessageAllowWebSend", c.directMessageAllowWebSend);
         m.put("directMessageMaxMessageLength", c.directMessageMaxMessageLength);
         m.put("directMessageRetentionDays", c.directMessageRetentionDays);
+        m.put("directMessageShowRetentionBadge", c.directMessageShowRetentionBadge);
         m.put("directMessageWebUnreadBadge", c.directMessageWebUnreadBadge);
         m.put("directMessageConfirmDelete", c.directMessageConfirmDelete);
         m.put("selfMessageDeleteEnabled", c.selfMessageDeleteEnabled);
@@ -1816,6 +1834,7 @@ public class WebChatServer {
         m.put("groupChatEnabled", c.groupChatEnabled);
         m.put("groupChatAllowWebSend", c.groupChatAllowWebSend);
         m.put("groupChatRetentionDays", c.groupChatRetentionDays);
+        m.put("groupChatShowRetentionBadge", c.groupChatShowRetentionBadge);
         m.put("groupChatMaxMessageLength", c.groupChatMaxMessageLength);
         m.put("groupChatConfirmLeave", c.groupChatConfirmLeave);
         m.put("groupChatConfirmDelete", c.groupChatConfirmDelete);
@@ -1872,6 +1891,7 @@ public class WebChatServer {
         m.put("emojiMessageTokenLimit", c.emojiMessageTokenLimit);
         m.put("emojiTokenFormat", c.emojiTokenFormat == null ? "short" : c.emojiTokenFormat);
         m.put("pinnedShowToLoggedOut", c.pinnedShowToLoggedOut);
+        m.put("pinnedCountDisplay", c.pinnedCountDisplay == null ? "MESSAGE" : c.pinnedCountDisplay);
         m.put("commandsEnabled", c.commandsEnabled);
         m.put("commandsAllowAll", c.commandsAllowAll);
         m.put("commandsShowButton", c.commandsShowButton);
@@ -2737,6 +2757,23 @@ public class WebChatServer {
                 host.logger().warn("Periodic retention cleanup failed: " + String.valueOf(t.getMessage()));
             }
         }, 1L, 1L, TimeUnit.HOURS);
+        // Game joins and verified authentication update identity immediately; this low-frequency
+        // maintenance pass catches external OP/permission changes without polling every web profile.
+        // Permission lookups always run on the game thread.
+        maintenanceExecutor.scheduleWithFixedDelay(() -> {
+            if (!running) return;
+            try {
+                PlatformAdapter adapter = host.platformAdapter();
+                if (adapter == null) return;
+                adapter.runMainThread(() -> {
+                    if (!running) return;
+                    try { GameAccountSync.refresh(storage, adapter, host.configValues()); }
+                    catch (Exception ex) { host.logger().warn("Game-account synchronization failed: " + ex.getMessage()); }
+                });
+            } catch (Exception ex) {
+                host.logger().warn("Game-account refresh scheduling failed: " + ex.getMessage());
+            }
+        }, 5L, 5L, TimeUnit.MINUTES);
     }
 
     private void startReactionOutbox() {
@@ -5584,7 +5621,8 @@ public class WebChatServer {
             im.put("label", item.label);
             im.put("path", item.relativePath);
             im.put("filename", Path.of(item.relativePath).getFileName().toString());
-            im.put("url", emojiBaseUrl + "/" + urlPath(item.relativePath));
+            im.put("url", emojiBaseUrl + "/" + urlPath(item.relativePath) + "?v=" + item.revision);
+            im.put("revision", item.revision);
             im.put("aliases", emojiPublicAliases(item, config));
             im.put("ext", item.ext);
             im.put("size", item.size);
@@ -5600,7 +5638,29 @@ public class WebChatServer {
         res.put("tokenFormat", config.emojiTokenFormat == null ? "short" : config.emojiTokenFormat);
         res.put("packs", packObjects);
         res.put("items", itemObjects);
-        sendJson(ex, 200, JsonUtil.obj(res));
+        String payload = JsonUtil.obj(res);
+        String etag;
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(payload.getBytes(StandardCharsets.UTF_8));
+            etag = "\"" + java.util.HexFormat.of().formatHex(digest) + "\"";
+        } catch (java.security.NoSuchAlgorithmException err) {
+            throw new IOException("SHA-256 unavailable for emoji catalog ETag", err);
+        }
+        Headers headers = ex.getResponseHeaders();
+        headers.set("ETag", etag);
+        headers.set("Access-Control-Expose-Headers", "ETag");
+        String ifNoneMatch = ex.getRequestHeaders().getFirst("If-None-Match");
+        if (ifNoneMatch != null && java.util.Arrays.stream(ifNoneMatch.split(","))
+                .map(String::trim).anyMatch(etag::equals)) {
+            addCors(ex);
+            addSecurityHeaders(ex);
+            headers.set("Cache-Control", "private, no-cache, must-revalidate");
+            ex.sendResponseHeaders(304, -1);
+            ex.close();
+            return;
+        }
+        sendJson(ex, 200, payload);
     }
 
     private List<String> emojiPublicAliases(EmojiItem item, ConfigValues config) {
@@ -5620,6 +5680,41 @@ public class WebChatServer {
             }
         }
         return new ArrayList<>(aliases);
+    }
+
+    // Content identity is independent of filename, byte count, mtime and token ID.
+    // Computed once per catalog rebuild; unchanged catalog requests reuse the cache.
+    private static String emojiFileRevision(Path file) throws IOException {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            try (InputStream input = Files.newInputStream(file)) {
+                byte[] buffer = new byte[16384];
+                int count;
+                while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+            }
+            return java.util.HexFormat.of().formatHex(digest.digest());
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IOException("SHA-256 unavailable for emoji image", impossible);
+        }
+    }
+
+    private boolean prepareEmojiFileCache(HttpExchange ex, Path file) throws IOException {
+        String revision = emojiFileRevision(file);
+        String etag = "\"" + revision + "\"";
+        String requested = JsonUtil.parseQuery(ex.getRequestURI().getRawQuery()).get("v");
+        Headers headers = ex.getResponseHeaders();
+        headers.set("ETag", etag);
+        headers.set("Access-Control-Expose-Headers", "ETag");
+        headers.set("Cache-Control", revision.equals(requested)
+                ? "public, max-age=604800, immutable" : "public, no-cache, must-revalidate");
+        String condition = ex.getRequestHeaders().getFirst("If-None-Match");
+        if (condition != null && java.util.Arrays.stream(condition.split(","))
+                .map(String::trim).anyMatch(value -> etag.equals(value) || ("W/" + etag).equals(value))) {
+            ex.sendResponseHeaders(304, -1);
+            ex.close();
+            return false;
+        }
+        return true;
     }
 
     private void handleEmojiFile(HttpExchange ex, ConfigValues config, String prefix, String path) throws IOException {
@@ -5652,7 +5747,7 @@ public class WebChatServer {
         addSecurityHeaders(ex);
         h.set("Content-Type", contentTypeForExtension(ext));
         h.set("X-Content-Type-Options", "nosniff");
-        h.set("Cache-Control", "public, max-age=604800");
+        if (!prepareEmojiFileCache(ex, file)) return;
         setInlineContentDisposition(h, Path.of(name).getFileName().toString());
         h.set("Content-Length", String.valueOf(len));
 
@@ -5730,7 +5825,7 @@ public class WebChatServer {
         addSecurityHeaders(ex);
         h.set("Content-Type", contentTypeForExtension(ext));
         h.set("X-Content-Type-Options", "nosniff");
-        h.set("Cache-Control", "public, max-age=604800");
+        if (!prepareEmojiFileCache(ex, file)) return;
         setInlineContentDisposition(h, Path.of(item.relativePath).getFileName().toString());
         h.set("Content-Length", String.valueOf(len));
 
@@ -5773,7 +5868,7 @@ public class WebChatServer {
         }
     }
 
-    private void invalidateEmojiCatalog() {
+    private synchronized void invalidateEmojiCatalog() {
         cachedEmojiCatalog = null;
         cachedEmojiCatalogStamp = Long.MIN_VALUE;
         cachedEmojiCatalogSignature = "";
@@ -5928,7 +6023,9 @@ public class WebChatServer {
             if (itemName.isBlank() || !itemName.equals(base)) continue;
             String id = packId + "/" + itemName;
             String rel = relativePrefix + fileName;
-            EmojiItem item = new EmojiItem(id, packId, itemName, base, rel, ext, len);
+            String revision;
+            try { revision = emojiFileRevision(file); } catch (IOException unreadable) { continue; }
+            EmojiItem item = new EmojiItem(id, packId, itemName, base, rel, ext, len, revision);
             pack.items.add(item);
             total[0] += len;
         }
@@ -6402,7 +6499,8 @@ public class WebChatServer {
         final String relativePath;
         final String ext;
         final long size;
-        EmojiItem(String id, String pack, String name, String label, String relativePath, String ext, long size) {
+        final String revision;
+        EmojiItem(String id, String pack, String name, String label, String relativePath, String ext, long size, String revision) {
             this.id = id == null ? "" : id;
             this.pack = pack == null ? "" : pack;
             this.name = name == null ? "" : name;
@@ -6410,6 +6508,7 @@ public class WebChatServer {
             this.relativePath = relativePath == null ? "" : relativePath;
             this.ext = ext == null ? "" : ext;
             this.size = size;
+            this.revision = revision;
         }
     }
 
@@ -7257,7 +7356,7 @@ public class WebChatServer {
         while (matcher.find() && urls.size() < maxLinks) {
             EmojiItem item = emojiItemForToken(matcher.group(1), emojiById, aliasToId);
             if (item == null || item.relativePath.isBlank()) continue;
-            String url = base + "/" + urlPath(item.relativePath);
+            String url = base + "/" + urlPath(item.relativePath) + "?v=" + item.revision;
             if (seen.add(url)) urls.add(url);
         }
         return String.join("\n", urls);
@@ -7780,6 +7879,27 @@ public class WebChatServer {
             if (name == null) name = "";
             host.publishAnnouncement("web-login", Map.of("name", name, "player", name));
         }
+        sendJson(ex, 200, json);
+    }
+
+    private void handleAuthRegister(HttpExchange ex) throws IOException {
+        if (preflight(ex)) return;
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, "{\"ok\":false,\"error\":\"method_not_allowed\"}");
+            return;
+        }
+        ConfigValues c = host.configValues();
+        if (!c.authEnabled || !c.passwordLogin || !c.onlineRegistrationEnabled) {
+            sendJson(ex, 403, "{\"ok\":false,\"error\":\"registration_disabled\"}");
+            return;
+        }
+        String ip = remoteIp(ex);
+        if (!rateLimiter.allow("auth-register:" + ip, 30, 3)) {
+            sendJson(ex, 429, "{\"ok\":false,\"error\":\"rate_limited\"}");
+            return;
+        }
+        Map<String, String> body = JsonUtil.parseFlatObject(JsonUtil.readBody(ex.getRequestBody()));
+        String json = auth.registerOnlineAccount(body.get("username"), body.get("password"), ip);
         sendJson(ex, 200, json);
     }
 
@@ -9529,6 +9649,7 @@ public class WebChatServer {
         res.put("settings", persisted.values());
         res.put("discordAlertChannels", adminDiscordAlertChannelChoices());
         if (typingConfigChanged) broadcastEvent("typing-config", "{\"ok\":true}");
+        broadcastEvent("runtime-settings", "{\"ok\":true}");
         sendJson(ex, 200, JsonUtil.obj(res));
     }
 
@@ -10069,7 +10190,7 @@ public class WebChatServer {
                     && (maxLinks <= 0 || linked < maxLinks)
                     && mode.equals("link");
             if (shouldAppendLink) {
-                replacement = replacement + " " + shortBase + "/" + shortEmojiId(item.id);
+                replacement = replacement + " " + shortBase + "/" + shortEmojiId(item.id) + "?v=" + item.revision;
                 linked++;
             }
             matcher.appendReplacement(out, Matcher.quoteReplacement(replacement));
@@ -12426,7 +12547,7 @@ public class WebChatServer {
         Headers h = ex.getResponseHeaders();
         h.set("Access-Control-Allow-Origin", host.configValues().corsOrigin);
         h.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-        h.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Cache-Control, Pragma");
+        h.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Cache-Control, Pragma, If-None-Match");
     }
 
     private String remoteIp(HttpExchange ex) {

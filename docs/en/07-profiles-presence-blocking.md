@@ -232,3 +232,12 @@ Identity is UUID/account based. Display names are presentation metadata. Presenc
 ---
 
 ← [Search, Replies & Pins](06-search-replies-pins.md) · [Documentation home](README.md) · [Reactions & Emoji](08-reactions-emojis.md) →
+
+### Web-only signup in 5.4.0
+
+Online registration is **disabled by default**. To allow people without Minecraft accounts to register, enable authentication and password login plus `auth.online-registration: true` in `config.yml`, then reload the plugin and open the logged-out Web login dialog. Use HTTPS on public servers. Registration IDs are 3–16 ASCII letters/digits/underscores (first character may be any allowed character; case-insensitive duplicates are rejected). For web-only login, use `web:<username>`; the prefix distinguishes it from the Minecraft/administrator local username namespace. Password length is configurable with `auth.registration-password-min-length` (default 12, allowed 8–128) and `auth.registration-password-max-length` (default 128, allowed configured minimum–256). Existing passwords remain valid for login.
+
+Web login normally requires `web:<username>`. Set `auth.web-login-without-prefix: true` (default `false`) to allow `username` when no Minecraft/local account uses that name. If names overlap, the unprefixed name continues to identify the Minecraft/local account; use `web:<username>` for the Web account. Explicit `web:<username>` always works.
+
+Web-only accounts get independent profile identities and default/custom avatars; joining Minecraft creates a **different** UUID-scoped identity. **Same name does not link accounts**, and two-way account linking or DM/group history merging is not part of 5.4.0. Back up `accounts.yml` before upgrading, because an existing web account with no UUID will receive a stable web identity on load.
+

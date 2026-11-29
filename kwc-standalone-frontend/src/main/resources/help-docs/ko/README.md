@@ -2,7 +2,7 @@
 
 설치부터 시작한 뒤 실제로 필요한 기능 문서로 이동하세요. 모든 기능 문서는 **사용 방법 → 설정 / 운영 → 동작 방식 → 문제 해결** 순서라 일반 사용자는 위쪽만, 운영자/개발자는 필요한 만큼 아래로 내려가 읽을 수 있습니다.
 
-웹챗: **유저 설정 → 도움말**. KWC가 내장/사용자 Markdown을 일반 HTML 문서로 렌더링하고 문서 사이 링크도 로컬 Help 안에서 연결하므로 인터넷 없이 사용할 수 있습니다. 각 페이지의 위와 아래에는 같은 언어의 온라인 GitHub 문서와 영문 Wiki 링크도 표시됩니다. 게임: `/kchat docs ko`. Wiki: `/kchat wiki`.
+웹챗: **계정 → 도움말**. KWC가 내장/사용자 Markdown을 일반 HTML 문서로 렌더링하고 문서 사이 링크도 로컬 Help 안에서 연결하므로 인터넷 없이 사용할 수 있습니다. 각 페이지의 위와 아래에는 같은 언어의 온라인 GitHub 문서와 영문 Wiki 링크도 표시됩니다. 게임: `/kchat docs ko`. Wiki: `/kchat wiki`.
 
 다른 언어를 추가하려면 자동 생성되는 `plugins/KOKOTO-WebChat/docs/_template/en/`을 `plugins/KOKOTO-WebChat/docs/<locale>/`(예: `docs/de/`)로 복사한 뒤 Markdown 파일을 번역하세요. 서버에 설치한 사용자 번역이 내장 문서보다 우선하며, 번역이 없는 언어는 내장 영문 문서로 fallback합니다.
 

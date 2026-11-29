@@ -118,6 +118,13 @@ Every privileged action is re-authorized server-side. UI hiding is convenience o
 - Visible button but denied: inspect exact capability and target protection.
 - Do not diagnose permissions only from frontend DOM.
 
+
+## Web settings (5.4.0)
+
+**Admin → Settings** provides pinned count mode (`MESSAGE/TITLE/BOTH/NONE`), DM/group retention badges, confirmation dialogs, image/YouTube/external-media previews, emoji sizes, clipboard uploads, search, web sign-up/login options, and server announcements. Values are validated, written to `config.yml`, and broadcast to connected browser clients. **Pinned count display is ADMIN-only.**
+
+DM/group retention badges, message deletion and group-leave confirmations, image previews and emoji sizes are controlled in **Admin → Settings** for the whole server. These controls are not individual account preferences; previously saved account overrides are ignored. Personal theme, font and notification preferences remain available.
+
 ---
 
 ← [Events](10-events.md) · [Documentation home](README.md) · [Standalone, Adapters & PiP](12-standalone-adapters.md) →

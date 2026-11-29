@@ -1,0 +1,51 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('path');
+const root=path.resolve(__dirname,'../..');
+const read=p=>fs.readFileSync(path.join(root,p),'utf8');
+let checks=0;
+const src=read('frontend/inner/90-notifications.js');
+const scope=src.slice(src.indexOf('  function webPushScopeUrl()'),src.indexOf('  function cleanNavigationBaseUrl'));
+for(const apiBase of ['/main/api','/test/api']) {
+ const c={apiBase,URL,currentPageOpenUrl:()=> 'https://chat.example/chat',window:{location:{href:'https://chat.example/chat'}}};
+ vm.runInNewContext(scope+'result=webPushScopeUrl()',c);
+ assert.equal(c.result,'https://chat.example'+apiBase+'/push/');checks++;
+}
+const java=read('kwc-core/src/main/java/dev/kokoto/webchat/WebChatServer.java');
+const a=java.indexOf('        String js = """',java.indexOf('private void handlePushServiceWorker'));
+const b=java.indexOf('""".formatted',a);
+const code=java.slice(a+'        String js = """'.length,b).replace('%s','"fallback"');
+const events={},shown=[],queried=[],focused=[],opened=[];
+const clients=[['main','https://chat.example/main/chat'],['test','https://chat.example/test/chat']].map(([id,url])=>({id,url,postMessage(){queried.push(id)},focus(){focused.push(id);return Promise.resolve();}}));
+const c={URL,Promise,Date,String,setTimeout,clearTimeout,MessageChannel:function(){this.port1={close(){}};this.port2={};},self:{location:{origin:'https://chat.example',pathname:'/main/api/push/sw.js'},registration:{showNotification:(title,opts)=>{shown.push({title,opts});return Promise.resolve()}},addEventListener:(k,fn)=>events[k]=fn},clients:{matchAll:async()=>clients,openWindow:async url=>opened.push(url)}};
+vm.runInNewContext(code,c);
+// Query only the source page, even if another server has the same conversation IDs.
+c.kwcQueryClient=async client=>{queried.push(client.id);return client.id==='test';};
+(async()=>{
+ const unsubscribeStart=src.indexOf('  async function unsubscribeWebPushBrowserSubscription()');
+ const unsubscribeEnd=src.indexOf('  function webPushPushServiceFailure',unsubscribeStart);
+ let unsubscribed=0;
+ const reg={scope:'https://chat.example/',pushManager:{getSubscription:async()=>({endpoint:'other-server',unsubscribe:async()=>{unsubscribed++;}})}};
+ const unsubscribeContext={URL,webPushNeedsParentRegistration:()=>false,webPushScopeUrl:()=> 'https://chat.example/main/api/push/',navigator:{serviceWorker:{getRegistration:async()=>reg}}};
+ vm.runInNewContext(src.slice(unsubscribeStart,unsubscribeEnd),unsubscribeContext);
+ assert.equal(await unsubscribeContext.unsubscribeWebPushBrowserSubscription(),'');assert.equal(unsubscribed,0);checks+=2;
+ reg.scope='https://chat.example/main/api/push/';
+ assert.equal(await unsubscribeContext.unsubscribeWebPushBrowserSubscription(),'other-server');assert.equal(unsubscribed,1);checks+=2;
+ let done;
+ events.push({data:{json:()=>({title:'MAIN',body:'hello',type:'dm',tag:'same-message',url:'https://chat.example/main/chat?kwcDmThread=1'})},waitUntil:p=>done=p});await done;
+ assert.deepEqual(queried,['main']);checks++;
+ assert.equal(shown[0].title,'MAIN');assert.equal(shown[0].opts.tag,'/main/api/push/sw.js:same-message');checks+=2;
+ events.notificationclick({notification:{close(){},data:{url:'https://chat.example/other/chat?kwcMessage=1'}},waitUntil:p=>done=p});await done;
+ assert.equal(focused.length,0);assert.equal(opened.length,1);checks+=2;
+ events.notificationclick({notification:{close(){},data:{url:'https://chat.example/main/chat?kwcMessage=1'}},waitUntil:p=>done=p});await done;
+ assert.deepEqual(focused,['main']);checks++;
+ const begin=src.indexOf('  function notificationMessageViewportOverlap('),end=src.indexOf('  var visiblePublicNotificationReadTimer',begin);
+ const overlapCtx={window:{visualViewport:{offsetTop:0,height:90}}};vm.runInNewContext(src.slice(begin,end),overlapCtx);
+ assert(overlapCtx.notificationMessageViewportOverlap({top:100,bottom:140},{top:0,bottom:300})<0);checks++;
+ overlapCtx.window.visualViewport.height=200;
+ assert.equal(overlapCtx.notificationMessageViewportOverlap({top:100,bottom:140},{top:0,bottom:300}),40);checks++;
+ const target={getBoundingClientRect:()=>({top:100,bottom:140,left:0,right:200}),contains:()=>false};
+ overlapCtx.document={elementFromPoint:()=>({overlay:true})};
+ assert.equal(overlapCtx.notificationMessageActuallyExposed(target,{top:0,bottom:200,left:0,right:200}),false);checks++;
+ overlapCtx.document.elementFromPoint=()=>target;
+ assert.equal(overlapCtx.notificationMessageActuallyExposed(target,{top:0,bottom:200,left:0,right:200}),true);checks++;
+ console.log('PUSH_SERVER_ISOLATION_PASS checks='+checks);
+})().catch(e=>{console.error(e);process.exitCode=1;});

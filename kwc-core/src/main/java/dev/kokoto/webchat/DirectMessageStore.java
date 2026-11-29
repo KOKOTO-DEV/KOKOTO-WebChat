@@ -1691,7 +1691,7 @@ public class DirectMessageStore {
         int effectiveLimit = Math.max(1, pageSize <= 0 ? 10 : pageSize);
         int offset = Math.max(0, (Math.max(1, page) - 1) * effectiveLimit);
         String visibleFilter = "hidden=0 AND id NOT IN (SELECT message_id FROM dm_message_state WHERE user_uuid=? AND hidden=1)";
-        String sql = "SELECT t.id,t.user_a_uuid,t.user_b_uuid,t.updated_at," +
+        String sql = "SELECT t.id,t.user_a_uuid,t.user_b_uuid,t.updated_at,t.retention_exempt AS retention_exempt," +
                 "m.id AS last_id,m.sender_uuid AS last_sender_uuid,m.body AS last_body,m.created_at AS last_created_at," +
                 "COALESCE(s.last_read_message_id,0) AS last_read," +
                 "(SELECT COUNT(*) FROM dm_messages mx WHERE mx.thread_id=t.id AND mx.hidden=0 " +
@@ -1727,6 +1727,7 @@ public class DirectMessageStore {
                     t.lastSenderUuid = rs.getString("last_sender_uuid");
                     t.lastMessage = rs.getString("last_body");
                     t.unread = rs.getInt("unread");
+                    t.retentionExempt = rs.getInt("retention_exempt") != 0;
                     out.add(t);
                 }
             }

@@ -14,6 +14,10 @@ import java.util.List;
 public interface WebChatStorage {
     SessionContext getSession(String token);
     void updateLastDisplayName(String uuid, String username, String displayName);
+    /** Register a real Minecraft UUID without granting web authentication or any password. */
+    Account ensureGameAccount(String uuid, String username, String displayName);
+    /** Synchronize only permission-managed roles; explicit moderator/admin grants are preserved. */
+    void synchronizeGamePermission(String uuid, boolean adminPermission);
     PlayerIdentity findKnownPlayerByUuid(String uuid);
     PlayerIdentity findKnownLocalPlayer(String query);
     List<PlayerIdentity> listKnownPlayers(String query, int limit);
@@ -24,6 +28,8 @@ public interface WebChatStorage {
     boolean movePinnedMessage(String pinId, String direction);
     Account findAccountByUsername(String username);
     Account createLocalAccount(String username, Role role);
+    /** Atomic insert only; returns null if this exact web identity already exists. */
+    Account registerOnlineAccount(String username, String password);
     void setPassword(Account account, String password);
     void setRole(Account account, Role role);
     List<Account> listAccounts();

@@ -1,8 +1,8 @@
 @echo off
-REM KWC 파일 안내 / KWC file guide
-REM 이 배치 파일은 Windows 빌드/검증 진입점 또는 helper이며 PowerShell/Gradle/Maven 작업을 안정적으로 연결한다.
+REM KWC Windows batch file
+REM Windows build and validation entry point; invokes PowerShell, Gradle, or Maven.
 REM This batch file is a Windows build/validation entry point or helper that coordinates PowerShell, Gradle, and Maven work.
-REM CMD label/call 동작을 위해 CRLF 줄바꿈을 반드시 유지한다.
+REM Use CRLF line endings for Windows CMD label and CALL compatibility.
 REM Keep CRLF line endings because CMD label/call behavior depends on the Windows batch format.
 
 setlocal EnableExtensions EnableDelayedExpansion
@@ -57,7 +57,7 @@ if not exist "%~dp0targets\%MC%\build.gradle" (
   exit /b 2
 )
 
-REM 준비 타깃은 디렉터리가 존재해도 명시적으로 활성화하기 전에는 빌드하지 않는다.
+REM Prepared targets remain disabled until explicitly enabled, even if their folders exist.
 REM Preparation targets remain unbuildable even when their directory exists until explicitly activated.
 set "KWC_PREP_ENABLED="
 for /f "tokens=2 delims==" %%A in ('findstr /b "kwc.prep.enabled=" "%~dp0targets\%MC%\gradle.properties" 2^>nul') do set "KWC_PREP_ENABLED=%%A"
@@ -96,8 +96,12 @@ if errorlevel 1 exit /b 1
 echo [KWC Forge] Building...
 set "KWC_GRADLE_TASKS=clean build"
 if /I "%KWC_SKIP_CLEAN%"=="1" set "KWC_GRADLE_TASKS=build"
-call "%~dp0gradlew.bat" -p "%~dp0targets\%MC%" %KWC_GRADLE_TASKS% %KWC_GRADLE_ARGS%
+call "%~dp0gradlew.bat" -p "%~dp0targets\%MC%" %KWC_GRADLE_TASKS% --info %KWC_GRADLE_ARGS%
 set "RC=%ERRORLEVEL%"
+if "%RC%"=="124" (
+  echo [KWC Forge] Build timed out. Inspect the per-invocation log; no cache repair or automatic retry was attempted. 1>&2
+  exit /b 124
+)
 if not "%RC%"=="0" (
   REM ForgeGradle/Mavenizer downloads can be interrupted by a reboot or network failure and leave a truncated JAR in the shared cache.
   REM Validate Mavenizer's Forge-side cached JARs, delete only corrupt archives, then retry this target once when a repair occurred.
@@ -105,9 +109,11 @@ if not "%RC%"=="0" (
   set "REPAIR_RC=!ERRORLEVEL!"
   if "!REPAIR_RC!"=="10" (
     echo [KWC Forge] Corrupt Mavenizer cache repaired; retrying Minecraft %MC% once...
-    call "%~dp0gradlew.bat" -p "%~dp0targets\%MC%" %KWC_GRADLE_TASKS% %KWC_GRADLE_ARGS%
+    call "%~dp0gradlew.bat" -p "%~dp0targets\%MC%" %KWC_GRADLE_TASKS% --info %KWC_GRADLE_ARGS%
     set "RC=!ERRORLEVEL!"
   )
+  if "!REPAIR_RC!"=="0" echo [KWC Forge] No corrupt Mavenizer JAR found; original build error remains. 1>&2
+  if not "!REPAIR_RC!"=="0" if not "!REPAIR_RC!"=="10" echo [KWC Forge] Repair helper exited !REPAIR_RC!; original Gradle error remains. 1>&2
 )
 if not "%RC%"=="0" (
   echo [KWC Forge] FAILED: Minecraft %MC% 1>&2
