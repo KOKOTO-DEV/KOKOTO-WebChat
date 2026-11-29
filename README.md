@@ -1,29 +1,5 @@
 # KOKOTO WebChat
 
-
-
-![Architecture overview](docs/assets/architecture-5.3.0.svg)
-
-[PNG](docs/assets/architecture-5.3.0.png) · [SVG](docs/assets/architecture-5.3.0.svg)
-
-> Visual manuals, animated flows, editable diagram sources, and standards references are included under `docs/assets/`, `docs/AUTHORING.md`, and `docs/en/17-reference.md`.
-
-## 5.3.3 release
-
-5.3.3 is a maintenance release over the finalized 5.3.2 baseline. It keeps Relay Protocol **2.2** and configuration schema **5.3.0**, adds server-hosted offline Help with bundled en/ko/ja/zh-CN documentation, separates the visible product `release-version` from the configuration `config-version`, and activates Forge 26.3 as an exact Java 25 target. Notification handling is tightened so exact Public/DM/Group alerts are read or removed as soon as their target message is actually visible, including mobile foreground, keyboard, orientation, and browser-viewport changes; deleted messages also purge their exact inbox targets. Desktop touch-capable PCs stay on the desktop DM/Group multi-window path, private sender/body typography matches public chat, Game/Web presence counts are UUID-deduplicated, upload retention and pinned-upload preservation are corrected, pin/unpin actions require confirmation, and release-build/version reporting is synchronized across loaders.
-
-## 5.3.0 release
-
-5.3.0 builds directly on 5.2.1 with retained-history search and sender-owned deletion for private chat, room-local group roles/pins/deletion policy, multi-event First come/Lottery Chat Events, user profiles and Game/Web presence privacy, personal blocking, delegated moderator capabilities, expanded built-in CAPTCHA, Web mention autocomplete, and image metadata stripping. Relay Protocol **2.2** keeps protocol-major-2 compatibility while adding capability-gated DM deletion, event routing, remote profile lookup, and independent per-peer send/receive policy for `public-chat`, `event`, `dm`, and `profile`. In **Standalone desktop mode**, DM/group list windows and multiple private conversations can use the independent drag/resize/maximize multi-window workflow. All eight adapter/standalone bundles are generated from the same frontend fragments/CSS, while responsive public-header and minimized-frame behavior remains synchronized across adapters.
-
-
-
-- **5.2.0 controls:** `notifications.notify-reactions` provides one Reactions choice shared by browser notifications and Web Push; `chat.conversation-archive.enabled: false` hard-disables Saved-conversation DOM/API/DB startup while preserving existing archive data; the three archive `max-*` keys control saved-conversation quotas; `chat.typing-indicator.open-chat.enabled`, `.dm.enabled`, and `.group-chat.enabled` are server-wide typing-indicator policy switches (defaults OFF/ON/ON) exposed in Web Admin Settings; `chat.typing-indicator.user-display-control` (default OFF) lets the administrator optionally expose one account-level **Typing indicators** viewer setting; `emoji.favorites.enabled`, `storage`, and `max-per-account` control whether custom-emoji Favorites exist and whether they are browser-local or account-stored.
-
-## 5.2.0 release
-
-5.2.0 focuses on security hardening, private-chat usability, and multi-server continuity. It adds reactions for public, DM, and group messages, Relay Protocol **2.1** as a backward-compatible 2.x capability revision, event-driven public/DM/group typing indicators, and per-account **Saved conversations** snapshots with browser PDF export. Guest/public-history access checks, trusted-proxy handling, exact API leaf routing, and public config projection are hardened. The latest-message auto-follow threshold is unified at **32 px** for public/DM/group chat, while emoji/icon/attachment panel layout changes preserve the current viewport instead of forcing an immediate jump to the bottom. Current update/download addresses use only KOKOTO WebChat projects; historical BMWC addresses remain migration references only.
-
 ## Project rename and download addresses
 
 **BlueMapWebChat (BMWC) was renamed to KOKOTO WebChat starting with 5.0.0.** Existing BMWC 4.x data remains migration input only. Starting with 5.2.0, runtime update checks and current download links use only KOKOTO WebChat addresses.
